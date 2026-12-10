@@ -1,0 +1,187 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .dark body,
+  .dark {
+    letter-spacing: 0.005em;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Clean editorial markdown prose styling for agent responses and artifacts */
+.kova-prose {
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  color: inherit;
+}
+
+.kova-prose > :first-child {
+  margin-top: 0;
+}
+
+.kova-prose > :last-child {
+  margin-bottom: 0;
+}
+
+.kova-prose h1 {
+  font-family: var(--font-display);
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.3;
+  margin-top: 1.5rem;
+  margin-bottom: 0.75rem;
+  letter-spacing: -0.02em;
+}
+
+.kova-prose h2 {
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.35;
+  margin-top: 1.5rem;
+  margin-bottom: 0.625rem;
+  letter-spacing: -0.015em;
+}
+
+.kova-prose h3 {
+  font-family: var(--font-display);
+  font-size: 0.9875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  margin-top: 1.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.kova-prose p {
+  margin-top: 0.625rem;
+  margin-bottom: 0.625rem;
+}
+
+.kova-prose ul,
+.kova-prose ol {
+  margin-top: 0.625rem;
+  margin-bottom: 0.75rem;
+  padding-left: 1.35rem;
+}
+
+.kova-prose ul {
+  list-style-type: disc;
+}
+
+.kova-prose ol {
+  list-style-type: decimal;
+}
+
+.kova-prose li {
+  margin-top: 0.3rem;
+  margin-bottom: 0.3rem;
+}
+
+.kova-prose code {
+  font-family: var(--font-mono);
+  font-size: 0.84em;
+  padding: 0.12rem 0.35rem;
+  border-radius: 0.25rem;
+  background-color: rgba(15, 23, 42, 0.06);
+}
+
+.dark .kova-prose code {
+  background-color: rgba(241, 245, 249, 0.1);
+}
+
+.kova-prose pre {
+  margin-top: 0.875rem;
+  margin-bottom: 0.875rem;
+  padding: 0.875rem 1rem;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background-color: #0f172a;
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+
+.dark .kova-prose pre {
+  border-color: rgba(255, 255, 255, 0.1);
+  background-color: #060911;
+}
+
+.kova-prose pre code {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+}
+
+.kova-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 1rem;
+  margin-bottom: 1rem;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.kova-prose th,
+.kova-prose td {
+  text-align: left;
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.1);
+  vertical-align: top;
+}
+
+.dark .kova-prose th,
+.dark .kova-prose td {
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+
+.kova-prose th {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.8rem;
+  color: #475569;
+}
+
+.dark .kova-prose th {
+  color: #94a3b8;
+}
+
+.kova-prose a {
+  color: #1d4ed8;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.dark .kova-prose a {
+  color: #60a5fa;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

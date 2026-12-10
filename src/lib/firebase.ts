@@ -1,0 +1,624 @@
+import { initializeApp } from 'firebase/app';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type UserCredential,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocFromServer,
+  getDocs,
+  getFirestore,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
+import { BLUEPRINT_LIMITS, isValidEntityId, slugifySkillName } from './agentEngine';
+import type {
+  AgentArtifact,
+  AgentMessage,
+  AgentSession,
+  AgentSkill,
+  AgentSoul,
+  AutomationJob,
+  MemoryItem,
+} from './types';
+
+export const SCOPES = ['https://www.googleapis.com/auth/tasks'] as const;
+
+const app = initializeApp(firebaseConfig);
+const firestoreDatabaseId =
+  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
+  'ai-studio-549451dc-ffd7-4751-9663-75534c96179b';
+export const db = getFirestore(app, firestoreDatabaseId);
+export const auth = getAuth(app);
+export const googleProvider = new GoogleAuthProvider();
+for (const scope of SCOPES) {
+  googleProvider.addScope(scope);
+}
+
+// Strictly in-memory Google Workspace OAuth access token cache (never stored in localStorage/sessionStorage)
+let cachedGoogleAccessToken: string | null = null;
+let isGoogleSigningIn = false;
+const tokenListeners = new Set<(token: string | null) => void>();
+
+function notifyTokenListeners(token: string | null) {
+  for (const listener of tokenListeners) {
+    listener(token);
+  }
+}
+
+export function getGoogleAccessToken(): string | null {
+  return cachedGoogleAccessToken;
+}
+
+export function clearGoogleAccessToken(): void {
+  cachedGoogleAccessToken = null;
+  notifyTokenListeners(null);
+}
+
+export function subscribeGoogleAccessToken(
+  listener: (token: string | null) => void,
+): () => void {
+  tokenListeners.add(listener);
+  listener(cachedGoogleAccessToken);
+  return () => {
+    tokenListeners.delete(listener);
+  };
+}
+
+if (typeof window !== 'undefined') {
+  onAuthStateChanged(auth, (user) => {
+    if (!user && !isGoogleSigningIn) {
+      clearGoogleAccessToken();
+    }
+  });
+}
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null,
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+async function testConnection() {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+
+if (typeof window !== 'undefined') {
+  void testConnection();
+}
+
+export async function signInWithGoogle(): Promise<{
+  credentialResult: UserCredential;
+  accessToken: string | null;
+}> {
+  try {
+    isGoogleSigningIn = true;
+    const credentialResult = await signInWithPopup(auth, googleProvider);
+    const oauthCredential = GoogleAuthProvider.credentialFromResult(credentialResult);
+    const accessToken = oauthCredential?.accessToken ?? null;
+    cachedGoogleAccessToken = accessToken;
+    notifyTokenListeners(accessToken);
+    return { credentialResult, accessToken };
+  } finally {
+    isGoogleSigningIn = false;
+  }
+}
+
+export async function signOutUser() {
+  clearGoogleAccessToken();
+  return signOut(auth);
+}
+
+function timestampToIso(val: unknown): string {
+  if (val instanceof Timestamp) {
+    return val.toDate().toISOString();
+  }
+  if (typeof val === 'string') return val;
+  return new Date().toISOString();
+}
+
+export interface CloudWorkspaceData {
+  soul: AgentSoul | null;
+  sessions: AgentSession[];
+  messagesBySession: Record<string, AgentMessage[]>;
+  memories: MemoryItem[];
+  skills: AgentSkill[];
+  automations: AutomationJob[];
+  artifacts: AgentArtifact[];
+}
+
+export async function loadUserCloudWorkspace(uid: string): Promise<CloudWorkspaceData> {
+  if (!isValidEntityId(uid)) {
+    throw new Error('Invalid user identifier');
+  }
+
+  const base = `users/${uid}`;
+
+  try {
+    const [settingsSnap, sessionsSnap, memoriesSnap, skillsSnap, automationsSnap, artifactsSnap] =
+      await Promise.all([
+        getDocs(query(collection(db, `${base}/settings`), where('ownerId', '==', uid), limit(5))),
+        getDocs(
+          query(
+            collection(db, `${base}/sessions`),
+            where('ownerId', '==', uid),
+            orderBy('updatedAt', 'desc'),
+            limit(30),
+          ),
+        ),
+        getDocs(
+          query(
+            collection(db, `${base}/memories`),
+            where('ownerId', '==', uid),
+            orderBy('updatedAt', 'desc'),
+            limit(80),
+          ),
+        ),
+        getDocs(
+          query(
+            collection(db, `${base}/skills`),
+            where('ownerId', '==', uid),
+            orderBy('updatedAt', 'desc'),
+            limit(50),
+          ),
+        ),
+        getDocs(
+          query(
+            collection(db, `${base}/automations`),
+            where('ownerId', '==', uid),
+            orderBy('updatedAt', 'desc'),
+            limit(30),
+          ),
+        ),
+        getDocs(
+          query(
+            collection(db, `${base}/artifacts`),
+            where('ownerId', '==', uid),
+            orderBy('updatedAt', 'desc'),
+            limit(40),
+          ),
+        ),
+      ]);
+
+    const soulDoc = settingsSnap.docs.find((d) => d.id === 'soul') ?? settingsSnap.docs[0];
+    const soul: AgentSoul | null = soulDoc
+      ? {
+          id: soulDoc.id,
+          agentName: String(soulDoc.data().agentName ?? 'Kova'),
+          roleTitle: String(soulDoc.data().roleTitle ?? ''),
+          soulMarkdown: String(soulDoc.data().soulMarkdown ?? ''),
+          autonomyMode: soulDoc.data().autonomyMode ?? 'balanced',
+          defaultThinkingLevel: soulDoc.data().defaultThinkingLevel ?? 'HIGH',
+          enableWebSearch: Boolean(soulDoc.data().enableWebSearch),
+          autoSaveMemories: Boolean(soulDoc.data().autoSaveMemories),
+          createdAt: timestampToIso(soulDoc.data().createdAt),
+          updatedAt: timestampToIso(soulDoc.data().updatedAt),
+        }
+      : null;
+
+    const sessions: AgentSession[] = sessionsSnap.docs.map((d) => ({
+      id: d.id,
+      title: String(d.data().title ?? 'Untitled session'),
+      summary: String(d.data().summary ?? ''),
+      channel: d.data().channel ?? 'web',
+      status: d.data().status ?? 'active',
+      messageCount: Number(d.data().messageCount ?? 0),
+      createdAt: timestampToIso(d.data().createdAt),
+      updatedAt: timestampToIso(d.data().updatedAt),
+    }));
+
+    const messagesBySession: Record<string, AgentMessage[]> = {};
+    for (const session of sessions.slice(0, 8)) {
+      const msgPath = `${base}/sessions/${session.id}/messages`;
+      try {
+        const msgSnap = await getDocs(
+          query(
+            collection(db, msgPath),
+            where('ownerId', '==', uid),
+            orderBy('createdAt', 'asc'),
+            limit(60),
+          ),
+        );
+        messagesBySession[session.id] = msgSnap.docs.map((m) => {
+          const data = m.data();
+          const toolSummaries = Array.isArray(data.toolSummaries) ? data.toolSummaries : [];
+          const citationLinks = Array.isArray(data.citationLinks) ? data.citationLinks : [];
+          return {
+            id: m.id,
+            sessionId: session.id,
+            role: data.role === 'assistant' ? 'assistant' : 'user',
+            content: String(data.content ?? ''),
+            thinkingLevel: data.thinkingLevel,
+            modelUsed: data.modelUsed,
+            artifactId: data.artifactId,
+            toolTraces: toolSummaries.map((summary: string, idx: number) => ({
+              id: `${m.id}_t_${idx}`,
+              toolName: 'tool',
+              label: summary,
+              inputSummary: '',
+              outputSummary: summary,
+              status: 'completed' as const,
+              durationMs: 0,
+            })),
+            citations: citationLinks.map((uri: string) => ({
+              title: uri.replace(/^https?:\/\//, '').slice(0, 60),
+              uri,
+            })),
+            createdAt: timestampToIso(data.createdAt),
+          };
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, msgPath);
+      }
+    }
+
+    const memories: MemoryItem[] = memoriesSnap.docs.map((d) => ({
+      id: d.id,
+      title: String(d.data().title ?? ''),
+      content: String(d.data().content ?? ''),
+      category: d.data().category ?? 'fact',
+      source: d.data().source ?? 'user',
+      tags: Array.isArray(d.data().tags) ? d.data().tags : [],
+      useCount: Number(d.data().useCount ?? 0),
+      createdAt: timestampToIso(d.data().createdAt),
+      updatedAt: timestampToIso(d.data().updatedAt),
+    }));
+
+    const skills: AgentSkill[] = skillsSnap.docs.map((d) => ({
+      id: d.id,
+      name: String(d.data().name ?? ''),
+      slug: String(d.data().slug ?? 'custom-skill'),
+      description: String(d.data().description ?? ''),
+      instructions: String(d.data().instructions ?? ''),
+      category: d.data().category ?? 'custom',
+      enabled: Boolean(d.data().enabled),
+      triggers: Array.isArray(d.data().triggers) ? d.data().triggers : [],
+      createdAt: timestampToIso(d.data().createdAt),
+      updatedAt: timestampToIso(d.data().updatedAt),
+    }));
+
+    const automations: AutomationJob[] = automationsSnap.docs.map((d) => ({
+      id: d.id,
+      name: String(d.data().name ?? ''),
+      prompt: String(d.data().prompt ?? ''),
+      cadence: d.data().cadence ?? 'daily',
+      scheduleLabel: String(d.data().scheduleLabel ?? ''),
+      status: d.data().status ?? 'active',
+      lastRunSummary: String(d.data().lastRunSummary ?? ''),
+      runCount: Number(d.data().runCount ?? 0),
+      createdAt: timestampToIso(d.data().createdAt),
+      updatedAt: timestampToIso(d.data().updatedAt),
+    }));
+
+    const artifacts: AgentArtifact[] = artifactsSnap.docs.map((d) => ({
+      id: d.id,
+      sessionId: String(d.data().sessionId ?? ''),
+      title: String(d.data().title ?? ''),
+      kind: d.data().kind ?? 'markdown',
+      language: String(d.data().language ?? 'markdown'),
+      content: String(d.data().content ?? ''),
+      createdAt: timestampToIso(d.data().createdAt),
+      updatedAt: timestampToIso(d.data().updatedAt),
+    }));
+
+    return { soul, sessions, messagesBySession, memories, skills, automations, artifacts };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, base);
+  }
+}
+
+export async function saveSoulToCloud(uid: string, soul: AgentSoul, isUpdate: boolean) {
+  const path = `users/${uid}/settings/soul`;
+  try {
+    if (isUpdate) {
+      await updateDoc(doc(db, path), {
+        agentName: soul.agentName.slice(0, BLUEPRINT_LIMITS.SOUL_NAME_MAX),
+        roleTitle: soul.roleTitle.slice(0, BLUEPRINT_LIMITS.SOUL_ROLE_MAX),
+        soulMarkdown: soul.soulMarkdown.slice(0, BLUEPRINT_LIMITS.SOUL_MD_MAX),
+        autonomyMode: soul.autonomyMode,
+        defaultThinkingLevel: soul.defaultThinkingLevel,
+        enableWebSearch: soul.enableWebSearch,
+        autoSaveMemories: soul.autoSaveMemories,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(doc(db, path), {
+        ownerId: uid,
+        agentName: soul.agentName.slice(0, BLUEPRINT_LIMITS.SOUL_NAME_MAX),
+        roleTitle: soul.roleTitle.slice(0, BLUEPRINT_LIMITS.SOUL_ROLE_MAX),
+        soulMarkdown: soul.soulMarkdown.slice(0, BLUEPRINT_LIMITS.SOUL_MD_MAX),
+        autonomyMode: soul.autonomyMode,
+        defaultThinkingLevel: soul.defaultThinkingLevel,
+        enableWebSearch: soul.enableWebSearch,
+        autoSaveMemories: soul.autoSaveMemories,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function saveMemoryToCloud(uid: string, memory: MemoryItem, isUpdate: boolean) {
+  const path = `users/${uid}/memories/${memory.id}`;
+  try {
+    if (isUpdate) {
+      await updateDoc(doc(db, path), {
+        title: memory.title.slice(0, BLUEPRINT_LIMITS.MEMORY_TITLE_MAX),
+        content: memory.content.slice(0, BLUEPRINT_LIMITS.MEMORY_CONTENT_MAX),
+        category: memory.category,
+        tags: memory.tags.slice(0, BLUEPRINT_LIMITS.MEMORY_TAGS_MAX),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(doc(db, path), {
+        ownerId: uid,
+        title: memory.title.slice(0, BLUEPRINT_LIMITS.MEMORY_TITLE_MAX),
+        content: memory.content.slice(0, BLUEPRINT_LIMITS.MEMORY_CONTENT_MAX),
+        category: memory.category,
+        source: memory.source,
+        tags: memory.tags.slice(0, BLUEPRINT_LIMITS.MEMORY_TAGS_MAX),
+        useCount: memory.useCount,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteMemoryFromCloud(uid: string, memoryId: string) {
+  const path = `users/${uid}/memories/${memoryId}`;
+  try {
+    await deleteDoc(doc(db, path));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function saveSkillToCloud(uid: string, skill: AgentSkill, isUpdate: boolean) {
+  const path = `users/${uid}/skills/${skill.id}`;
+  try {
+    if (isUpdate) {
+      await updateDoc(doc(db, path), {
+        name: skill.name.slice(0, BLUEPRINT_LIMITS.SKILL_NAME_MAX),
+        slug: slugifySkillName(skill.slug || skill.name),
+        description: skill.description.slice(0, BLUEPRINT_LIMITS.SKILL_DESC_MAX),
+        instructions: skill.instructions.slice(0, BLUEPRINT_LIMITS.SKILL_INSTRUCTIONS_MAX),
+        category: skill.category,
+        enabled: skill.enabled,
+        triggers: skill.triggers.slice(0, BLUEPRINT_LIMITS.SKILL_TRIGGERS_MAX),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(doc(db, path), {
+        ownerId: uid,
+        name: skill.name.slice(0, BLUEPRINT_LIMITS.SKILL_NAME_MAX),
+        slug: slugifySkillName(skill.slug || skill.name),
+        description: skill.description.slice(0, BLUEPRINT_LIMITS.SKILL_DESC_MAX),
+        instructions: skill.instructions.slice(0, BLUEPRINT_LIMITS.SKILL_INSTRUCTIONS_MAX),
+        category: skill.category,
+        enabled: skill.enabled,
+        triggers: skill.triggers.slice(0, BLUEPRINT_LIMITS.SKILL_TRIGGERS_MAX),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteSkillFromCloud(uid: string, skillId: string) {
+  const path = `users/${uid}/skills/${skillId}`;
+  try {
+    await deleteDoc(doc(db, path));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function saveAutomationToCloud(uid: string, job: AutomationJob, isUpdate: boolean) {
+  const path = `users/${uid}/automations/${job.id}`;
+  try {
+    if (isUpdate) {
+      await updateDoc(doc(db, path), {
+        name: job.name.slice(0, BLUEPRINT_LIMITS.AUTOMATION_NAME_MAX),
+        prompt: job.prompt.slice(0, BLUEPRINT_LIMITS.AUTOMATION_PROMPT_MAX),
+        cadence: job.cadence,
+        scheduleLabel: job.scheduleLabel.slice(0, BLUEPRINT_LIMITS.AUTOMATION_SCHEDULE_MAX),
+        status: job.status,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(doc(db, path), {
+        ownerId: uid,
+        name: job.name.slice(0, BLUEPRINT_LIMITS.AUTOMATION_NAME_MAX),
+        prompt: job.prompt.slice(0, BLUEPRINT_LIMITS.AUTOMATION_PROMPT_MAX),
+        cadence: job.cadence,
+        scheduleLabel: job.scheduleLabel.slice(0, BLUEPRINT_LIMITS.AUTOMATION_SCHEDULE_MAX),
+        status: job.status,
+        lastRunSummary: job.lastRunSummary.slice(0, BLUEPRINT_LIMITS.AUTOMATION_SUMMARY_MAX),
+        runCount: job.runCount,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function recordAutomationRunToCloud(
+  uid: string,
+  jobId: string,
+  lastRunSummary: string,
+  runCount: number,
+) {
+  const path = `users/${uid}/automations/${jobId}`;
+  try {
+    await updateDoc(doc(db, path), {
+      lastRunSummary: lastRunSummary.slice(0, BLUEPRINT_LIMITS.AUTOMATION_SUMMARY_MAX),
+      runCount,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteAutomationFromCloud(uid: string, jobId: string) {
+  const path = `users/${uid}/automations/${jobId}`;
+  try {
+    await deleteDoc(doc(db, path));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function saveSessionToCloud(uid: string, session: AgentSession, isUpdate: boolean) {
+  const path = `users/${uid}/sessions/${session.id}`;
+  try {
+    if (isUpdate) {
+      await updateDoc(doc(db, path), {
+        title: session.title.slice(0, BLUEPRINT_LIMITS.SESSION_TITLE_MAX),
+        summary: session.summary.slice(0, BLUEPRINT_LIMITS.SESSION_SUMMARY_MAX),
+        messageCount: session.messageCount,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(doc(db, path), {
+        ownerId: uid,
+        title: session.title.slice(0, BLUEPRINT_LIMITS.SESSION_TITLE_MAX),
+        summary: session.summary.slice(0, BLUEPRINT_LIMITS.SESSION_SUMMARY_MAX),
+        channel: session.channel,
+        status: 'active',
+        messageCount: session.messageCount,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function saveMessageToCloud(uid: string, message: AgentMessage) {
+  const path = `users/${uid}/sessions/${message.sessionId}/messages/${message.id}`;
+  try {
+    const payload: Record<string, unknown> = {
+      ownerId: uid,
+      sessionId: message.sessionId,
+      role: message.role,
+      content: message.content.slice(0, BLUEPRINT_LIMITS.MESSAGE_CONTENT_MAX),
+      createdAt: serverTimestamp(),
+    };
+    if (message.thinkingLevel) payload.thinkingLevel = message.thinkingLevel;
+    if (message.modelUsed) payload.modelUsed = message.modelUsed.slice(0, 80);
+    if (message.toolTraces && message.toolTraces.length > 0) {
+      payload.toolSummaries = message.toolTraces.slice(0, 15).map((t) => t.label.slice(0, 240));
+    }
+    if (message.citations && message.citations.length > 0) {
+      payload.citationLinks = message.citations.slice(0, 15).map((c) => c.uri.slice(0, 320));
+    }
+    if (message.artifactId) payload.artifactId = message.artifactId.slice(0, 128);
+    await setDoc(doc(db, path), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function saveArtifactToCloud(uid: string, artifact: AgentArtifact, isUpdate: boolean) {
+  const path = `users/${uid}/artifacts/${artifact.id}`;
+  try {
+    if (isUpdate) {
+      await updateDoc(doc(db, path), {
+        title: artifact.title.slice(0, BLUEPRINT_LIMITS.ARTIFACT_TITLE_MAX),
+        kind: artifact.kind,
+        language: artifact.language.slice(0, BLUEPRINT_LIMITS.ARTIFACT_LANG_MAX),
+        content: artifact.content.slice(0, BLUEPRINT_LIMITS.ARTIFACT_CONTENT_MAX),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(doc(db, path), {
+        ownerId: uid,
+        sessionId: artifact.sessionId,
+        title: artifact.title.slice(0, BLUEPRINT_LIMITS.ARTIFACT_TITLE_MAX),
+        kind: artifact.kind,
+        language: artifact.language.slice(0, BLUEPRINT_LIMITS.ARTIFACT_LANG_MAX),
+        content: artifact.content.slice(0, BLUEPRINT_LIMITS.ARTIFACT_CONTENT_MAX),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Kova",
+  "description": "Autonomous AI agent platform with live tool execution, persistent memory vault, modular skills, scheduled automations, and an interactive artifact studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

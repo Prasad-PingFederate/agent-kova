@@ -1,0 +1,377 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlug(s) {
+      return s is string && s.size() >= 1 && s.size() <= 80 && s.matches('^[a-z0-9\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn()
+        && request.auth.uid == userId
+        && request.auth.token.email_verified == true;
+    }
+
+    function isBoundedStringList(arr, maxCount, maxItemLen) {
+      return arr is list
+        && arr.size() <= maxCount
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= maxItemLen));
+    }
+
+    // Validation Blueprint: AgentSoul
+    function isValidAgentSoul(data) {
+      return data.keys().hasAll([
+          'ownerId', 'agentName', 'roleTitle', 'soulMarkdown',
+          'autonomyMode', 'defaultThinkingLevel', 'enableWebSearch',
+          'autoSaveMemories', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'agentName', 'roleTitle', 'soulMarkdown',
+          'autonomyMode', 'defaultThinkingLevel', 'enableWebSearch',
+          'autoSaveMemories', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.agentName is string && data.agentName.size() >= 1 && data.agentName.size() <= 60
+        && data.roleTitle is string && data.roleTitle.size() >= 1 && data.roleTitle.size() <= 120
+        && data.soulMarkdown is string && data.soulMarkdown.size() >= 1 && data.soulMarkdown.size() <= 12000
+        && data.autonomyMode in ['supervised', 'balanced', 'autonomous']
+        && data.defaultThinkingLevel in ['LOW', 'MEDIUM', 'HIGH', 'XHIGH']
+        && data.enableWebSearch is bool
+        && data.autoSaveMemories is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AgentSession
+    function isValidAgentSession(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'summary', 'channel',
+          'status', 'messageCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'summary', 'channel',
+          'status', 'messageCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.summary is string && data.summary.size() <= 400
+        && data.channel in ['web', 'automation', 'api']
+        && data.status in ['active', 'archived']
+        && data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AgentMessage
+    function isValidAgentMessage(data, sessionId) {
+      return data.keys().hasAll(['ownerId', 'sessionId', 'role', 'content', 'createdAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'sessionId', 'role', 'content',
+          'thinkingLevel', 'modelUsed', 'toolSummaries',
+          'citationLinks', 'artifactId', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.sessionId)
+        && data.sessionId == sessionId
+        && data.role in ['user', 'assistant']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 32000
+        && (!('thinkingLevel' in data) || data.thinkingLevel in ['LOW', 'MEDIUM', 'HIGH', 'XHIGH'])
+        && (!('modelUsed' in data) || (data.modelUsed is string && data.modelUsed.size() <= 80))
+        && (!('toolSummaries' in data) || isBoundedStringList(data.toolSummaries, 15, 240))
+        && (!('citationLinks' in data) || isBoundedStringList(data.citationLinks, 15, 320))
+        && (!('artifactId' in data) || (data.artifactId is string && data.artifactId.size() <= 128))
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: MemoryItem
+    function isValidMemoryItem(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'content', 'category',
+          'source', 'tags', 'useCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'content', 'category',
+          'source', 'tags', 'useCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 4000
+        && data.category in ['preference', 'fact', 'procedure', 'project']
+        && data.source in ['user', 'agent']
+        && isBoundedStringList(data.tags, 8, 40)
+        && data.useCount is int && data.useCount >= 0 && data.useCount <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AgentSkill
+    function isValidAgentSkill(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'slug', 'description', 'instructions',
+          'category', 'enabled', 'triggers', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'slug', 'description', 'instructions',
+          'category', 'enabled', 'triggers', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && isValidSlug(data.slug)
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 300
+        && data.instructions is string && data.instructions.size() >= 1 && data.instructions.size() <= 10000
+        && data.category in ['research', 'engineering', 'strategy', 'operations', 'custom']
+        && data.enabled is bool
+        && isBoundedStringList(data.triggers, 8, 60)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AutomationJob
+    function isValidAutomationJob(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'prompt', 'cadence', 'scheduleLabel',
+          'status', 'lastRunSummary', 'runCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'prompt', 'cadence', 'scheduleLabel',
+          'status', 'lastRunSummary', 'runCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.prompt is string && data.prompt.size() >= 1 && data.prompt.size() <= 4000
+        && data.cadence in ['hourly', 'daily', 'weekly', 'manual']
+        && data.scheduleLabel is string && data.scheduleLabel.size() >= 1 && data.scheduleLabel.size() <= 80
+        && data.status in ['active', 'paused']
+        && data.lastRunSummary is string && data.lastRunSummary.size() <= 1000
+        && data.runCount is int && data.runCount >= 0 && data.runCount <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AgentArtifact
+    function isValidAgentArtifact(data) {
+      return data.keys().hasAll([
+          'ownerId', 'sessionId', 'title', 'kind',
+          'language', 'content', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'sessionId', 'title', 'kind',
+          'language', 'content', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.sessionId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.kind in ['markdown', 'code', 'table', 'plan']
+        && data.language is string && data.language.size() <= 40
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 64000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // User-scoped Kova workspace collections
+    match /users/{userId} {
+      // Settings (Soul & Identity)
+      match /settings/{settingId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(settingId) && resource.data.ownerId == request.auth.uid;
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(settingId)
+          && isValidAgentSoul(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(settingId)
+          && isValidAgentSoul(incoming())
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'agentName', 'roleTitle', 'soulMarkdown', 'autonomyMode',
+            'defaultThinkingLevel', 'enableWebSearch', 'autoSaveMemories', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) && isValidId(settingId) && resource.data.ownerId == request.auth.uid;
+      }
+
+      // Agent Sessions
+      match /sessions/{sessionId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(sessionId) && resource.data.ownerId == request.auth.uid;
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(sessionId)
+          && isValidAgentSession(incoming())
+          && incoming().status == 'active'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(sessionId)
+          && isValidAgentSession(incoming())
+          && existing().ownerId == request.auth.uid
+          && existing().status != 'archived'
+          && incoming().ownerId == existing().ownerId
+          && incoming().channel == existing().channel
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'summary', 'messageCount', 'updatedAt'])
+            || (
+              incoming().status == 'archived'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+          );
+        allow delete: if isVerifiedOwner(userId) && isValidId(sessionId) && resource.data.ownerId == request.auth.uid;
+
+        // Session Messages (Master Gate checks parent session ownership)
+        match /messages/{messageId} {
+          allow get: if isVerifiedOwner(userId)
+            && isValidId(sessionId)
+            && isValidId(messageId)
+            && resource.data.ownerId == request.auth.uid
+            && exists(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId))
+            && get(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId)).data.ownerId == request.auth.uid;
+          allow list: if isVerifiedOwner(userId)
+            && isValidId(sessionId)
+            && resource.data.ownerId == request.auth.uid
+            && exists(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId))
+            && get(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId)).data.ownerId == request.auth.uid;
+          allow create: if isVerifiedOwner(userId)
+            && isValidId(sessionId)
+            && isValidId(messageId)
+            && isValidAgentMessage(incoming(), sessionId)
+            && incoming().createdAt == request.time
+            && exists(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId))
+            && get(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId)).data.ownerId == request.auth.uid;
+          allow update: if false;
+          allow delete: if isVerifiedOwner(userId)
+            && isValidId(sessionId)
+            && isValidId(messageId)
+            && resource.data.ownerId == request.auth.uid;
+        }
+      }
+
+      // Memory Vault
+      match /memories/{memoryId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(memoryId) && resource.data.ownerId == request.auth.uid;
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(memoryId)
+          && isValidMemoryItem(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(memoryId)
+          && isValidMemoryItem(incoming())
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'tags', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['useCount', 'updatedAt'])
+          );
+        allow delete: if isVerifiedOwner(userId) && isValidId(memoryId) && resource.data.ownerId == request.auth.uid;
+      }
+
+      // Modular Skills Registry
+      match /skills/{skillId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(skillId) && resource.data.ownerId == request.auth.uid;
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(skillId)
+          && isValidAgentSkill(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(skillId)
+          && isValidAgentSkill(incoming())
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'slug', 'description', 'instructions', 'category', 'enabled', 'triggers', 'updatedAt'
+            ])
+          );
+        allow delete: if isVerifiedOwner(userId) && isValidId(skillId) && resource.data.ownerId == request.auth.uid;
+      }
+
+      // Scheduled Automations / Heartbeat Jobs
+      match /automations/{automationId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(automationId) && resource.data.ownerId == request.auth.uid;
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(automationId)
+          && isValidAutomationJob(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(automationId)
+          && isValidAutomationJob(incoming())
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['lastRunSummary', 'runCount', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'prompt', 'cadence', 'scheduleLabel', 'status', 'updatedAt'
+            ])
+          );
+        allow delete: if isVerifiedOwner(userId) && isValidId(automationId) && resource.data.ownerId == request.auth.uid;
+      }
+
+      // Generated Artifacts
+      match /artifacts/{artifactId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(artifactId) && resource.data.ownerId == request.auth.uid;
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(artifactId)
+          && isValidAgentArtifact(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(artifactId)
+          && isValidAgentArtifact(incoming())
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().sessionId == existing().sessionId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'kind', 'language', 'content', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(artifactId) && resource.data.ownerId == request.auth.uid;
+      }
+    }
+  }
+}

@@ -1,0 +1,978 @@
+import { useCallback, useEffect, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import {
+  auth,
+  clearGoogleAccessToken,
+  deleteAutomationFromCloud,
+  deleteMemoryFromCloud,
+  deleteSkillFromCloud,
+  getGoogleAccessToken,
+  loadUserCloudWorkspace,
+  recordAutomationRunToCloud,
+  saveArtifactToCloud,
+  saveAutomationToCloud,
+  saveMemoryToCloud,
+  saveMessageToCloud,
+  saveSessionToCloud,
+  saveSkillToCloud,
+  saveSoulToCloud,
+  signInWithGoogle,
+  signOutUser,
+  subscribeGoogleAccessToken,
+} from '../lib/firebase';
+import {
+  defaultScheduleLabel,
+  generateEntityId,
+  slugifySkillName,
+  validateAutomationInput,
+  validateMemoryInput,
+  validateSkillInput,
+} from '../lib/agentEngine';
+import { computeNextRunIso, validateMiniInput } from '../lib/miniSandbox';
+import { createInitialWorkspace, type WorkspaceSnapshot } from '../lib/seedData';
+import type {
+  AgentArtifact,
+  AgentMessage,
+  AgentRunResponse,
+  AgentSession,
+  AgentSkill,
+  AgentSoul,
+  AutomationCadence,
+  AutomationJob,
+  KovaMini,
+  MemoryCategory,
+  MemoryItem,
+  MiniCategory,
+  ScheduledRunLog,
+  SkillCategory,
+  ThinkingDepth,
+} from '../lib/types';
+
+const LOCAL_STORAGE_KEY = 'kova_workspace_v1';
+
+function loadLocalWorkspace(): WorkspaceSnapshot {
+  if (typeof window === 'undefined') return createInitialWorkspace();
+  try {
+    const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
+    if (!raw) return createInitialWorkspace();
+    const parsed = JSON.parse(raw) as Partial<WorkspaceSnapshot>;
+    const fallback = createInitialWorkspace();
+    return {
+      soul: parsed.soul ?? fallback.soul,
+      sessions: Array.isArray(parsed.sessions) && parsed.sessions.length > 0 ? parsed.sessions : fallback.sessions,
+      messagesBySession: parsed.messagesBySession ?? fallback.messagesBySession,
+      memories: Array.isArray(parsed.memories) ? parsed.memories : fallback.memories,
+      skills: Array.isArray(parsed.skills) ? parsed.skills : fallback.skills,
+      automations: Array.isArray(parsed.automations) ? parsed.automations : fallback.automations,
+      artifacts: Array.isArray(parsed.artifacts) ? parsed.artifacts : fallback.artifacts,
+      minis:
+        Array.isArray(parsed.minis) && parsed.minis.length > 0 ? parsed.minis : fallback.minis,
+      scheduledRunLogs: Array.isArray(parsed.scheduledRunLogs) ? parsed.scheduledRunLogs : [],
+    };
+  } catch {
+    return createInitialWorkspace();
+  }
+}
+
+export function useKovaWorkspace() {
+  const [workspace, setWorkspace] = useState<WorkspaceSnapshot>(() => loadLocalWorkspace());
+  const [activeSessionId, setActiveSessionId] = useState<string>(
+    () => loadLocalWorkspace().sessions[0]?.id ?? 'sess_kova_blueprint',
+  );
+  const [activeArtifactId, setActiveArtifactId] = useState<string | null>(
+    () => loadLocalWorkspace().artifacts[0]?.id ?? null,
+  );
+  const [user, setUser] = useState<User | null>(null);
+  const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(() =>
+    getGoogleAccessToken(),
+  );
+  const [authReady, setAuthReady] = useState(false);
+  const [cloudSynced, setCloudSynced] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [isRunningAgent, setIsRunningAgent] = useState(false);
+  const [runningAutomationId, setRunningAutomationId] = useState<string | null>(null);
+  const [agentError, setAgentError] = useState<string | null>(null);
+
+  useEffect(() => {
+    return subscribeGoogleAccessToken((nextToken) => {
+      setGoogleAccessToken(nextToken);
+    });
+  }, []);
+
+  // Persist local snapshot cleanly on state changes
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(workspace));
+    } catch {
+      // Ignore storage quota errors in restricted frames
+    }
+  }, [workspace]);
+
+  // Listen for Firebase Auth state and hydrate cloud workspace when authenticated
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+
+      if (!nextUser) {
+        setCloudSynced(false);
+        return;
+      }
+
+      if (!nextUser.emailVerified) {
+        setSyncNotice('Verify your Google account email to enable Cloud Sync.');
+        return;
+      }
+
+      try {
+        const cloud = await loadUserCloudWorkspace(nextUser.uid);
+        const hasCloudData =
+          Boolean(cloud.soul) ||
+          cloud.sessions.length > 0 ||
+          cloud.memories.length > 0 ||
+          cloud.skills.length > 0;
+
+        if (hasCloudData) {
+          const fallback = createInitialWorkspace();
+          const hydrated: WorkspaceSnapshot = {
+            soul: cloud.soul ?? fallback.soul,
+            sessions: cloud.sessions.length > 0 ? cloud.sessions : fallback.sessions,
+            messagesBySession:
+              Object.keys(cloud.messagesBySession).length > 0
+                ? cloud.messagesBySession
+                : fallback.messagesBySession,
+            memories: cloud.memories,
+            skills: cloud.skills.length > 0 ? cloud.skills : fallback.skills,
+            automations: cloud.automations,
+            artifacts: cloud.artifacts,
+            minis: workspace.minis.length > 0 ? workspace.minis : fallback.minis,
+            scheduledRunLogs: workspace.scheduledRunLogs,
+          };
+          setWorkspace(hydrated);
+          setActiveSessionId(hydrated.sessions[0]?.id ?? fallback.sessions[0].id);
+          setActiveArtifactId(hydrated.artifacts[0]?.id ?? null);
+        } else {
+          // First-time cloud sync: seed the user's current workspace to Firestore once
+          const initial = workspace;
+          await saveSoulToCloud(nextUser.uid, initial.soul, false);
+          for (const mem of initial.memories.slice(0, 6)) {
+            await saveMemoryToCloud(nextUser.uid, mem, false);
+          }
+          for (const sk of initial.skills.slice(0, 6)) {
+            await saveSkillToCloud(nextUser.uid, sk, false);
+          }
+          for (const auto of initial.automations.slice(0, 4)) {
+            await saveAutomationToCloud(nextUser.uid, auto, false);
+          }
+          for (const sess of initial.sessions.slice(0, 2)) {
+            await saveSessionToCloud(nextUser.uid, sess, false);
+            for (const msg of initial.messagesBySession[sess.id] ?? []) {
+              await saveMessageToCloud(nextUser.uid, msg);
+            }
+          }
+          for (const art of initial.artifacts.slice(0, 3)) {
+            await saveArtifactToCloud(nextUser.uid, art, false);
+          }
+        }
+        setCloudSynced(true);
+        setSyncNotice(null);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to sync with Cloud Firestore.';
+        setSyncNotice(msg);
+      }
+    });
+
+    return unsubscribe;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleSignIn = useCallback(async (): Promise<string | null> => {
+    setSyncNotice(null);
+    try {
+      const { accessToken } = await signInWithGoogle();
+      return accessToken;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Sign-in cancelled.';
+      setSyncNotice(msg);
+      return null;
+    }
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    try {
+      await signOutUser();
+      setCloudSynced(false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to sign out.';
+      setSyncNotice(msg);
+    }
+  }, []);
+
+  const createSession = useCallback(
+    (title = 'New Autonomous Mission', channel: 'web' | 'automation' = 'web'): AgentSession => {
+      const now = new Date().toISOString();
+      const session: AgentSession = {
+        id: generateEntityId('sess'),
+        title,
+        summary: 'Ready for mission instructions.',
+        channel,
+        status: 'active',
+        messageCount: 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setWorkspace((prev) => ({
+        ...prev,
+        sessions: [session, ...prev.sessions],
+        messagesBySession: { ...prev.messagesBySession, [session.id]: [] },
+      }));
+      setActiveSessionId(session.id);
+      if (user?.emailVerified && cloudSynced) {
+        void saveSessionToCloud(user.uid, session, false);
+      }
+      return session;
+    },
+    [user, cloudSynced],
+  );
+
+  const deleteSession = useCallback(
+    (sessionId: string) => {
+      setWorkspace((prev) => {
+        const remaining = prev.sessions.filter((s) => s.id !== sessionId);
+        const nextMessages = { ...prev.messagesBySession };
+        delete nextMessages[sessionId];
+        if (remaining.length === 0) {
+          const now = new Date().toISOString();
+          const fresh: AgentSession = {
+            id: generateEntityId('sess'),
+            title: 'New Autonomous Mission',
+            summary: 'Ready for mission instructions.',
+            channel: 'web',
+            status: 'active',
+            messageCount: 0,
+            createdAt: now,
+            updatedAt: now,
+          };
+          setActiveSessionId(fresh.id);
+          return {
+            ...prev,
+            sessions: [fresh],
+            messagesBySession: { [fresh.id]: [] },
+          };
+        }
+        if (activeSessionId === sessionId) {
+          setActiveSessionId(remaining[0].id);
+        }
+        return {
+          ...prev,
+          sessions: remaining,
+          messagesBySession: nextMessages,
+        };
+      });
+    },
+    [activeSessionId],
+  );
+
+  // Memory CRUD
+  const addMemory = useCallback(
+    (input: { title: string; content: string; category: MemoryCategory; tags: string[]; source?: 'user' | 'agent' }) => {
+      const validated = validateMemoryInput(input);
+      if (!validated.ok || !validated.data) {
+        return { ok: false as const, error: validated.error ?? 'Invalid memory input.' };
+      }
+      const now = new Date().toISOString();
+      const memory: MemoryItem = {
+        id: generateEntityId('mem'),
+        title: validated.data.title,
+        content: validated.data.content,
+        category: validated.data.category,
+        tags: validated.data.tags,
+        source: input.source ?? 'user',
+        useCount: 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setWorkspace((prev) => ({ ...prev, memories: [memory, ...prev.memories] }));
+      if (user?.emailVerified && cloudSynced) {
+        void saveMemoryToCloud(user.uid, memory, false);
+      }
+      return { ok: true as const, memory };
+    },
+    [user, cloudSynced],
+  );
+
+  const updateMemory = useCallback(
+    (
+      id: string,
+      input: { title: string; content: string; category: MemoryCategory; tags: string[] },
+    ) => {
+      const validated = validateMemoryInput(input);
+      if (!validated.ok || !validated.data) {
+        return { ok: false as const, error: validated.error ?? 'Invalid memory input.' };
+      }
+      const now = new Date().toISOString();
+      let updatedItem: MemoryItem | null = null;
+      setWorkspace((prev) => ({
+        ...prev,
+        memories: prev.memories.map((m) => {
+          if (m.id !== id) return m;
+          updatedItem = {
+            ...m,
+            title: validated.data!.title,
+            content: validated.data!.content,
+            category: validated.data!.category,
+            tags: validated.data!.tags,
+            updatedAt: now,
+          };
+          return updatedItem;
+        }),
+      }));
+      if (updatedItem && user?.emailVerified && cloudSynced) {
+        void saveMemoryToCloud(user.uid, updatedItem, true);
+      }
+      return { ok: true as const };
+    },
+    [user, cloudSynced],
+  );
+
+  const deleteMemory = useCallback(
+    (id: string) => {
+      setWorkspace((prev) => ({
+        ...prev,
+        memories: prev.memories.filter((m) => m.id !== id),
+      }));
+      if (user?.emailVerified && cloudSynced) {
+        void deleteMemoryFromCloud(user.uid, id);
+      }
+    },
+    [user, cloudSynced],
+  );
+
+  // Skills CRUD
+  const addSkill = useCallback(
+    (input: {
+      name: string;
+      description: string;
+      instructions: string;
+      category: SkillCategory;
+      triggers: string[];
+    }) => {
+      const validated = validateSkillInput(input);
+      if (!validated.ok || !validated.data) {
+        return { ok: false as const, error: validated.error ?? 'Invalid skill input.' };
+      }
+      const now = new Date().toISOString();
+      const skill: AgentSkill = {
+        id: generateEntityId('skill'),
+        name: validated.data.name,
+        slug: validated.data.slug,
+        description: validated.data.description,
+        instructions: validated.data.instructions,
+        category: validated.data.category,
+        enabled: true,
+        triggers: validated.data.triggers,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setWorkspace((prev) => ({ ...prev, skills: [skill, ...prev.skills] }));
+      if (user?.emailVerified && cloudSynced) {
+        void saveSkillToCloud(user.uid, skill, false);
+      }
+      return { ok: true as const, skill };
+    },
+    [user, cloudSynced],
+  );
+
+  const updateSkill = useCallback(
+    (
+      id: string,
+      input: {
+        name: string;
+        description: string;
+        instructions: string;
+        category: SkillCategory;
+        triggers: string[];
+        enabled: boolean;
+      },
+    ) => {
+      const validated = validateSkillInput(input);
+      if (!validated.ok || !validated.data) {
+        return { ok: false as const, error: validated.error ?? 'Invalid skill input.' };
+      }
+      const now = new Date().toISOString();
+      let updatedSkill: AgentSkill | null = null;
+      setWorkspace((prev) => ({
+        ...prev,
+        skills: prev.skills.map((s) => {
+          if (s.id !== id) return s;
+          updatedSkill = {
+            ...s,
+            name: validated.data!.name,
+            slug: validated.data!.slug,
+            description: validated.data!.description,
+            instructions: validated.data!.instructions,
+            category: validated.data!.category,
+            triggers: validated.data!.triggers,
+            enabled: input.enabled,
+            updatedAt: now,
+          };
+          return updatedSkill;
+        }),
+      }));
+      if (updatedSkill && user?.emailVerified && cloudSynced) {
+        void saveSkillToCloud(user.uid, updatedSkill, true);
+      }
+      return { ok: true as const };
+    },
+    [user, cloudSynced],
+  );
+
+  const toggleSkill = useCallback(
+    (id: string) => {
+      const now = new Date().toISOString();
+      let updatedSkill: AgentSkill | null = null;
+      setWorkspace((prev) => ({
+        ...prev,
+        skills: prev.skills.map((s) => {
+          if (s.id !== id) return s;
+          updatedSkill = { ...s, enabled: !s.enabled, updatedAt: now };
+          return updatedSkill;
+        }),
+      }));
+      if (updatedSkill && user?.emailVerified && cloudSynced) {
+        void saveSkillToCloud(user.uid, updatedSkill, true);
+      }
+    },
+    [user, cloudSynced],
+  );
+
+  const deleteSkill = useCallback(
+    (id: string) => {
+      setWorkspace((prev) => ({
+        ...prev,
+        skills: prev.skills.filter((s) => s.id !== id),
+      }));
+      if (user?.emailVerified && cloudSynced) {
+        void deleteSkillFromCloud(user.uid, id);
+      }
+    },
+    [user, cloudSynced],
+  );
+
+  // Automations CRUD
+  const addAutomation = useCallback(
+    (input: { name: string; prompt: string; cadence: AutomationCadence; scheduleLabel: string }) => {
+      const validated = validateAutomationInput(input);
+      if (!validated.ok || !validated.data) {
+        return { ok: false as const, error: validated.error ?? 'Invalid automation input.' };
+      }
+      const now = new Date().toISOString();
+      const job: AutomationJob = {
+        id: generateEntityId('auto'),
+        name: validated.data.name,
+        prompt: validated.data.prompt,
+        cadence: validated.data.cadence,
+        scheduleLabel: validated.data.scheduleLabel,
+        status: 'active',
+        lastRunSummary: 'Ready for first live scheduled run.',
+        runCount: 0,
+        nextRunAt: computeNextRunIso(validated.data.cadence),
+        autoRun: validated.data.cadence !== 'manual',
+        createdAt: now,
+        updatedAt: now,
+      };
+      setWorkspace((prev) => ({ ...prev, automations: [job, ...prev.automations] }));
+      if (user?.emailVerified && cloudSynced) {
+        void saveAutomationToCloud(user.uid, job, false);
+      }
+      return { ok: true as const, job };
+    },
+    [user, cloudSynced],
+  );
+
+  const toggleAutomationStatus = useCallback(
+    (id: string) => {
+      const now = new Date().toISOString();
+      let updatedJob: AutomationJob | null = null;
+      setWorkspace((prev) => ({
+        ...prev,
+        automations: prev.automations.map((j) => {
+          if (j.id !== id) return j;
+          const nextStatus = j.status === 'active' ? 'paused' : 'active';
+          updatedJob = {
+            ...j,
+            status: nextStatus,
+            nextRunAt: nextStatus === 'active' ? computeNextRunIso(j.cadence) : null,
+            updatedAt: now,
+          };
+          return updatedJob;
+        }),
+      }));
+      if (updatedJob && user?.emailVerified && cloudSynced) {
+        void saveAutomationToCloud(user.uid, updatedJob, true);
+      }
+    },
+    [user, cloudSynced],
+  );
+
+  const toggleAutomationAutoRun = useCallback((id: string) => {
+    const now = new Date().toISOString();
+    setWorkspace((prev) => ({
+      ...prev,
+      automations: prev.automations.map((j) => {
+        if (j.id !== id) return j;
+        const nextAuto = !j.autoRun;
+        return {
+          ...j,
+          autoRun: nextAuto,
+          nextRunAt: nextAuto && j.status === 'active' ? j.nextRunAt || computeNextRunIso(j.cadence) : j.nextRunAt,
+          updatedAt: now,
+        };
+      }),
+    }));
+  }, []);
+
+  const deleteAutomation = useCallback(
+    (id: string) => {
+      setWorkspace((prev) => ({
+        ...prev,
+        automations: prev.automations.filter((j) => j.id !== id),
+      }));
+      if (user?.emailVerified && cloudSynced) {
+        void deleteAutomationFromCloud(user.uid, id);
+      }
+    },
+    [user, cloudSynced],
+  );
+
+  // Kova Minis CRUD (instant sandboxed interactive mini-apps)
+  const addMini = useCallback(
+    (input: {
+      name: string;
+      description: string;
+      category: MiniCategory;
+      prompt: string;
+      html: string;
+    }) => {
+      const validated = validateMiniInput(input);
+      if (!validated.ok || !validated.data) {
+        return { ok: false as const, error: validated.error ?? 'Invalid Mini app payload.' };
+      }
+      const now = new Date().toISOString();
+      const mini: KovaMini = {
+        id: generateEntityId('mini'),
+        name: validated.data.name,
+        description: validated.data.description,
+        category: validated.data.category,
+        prompt: input.prompt.trim().slice(0, 1000),
+        html: validated.data.html,
+        pinned: false,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setWorkspace((prev) => ({ ...prev, minis: [mini, ...prev.minis] }));
+      return { ok: true as const, mini };
+    },
+    [],
+  );
+
+  const updateMini = useCallback(
+    (
+      id: string,
+      input: {
+        name: string;
+        description: string;
+        category: MiniCategory;
+        prompt?: string;
+        html: string;
+      },
+    ) => {
+      const validated = validateMiniInput(input);
+      if (!validated.ok || !validated.data) {
+        return { ok: false as const, error: validated.error ?? 'Invalid Mini app payload.' };
+      }
+      const now = new Date().toISOString();
+      setWorkspace((prev) => ({
+        ...prev,
+        minis: prev.minis.map((m) =>
+          m.id === id
+            ? {
+                ...m,
+                name: validated.data!.name,
+                description: validated.data!.description,
+                category: validated.data!.category,
+                prompt: input.prompt !== undefined ? input.prompt.trim().slice(0, 1000) : m.prompt,
+                html: validated.data!.html,
+                updatedAt: now,
+              }
+            : m,
+        ),
+      }));
+      return { ok: true as const };
+    },
+    [],
+  );
+
+  const toggleMiniPin = useCallback((id: string) => {
+    setWorkspace((prev) => ({
+      ...prev,
+      minis: prev.minis.map((m) => (m.id === id ? { ...m, pinned: !m.pinned } : m)),
+    }));
+  }, []);
+
+  const deleteMini = useCallback((id: string) => {
+    setWorkspace((prev) => ({
+      ...prev,
+      minis: prev.minis.filter((m) => m.id !== id),
+    }));
+  }, []);
+
+  // Soul Config Update
+  const updateSoul = useCallback(
+    (updates: Partial<Omit<AgentSoul, 'id' | 'createdAt' | 'updatedAt'>>) => {
+      const now = new Date().toISOString();
+      let updatedSoul: AgentSoul | null = null;
+      setWorkspace((prev) => {
+        updatedSoul = {
+          ...prev.soul,
+          ...updates,
+          updatedAt: now,
+        };
+        return { ...prev, soul: updatedSoul };
+      });
+      if (updatedSoul && user?.emailVerified && cloudSynced) {
+        void saveSoulToCloud(user.uid, updatedSoul, true);
+      }
+    },
+    [user, cloudSynced],
+  );
+
+  // Core Agent Execution Loop via Server API
+  const runAgentMission = useCallback(
+    async (params: {
+      prompt: string;
+      sessionId?: string;
+      thinkingLevel?: ThinkingDepth;
+      enableWebSearch?: boolean;
+      contextBrief?: string;
+    }): Promise<{ ok: boolean; sessionId: string; response?: AgentRunResponse; error?: string }> => {
+      const trimmedPrompt = params.prompt.trim();
+      const targetSessionId = params.sessionId ?? activeSessionId;
+      if (!trimmedPrompt) {
+        return { ok: false, sessionId: targetSessionId, error: 'Enter a mission prompt first.' };
+      }
+
+      setAgentError(null);
+      setIsRunningAgent(true);
+
+      const now = new Date().toISOString();
+      const userMessage: AgentMessage = {
+        id: generateEntityId('msg'),
+        sessionId: targetSessionId,
+        role: 'user',
+        content: trimmedPrompt,
+        createdAt: now,
+      };
+
+      const existingSession = workspace.sessions.find((s) => s.id === targetSessionId);
+      const existingMessages = workspace.messagesBySession[targetSessionId] ?? [];
+      const derivedTitle =
+        existingMessages.length === 0
+          ? trimmedPrompt.slice(0, 72) + (trimmedPrompt.length > 72 ? '…' : '')
+          : existingSession?.title ?? 'Autonomous Mission';
+
+      setWorkspace((prev) => ({
+        ...prev,
+        sessions: prev.sessions.map((s) =>
+          s.id === targetSessionId
+            ? {
+                ...s,
+                title: derivedTitle,
+                messageCount: (prev.messagesBySession[targetSessionId]?.length ?? 0) + 1,
+                updatedAt: now,
+              }
+            : s,
+        ),
+        messagesBySession: {
+          ...prev.messagesBySession,
+          [targetSessionId]: [...(prev.messagesBySession[targetSessionId] ?? []), userMessage],
+        },
+      }));
+
+      if (user?.emailVerified && cloudSynced) {
+        if (existingSession) {
+          void saveSessionToCloud(
+            user.uid,
+            {
+              ...existingSession,
+              title: derivedTitle,
+              messageCount: existingMessages.length + 1,
+              updatedAt: now,
+            },
+            true,
+          );
+        }
+        void saveMessageToCloud(user.uid, userMessage);
+      }
+
+      try {
+        const res = await fetch('/api/agent/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sessionId: targetSessionId,
+            prompt: trimmedPrompt,
+            history: existingMessages.map((m) => ({ role: m.role, content: m.content })),
+            soul: workspace.soul,
+            memories: workspace.memories,
+            skills: workspace.skills,
+            thinkingLevel: params.thinkingLevel ?? workspace.soul.defaultThinkingLevel,
+            enableWebSearch: params.enableWebSearch ?? workspace.soul.enableWebSearch,
+            contextBrief: params.contextBrief,
+          }),
+        });
+
+        const payload = (await res.json()) as AgentRunResponse & { error?: string };
+        if (!res.ok) {
+          throw new Error(payload.error || `Agent server responded with status ${res.status}`);
+        }
+
+        const replyTime = new Date().toISOString();
+
+        // Materialize mutations produced by Kova's autonomous tool calls
+        const createdArtifacts: AgentArtifact[] = payload.mutations.newArtifacts.map((a) => ({
+          id: generateEntityId('art'),
+          sessionId: targetSessionId,
+          title: a.title,
+          kind: a.kind,
+          language: a.language,
+          content: a.content,
+          createdAt: replyTime,
+          updatedAt: replyTime,
+        }));
+
+        const createdMemories: MemoryItem[] = payload.mutations.newMemories.map((m) => ({
+          id: generateEntityId('mem'),
+          title: m.title,
+          content: m.content,
+          category: m.category,
+          source: 'agent',
+          tags: m.tags,
+          useCount: 1,
+          createdAt: replyTime,
+          updatedAt: replyTime,
+        }));
+
+        const createdSkills: AgentSkill[] = payload.mutations.newSkills.map((sk) => ({
+          id: generateEntityId('skill'),
+          name: sk.name,
+          slug: slugifySkillName(sk.name),
+          description: sk.description,
+          instructions: sk.instructions,
+          category: sk.category,
+          enabled: true,
+          triggers: sk.triggers,
+          createdAt: replyTime,
+          updatedAt: replyTime,
+        }));
+
+        const createdAutomations: AutomationJob[] = payload.mutations.newAutomations.map((auto) => ({
+          id: generateEntityId('auto'),
+          name: auto.name,
+          prompt: auto.prompt,
+          cadence: auto.cadence,
+          scheduleLabel: auto.scheduleLabel || defaultScheduleLabel(auto.cadence),
+          status: 'active',
+          lastRunSummary: 'Scheduled autonomously by Kova.',
+          runCount: 0,
+          createdAt: replyTime,
+          updatedAt: replyTime,
+        }));
+
+        const primaryArtifactId = createdArtifacts[0]?.id;
+
+        const assistantMessage: AgentMessage = {
+          id: generateEntityId('msg'),
+          sessionId: targetSessionId,
+          role: 'assistant',
+          content: payload.reply,
+          thinkingLevel: payload.thinkingLevel,
+          modelUsed: payload.modelUsed,
+          toolTraces: payload.toolTraces,
+          citations: payload.citations,
+          artifactId: primaryArtifactId,
+          durationMs: payload.durationMs,
+          createdAt: replyTime,
+        };
+
+        const recalledIds = new Set(payload.mutations.recalledMemoryIds);
+
+        setWorkspace((prev) => ({
+          ...prev,
+          sessions: prev.sessions.map((s) =>
+            s.id === targetSessionId
+              ? {
+                  ...s,
+                  title: derivedTitle,
+                  summary: payload.reply.replace(/[#*_`]/g, '').slice(0, 160),
+                  messageCount: (prev.messagesBySession[targetSessionId]?.length ?? 0) + 1,
+                  updatedAt: replyTime,
+                }
+              : s,
+          ),
+          messagesBySession: {
+            ...prev.messagesBySession,
+            [targetSessionId]: [
+              ...(prev.messagesBySession[targetSessionId] ?? []),
+              assistantMessage,
+            ],
+          },
+          memories: [
+            ...createdMemories,
+            ...prev.memories.map((m) =>
+              recalledIds.has(m.id) ? { ...m, useCount: m.useCount + 1 } : m,
+            ),
+          ],
+          skills: [...createdSkills, ...prev.skills],
+          automations: [...createdAutomations, ...prev.automations],
+          artifacts: [...createdArtifacts, ...prev.artifacts],
+        }));
+
+        if (primaryArtifactId) {
+          setActiveArtifactId(primaryArtifactId);
+        }
+
+        if (user?.emailVerified && cloudSynced) {
+          void saveMessageToCloud(user.uid, assistantMessage);
+          for (const art of createdArtifacts) void saveArtifactToCloud(user.uid, art, false);
+          for (const mem of createdMemories) void saveMemoryToCloud(user.uid, mem, false);
+          for (const sk of createdSkills) void saveSkillToCloud(user.uid, sk, false);
+          for (const auto of createdAutomations) void saveAutomationToCloud(user.uid, auto, false);
+        }
+
+        return { ok: true, sessionId: targetSessionId, response: payload };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Agent execution failed.';
+        setAgentError(message);
+        return { ok: false, sessionId: targetSessionId, error: message };
+      } finally {
+        setIsRunningAgent(false);
+      }
+    },
+    [activeSessionId, workspace, user, cloudSynced],
+  );
+
+  // Execute a Scheduled Automation Live
+  const runAutomationNow = useCallback(
+    async (job: AutomationJob) => {
+      setRunningAutomationId(job.id);
+      const session = createSession(`Automation: ${job.name}`, 'automation');
+      const result = await runAgentMission({
+        prompt: job.prompt,
+        sessionId: session.id,
+        thinkingLevel: workspace.soul.defaultThinkingLevel,
+        enableWebSearch: workspace.soul.enableWebSearch,
+      });
+
+      const now = new Date().toISOString();
+      const summary = result.ok && result.response
+        ? result.response.reply.replace(/[#*_`]/g, '').slice(0, 220)
+        : `Run failed: ${result.error ?? 'Unknown error'}`;
+
+      const nextCount = result.ok ? job.runCount + 1 : job.runCount;
+      const runLog: ScheduledRunLog = {
+        id: generateEntityId('run'),
+        jobId: job.id,
+        jobName: job.name,
+        sessionId: session.id,
+        summary,
+        status: result.ok ? 'completed' : 'failed',
+        ranAt: now,
+      };
+
+      setWorkspace((prev) => ({
+        ...prev,
+        automations: prev.automations.map((a) =>
+          a.id === job.id
+            ? {
+                ...a,
+                lastRunSummary: summary,
+                runCount: nextCount,
+                nextRunAt: a.status === 'active' ? computeNextRunIso(a.cadence) : null,
+                updatedAt: now,
+              }
+            : a,
+        ),
+        scheduledRunLogs: [runLog, ...prev.scheduledRunLogs].slice(0, 20),
+      }));
+
+      if (user?.emailVerified && cloudSynced) {
+        void recordAutomationRunToCloud(user.uid, job.id, summary, nextCount);
+      }
+
+      setRunningAutomationId(null);
+      return result;
+    },
+    [createSession, runAgentMission, workspace.soul, user, cloudSynced],
+  );
+
+  // Live Scheduled Task Auto-Runner (fires active autoRun tasks when due while app is open)
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (runningAutomationId || isRunningAgent) return;
+      const nowMs = Date.now();
+      const dueJob = workspace.automations.find(
+        (j) =>
+          j.status === 'active' &&
+          j.autoRun &&
+          j.cadence !== 'manual' &&
+          j.nextRunAt &&
+          new Date(j.nextRunAt).getTime() <= nowMs,
+      );
+      if (dueJob) {
+        void runAutomationNow(dueJob);
+      }
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [workspace.automations, runningAutomationId, isRunningAgent, runAutomationNow]);
+
+  return {
+    workspace,
+    activeSessionId,
+    setActiveSessionId,
+    activeArtifactId,
+    setActiveArtifactId,
+    user,
+    googleAccessToken,
+    clearGoogleAccessToken,
+    authReady,
+    cloudSynced,
+    syncNotice,
+    isRunningAgent,
+    runningAutomationId,
+    agentError,
+    setAgentError,
+    handleSignIn,
+    handleSignOut,
+    createSession,
+    deleteSession,
+    addMemory,
+    updateMemory,
+    deleteMemory,
+    addSkill,
+    updateSkill,
+    toggleSkill,
+    deleteSkill,
+    addAutomation,
+    toggleAutomationStatus,
+    toggleAutomationAutoRun,
+    deleteAutomation,
+    addMini,
+    updateMini,
+    toggleMiniPin,
+    deleteMini,
+    updateSoul,
+    runAgentMission,
+    runAutomationNow,
+  };
+}

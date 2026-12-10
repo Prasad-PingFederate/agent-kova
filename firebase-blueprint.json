@@ -1,0 +1,155 @@
+{
+  "entities": {
+    "AgentSoul": {
+      "title": "AgentSoul",
+      "description": "Persistent persona, operating guidelines, and autonomy policies for the user's Kova agent.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "agentName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "roleTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "soulMarkdown": { "type": "string", "minLength": 1, "maxLength": 12000 },
+        "autonomyMode": { "type": "string", "enum": ["supervised", "balanced", "autonomous"] },
+        "defaultThinkingLevel": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "XHIGH"] },
+        "enableWebSearch": { "type": "boolean" },
+        "autoSaveMemories": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "agentName", "roleTitle", "soulMarkdown", "autonomyMode", "defaultThinkingLevel", "enableWebSearch", "autoSaveMemories", "createdAt", "updatedAt"]
+    },
+    "AgentSession": {
+      "title": "AgentSession",
+      "description": "A multi-turn autonomous execution session.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "channel": { "type": "string", "enum": ["web", "automation", "api"] },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "messageCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "summary", "channel", "status", "messageCount", "createdAt", "updatedAt"]
+    },
+    "AgentMessage": {
+      "title": "AgentMessage",
+      "description": "An individual message and tool execution trace inside a session.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 32000 },
+        "thinkingLevel": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "XHIGH"] },
+        "modelUsed": { "type": "string", "maxLength": 80 },
+        "toolSummaries": { "type": "array", "description": "Compact list of executed tool calls (max 15)." },
+        "citationLinks": { "type": "array", "description": "Compact list of grounded web URLs (max 15)." },
+        "artifactId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "sessionId", "role", "content", "createdAt"]
+    },
+    "MemoryItem": {
+      "title": "MemoryItem",
+      "description": "Durable semantic, episodic, or procedural memory recalled and updated by Kova.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "category": { "type": "string", "enum": ["preference", "fact", "procedure", "project"] },
+        "source": { "type": "string", "enum": ["user", "agent"] },
+        "tags": { "type": "array", "description": "Up to 8 short memory tags." },
+        "useCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "content", "category", "source", "tags", "useCount", "createdAt", "updatedAt"]
+    },
+    "AgentSkill": {
+      "title": "AgentSkill",
+      "description": "Reusable modular capability and SOP injected into the Kova agent loop.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "instructions": { "type": "string", "minLength": 1, "maxLength": 10000 },
+        "category": { "type": "string", "enum": ["research", "engineering", "strategy", "operations", "custom"] },
+        "enabled": { "type": "boolean" },
+        "triggers": { "type": "array", "description": "Up to 8 trigger phrases." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "slug", "description", "instructions", "category", "enabled", "triggers", "createdAt", "updatedAt"]
+    },
+    "AutomationJob": {
+      "title": "AutomationJob",
+      "description": "Recurring or on-demand autonomous agent heartbeat workflow.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "prompt": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "cadence": { "type": "string", "enum": ["hourly", "daily", "weekly", "manual"] },
+        "scheduleLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["active", "paused"] },
+        "lastRunSummary": { "type": "string", "maxLength": 1000 },
+        "runCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "prompt", "cadence", "scheduleLabel", "status", "lastRunSummary", "runCount", "createdAt", "updatedAt"]
+    },
+    "AgentArtifact": {
+      "title": "AgentArtifact",
+      "description": "Generated document, code module, table, or plan saved by Kova.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "kind": { "type": "string", "enum": ["markdown", "code", "table", "plan"] },
+        "language": { "type": "string", "maxLength": 40 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 64000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "sessionId", "title", "kind", "language", "content", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AgentSoul" },
+      "description": "User-scoped Kova agent soul and operating configuration."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/AgentSession" },
+      "description": "User-scoped autonomous agent sessions."
+    },
+    "/users/{userId}/sessions/{sessionId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/AgentMessage" },
+      "description": "Ordered message and execution trace entries inside an agent session."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/MemoryItem" },
+      "description": "User-scoped semantic, episodic, and procedural memory vault."
+    },
+    "/users/{userId}/skills/{skillId}": {
+      "schema": { "$ref": "#/entities/AgentSkill" },
+      "description": "User-scoped modular skills registry."
+    },
+    "/users/{userId}/automations/{automationId}": {
+      "schema": { "$ref": "#/entities/AutomationJob" },
+      "description": "User-scoped autonomous schedules and heartbeat workflows."
+    },
+    "/users/{userId}/artifacts/{artifactId}": {
+      "schema": { "$ref": "#/entities/AgentArtifact" },
+      "description": "User-scoped generated documents, code modules, and plans."
+    }
+  }
+}
