@@ -106,17 +106,20 @@ async function startServer() {
       }
 
       sendEvent('status', { phase: 'running', message: 'Kova harness started' });
-      const result = await runKovaAgent({
-        sessionId: typeof body.sessionId === 'string' ? body.sessionId.slice(0, 128) : 'default',
-        prompt: body.prompt.trim(),
-        history: Array.isArray(body.history) ? body.history.slice(-12) : [],
-        soul: body.soul,
-        memories: Array.isArray(body.memories) ? body.memories.slice(0, 100) : [],
-        skills: Array.isArray(body.skills) ? body.skills.slice(0, 50) : [],
-        thinkingLevel: body.thinkingLevel ?? 'HIGH',
-        enableWebSearch: Boolean(body.enableWebSearch),
-        contextBrief: body.contextBrief,
-      });
+      const result = await runKovaAgent(
+        {
+          sessionId: typeof body.sessionId === 'string' ? body.sessionId.slice(0, 128) : 'default',
+          prompt: body.prompt.trim(),
+          history: Array.isArray(body.history) ? body.history.slice(-12) : [],
+          soul: body.soul,
+          memories: Array.isArray(body.memories) ? body.memories.slice(0, 100) : [],
+          skills: Array.isArray(body.skills) ? body.skills.slice(0, 50) : [],
+          thinkingLevel: body.thinkingLevel ?? 'HIGH',
+          enableWebSearch: Boolean(body.enableWebSearch),
+          contextBrief: body.contextBrief,
+        },
+        sendEvent,
+      );
 
       for (const step of result.toolTrace ?? []) {
         sendEvent('tool', step);

@@ -112,6 +112,19 @@ const KOVA_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'spawn_subagent',
+    description:
+      'Delegate an isolated subtask (e.g., research, code review, or verification) to a fresh subagent with its own context.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        role: { type: Type.STRING, description: 'Subagent role (e.g. Researcher, Verifier).' },
+        task: { type: Type.STRING, description: 'Clear task prompt for the subagent.' },
+      },
+      required: ['role', 'task'],
+    },
+  },
+  {
     name: 'memory_recall',
     description:
       'Search the user’s persistent Memory Vault for preferences, facts, procedures, or project context relevant to a topic.',
@@ -316,7 +329,10 @@ function normalizeStringArray(val: unknown, maxItems: number, maxLen: number): s
     .slice(0, maxItems);
 }
 
-export async function runKovaAgent(req: AgentRunRequest): Promise<AgentRunResponse> {
+export async function runKovaAgent(
+  req: AgentRunRequest,
+  onEvent?: (event: string, data: unknown) => void,
+): Promise<AgentRunResponse> {
   const startedAt = Date.now();
   const ai = getGeminiClient();
   const thinkingDepth: ThinkingDepth = req.thinkingLevel in THINKING_MAP ? req.thinkingLevel : 'HIGH';
@@ -340,10 +356,13 @@ export async function runKovaAgent(req: AgentRunRequest): Promise<AgentRunRespon
     tools.unshift({ googleSearch: {} }, { urlContext: {} });
   }
 
-  const recentHistory: Content[] = req.history.slice(-10).map((msg) => ({
+  const compacted = compactHistory(req.history, 16000, 6);
+  const recentHistory: Content[] = compacted.history.slice(-10).map((msg) => ({
     role: msg.role === 'assistant' ? 'model' : 'user',
     parts: [{ text: msg.content.slice(0, 8000) }],
   }));
+
+  const budget = createBudgetState(12, 120000);
 
   const contents: Content[] = [
     ...recentHistory,
@@ -365,6 +384,7 @@ export async function runKovaAgent(req: AgentRunRequest): Promise<AgentRunRespon
   let webSearchActive = req.enableWebSearch;
 
   for (let turn = 0; turn < MAX_AGENT_TURNS; turn++) {
+    onEvent?.('turn', { turn: turn + 1, maxTurns: MAX_AGENT_TURNS });
     const callModel = async (modelName: string, allowSearch: boolean) => {
       const turnTools: Array<Record<string, unknown>> = [
         { functionDeclarations: KOVA_FUNCTION_DECLARATIONS },
@@ -435,7 +455,81 @@ export async function runKovaAgent(req: AgentRunRequest): Promise<AgentRunRespon
       let status: 'completed' | 'error' = 'completed';
 
       try {
+        const policy = evaluateToolPolicy(callName, 'allow_all' as ApprovalMode);
+        if (!policy.allowed) {
+          status = 'error';
+          label = `Blocked: ${callName}`;
+          outputSummary = policy.reason ?? 'Blocked by policy';
+          resultPayload = { error: outputSummary };
+          throw new Error(outputSummary);
+        }
+
+        const budgetCheck = recordTurnAndCheckLoop(budget, callName, args, JSON.stringify(args).length);
+        if (!budgetCheck.ok) {
+          status = 'error';
+          label = `Aborted: ${callName}`;
+          outputSummary = budgetCheck.reason ?? 'Budget or loop limit reached';
+          resultPayload = { error: outputSummary };
+          throw new Error(outputSummary);
+        }
+
         switch (callName) {
+          case 'sandbox_eval': {
+            const code = String(args.code ?? '');
+            const sb = runSandboxedJs(code, 1500);
+            label = sb.ok ? 'Executed JS in sandbox' : 'Sandbox execution error';
+            inputSummary = code.replace(/\s+/g, ' ').slice(0, 100);
+            outputSummary = sb.ok
+              ? (sb.result ?? 'undefined').slice(0, 220)
+              : (sb.error ?? 'Error').slice(0, 220);
+            if (!sb.ok) status = 'error';
+            resultPayload = { ...sb };
+            break;
+          }
+          case 'mcp_list_tools': {
+            const servers = listMcpServers();
+            label = `Listed ${servers.length} MCP server(s)`;
+            inputSummary = 'mcp_list_tools';
+            outputSummary = servers.map((s) => s.name).join(', ') || 'No MCP servers registered.';
+            resultPayload = { servers };
+            break;
+          }
+          case 'mcp_call': {
+            const serverName = String(args.serverName ?? '');
+            const toolName = String(args.toolName ?? '');
+            let parsedArgs: Record<string, unknown> = {};
+            if (typeof args.argumentsJson === 'string' && args.argumentsJson.trim()) {
+              parsedArgs = JSON.parse(args.argumentsJson) as Record<string, unknown>;
+            }
+            const mcpRes = await callMcpTool(serverName, toolName, parsedArgs);
+            label = mcpRes.ok ? `MCP: ${serverName}.${toolName}` : `MCP error: ${serverName}.${toolName}`;
+            inputSummary = `${serverName}.${toolName}`;
+            outputSummary = mcpRes.output.slice(0, 220);
+            if (!mcpRes.ok) status = 'error';
+            resultPayload = { ...mcpRes };
+            break;
+          }
+          case 'spawn_subagent': {
+            const role = String(args.role ?? 'Specialist').slice(0, 60);
+            const task = String(args.task ?? '').slice(0, 4000);
+            const subRes = await runKovaAgent({
+              ...req,
+              sessionId: `${req.sessionId}_sub_${Date.now()}`,
+              prompt: `[Subagent Role: ${role}]\n${task}`,
+              history: [],
+              thinkingLevel: 'MEDIUM',
+              enableWebSearch: false,
+            });
+            label = `Subagent (${role}) completed`;
+            inputSummary = task.slice(0, 100);
+            outputSummary = subRes.text.slice(0, 220);
+            resultPayload = {
+              role,
+              output: redactSecrets(subRes.text),
+              toolsUsed: subRes.toolTrace?.length ?? 0,
+            };
+            break;
+          }
           case 'memory_recall': {
             const query = String(args.query ?? '').trim();
             const rawCat = typeof args.category === 'string' ? args.category.toLowerCase() : undefined;
