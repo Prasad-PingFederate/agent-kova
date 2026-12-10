@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildWindowsFixOllamaCorsCmd,
   buildWindowsInstallerPs1,
   buildWindowsQuickLauncherCmd,
   buildWindowsSelfHostCmd,
@@ -33,3 +34,12 @@ test('buildWindowsQuickLauncherCmd and buildWindowsSelfHostCmd generate working 
   assert.ok(selfHost.includes('npm run build'));
   assert.ok(selfHost.includes('http://localhost:3000'));
 });
+
+test('buildWindowsFixOllamaCorsCmd stops tray app, sets OLLAMA_ORIGINS, restarts, and verifies 127.0.0.1:11434', () => {
+  const fixCmd = buildWindowsFixOllamaCorsCmd();
+  assert.ok(fixCmd.includes('taskkill /IM "ollama app.exe" /F'));
+  assert.ok(fixCmd.includes('taskkill /IM ollama.exe /F'));
+  assert.ok(fixCmd.includes('setx OLLAMA_ORIGINS "*"'));
+  assert.ok(fixCmd.includes('http://127.0.0.1:11434/api/tags'));
+});
+

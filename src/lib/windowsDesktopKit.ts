@@ -156,3 +156,53 @@ call npx tsx server.ts
 pause
 `;
 }
+
+/**
+ * Generates a 1-click double-clickable Windows batch script (.cmd) that cleanly stops any
+ * running Ollama tray/server processes (avoiding port 11434 bind conflicts), permanently sets
+ * OLLAMA_ORIGINS="*" and OLLAMA_HOST="127.0.0.1:11434", restarts Ollama with CORS active,
+ * and verifies installed models via curl.
+ */
+export function buildWindowsFixOllamaCorsCmd(): string {
+  return `@echo off
+title Fix Ollama Local LLM Access for Kova (Windows)
+echo ============================================================
+echo   Kova — Fix Ollama Browser Access (CORS) on Windows
+echo ============================================================
+echo.
+echo [1/4] Stopping any existing Ollama tray / background process...
+taskkill /IM "ollama app.exe" /F >nul 2>&1
+taskkill /IM ollama.exe /F >nul 2>&1
+timeout /t 2 /nobreak >nul
+
+echo [2/4] Setting OLLAMA_ORIGINS=* and OLLAMA_HOST=127.0.0.1:11434...
+setx OLLAMA_ORIGINS "*" >nul
+setx OLLAMA_HOST "127.0.0.1:11434" >nul
+set "OLLAMA_ORIGINS=*"
+set "OLLAMA_HOST=127.0.0.1:11434"
+
+echo [3/4] Starting Ollama with CORS enabled...
+where ollama >nul 2>&1
+if errorlevel 1 (
+  echo.
+  echo ERROR: Ollama CLI was not found on PATH.
+  echo Download Ollama from: https://ollama.com/download
+  pause
+  exit /b 1
+)
+start "Ollama Server (CORS Enabled)" cmd /k "set OLLAMA_ORIGINS=*&& set OLLAMA_HOST=127.0.0.1:11434&& ollama serve"
+timeout /t 3 /nobreak >nul
+
+echo [4/4] Verifying http://127.0.0.1:11434/api/tags ...
+curl -s http://127.0.0.1:11434/api/tags
+echo.
+echo.
+echo ============================================================
+echo   DONE! Keep the Ollama window open (or restart Ollama App).
+echo   Now return to Kova and click "Scan Models".
+echo   Tip: Use Edge, Chrome, or Kova Desktop App if Firefox blocks HTTPS->HTTP.
+echo ============================================================
+pause
+`;
+}
+

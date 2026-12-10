@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildConnectionTroubleshootingGuide,
   buildProviderEndpoints,
   extractThinkBlocks,
   formatLocalLlmConnectionHint,
+  getAlternateLoopbackUrl,
   getModelDownloadInfo,
   LOCAL_LLM_PROVIDERS,
   normalizeDiscoveredModels,
@@ -112,4 +114,30 @@ test('all local LLM providers and models expose valid https download URLs and pu
   assert.equal(customHf.downloadUrl, 'https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B');
   assert.ok(customHf.pullCommand.includes('vllm serve'));
 });
+
+test('getAlternateLoopbackUrl swaps localhost and 127.0.0.1 cleanly', () => {
+  assert.equal(getAlternateLoopbackUrl('http://localhost:11434'), 'http://127.0.0.1:11434');
+  assert.equal(getAlternateLoopbackUrl('http://127.0.0.1:1234/v1'), 'http://localhost:1234/v1');
+  assert.equal(getAlternateLoopbackUrl('https://llm.example.com/v1'), null);
+});
+
+test('buildConnectionTroubleshootingGuide returns tailored instructions for CORS, iframe, and Firefox', () => {
+  const corsGuide = buildConnectionTroubleshootingGuide({
+    provider: 'ollama',
+    baseUrl: 'http://localhost:11434',
+    kind: 'cors_blocked',
+    env: { isInIframe: false, isHttpsOrigin: true, origin: 'https://www.agentkova.com', browserName: 'chrome' },
+  });
+  assert.ok(corsGuide.headline.includes('CORS'));
+  assert.ok(corsGuide.steps[0].command?.includes('Stop-Process'));
+
+  const ffGuide = buildConnectionTroubleshootingGuide({
+    provider: 'ollama',
+    baseUrl: 'http://localhost:11434',
+    kind: 'firefox_https_blocked',
+    env: { isInIframe: false, isHttpsOrigin: true, origin: 'https://www.agentkova.com', browserName: 'firefox' },
+  });
+  assert.ok(ffGuide.headline.includes('Firefox'));
+});
+
 

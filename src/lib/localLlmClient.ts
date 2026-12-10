@@ -16,12 +16,15 @@ import {
 } from './contextCompactor.ts';
 import {
   buildProviderEndpoints,
+  detectBrowserEnvironment,
   extractThinkBlocks,
   formatLocalLlmConnectionHint,
+  getAlternateLoopbackUrl,
   LOCAL_LLM_PROVIDERS,
   normalizeDiscoveredModels,
   parseFallbackToolCalls,
   validateLocalLlmBaseUrl,
+  type LocalConnectionDiagnosisKind,
   type ParsedToolCall,
 } from './localLlm.ts';
 import type {
@@ -173,6 +176,75 @@ export interface LocalDiscoveryResult {
   latencyMs: number;
   models: DiscoveredLocalModel[];
   error?: string;
+  diagnosisKind?: LocalConnectionDiagnosisKind;
+  serverReachableWithoutCors?: boolean;
+  autoSwitchedFromUrl?: string;
+}
+
+async function probeEndpointOnce(
+  provider: LocalLlmProviderId,
+  baseUrl: string,
+  authToken: string | undefined,
+  timeoutMs: number,
+): Promise<{ ok: true; models: DiscoveredLocalModel[]; latencyMs: number } | { ok: false; errorMsg: string; latencyMs: number; httpStatus?: number }> {
+  const endpoints = buildProviderEndpoints(provider, baseUrl);
+  const startedAt = performance.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const headers: Record<string, string> = {};
+    if (authToken?.trim()) {
+      headers.Authorization = `Bearer ${authToken.trim()}`;
+    }
+    const res = await fetch(endpoints.modelsUrl, {
+      method: 'GET',
+      headers,
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    const latencyMs = Math.round(performance.now() - startedAt);
+    if (!res.ok) {
+      return {
+        ok: false,
+        httpStatus: res.status,
+        errorMsg: `HTTP ${res.status} ${res.statusText}`,
+        latencyMs,
+      };
+    }
+    const payload = (await res.json()) as unknown;
+    const models = normalizeDiscoveredModels(provider, payload);
+    return { ok: true, models, latencyMs };
+  } catch (err) {
+    clearTimeout(timer);
+    return {
+      ok: false,
+      errorMsg: err instanceof Error ? err.message : String(err),
+      latencyMs: Math.round(performance.now() - startedAt),
+    };
+  }
+}
+
+/**
+ * Checks whether the local server port is actually alive even when CORS blocks reading the response.
+ * A resolved opaque response under mode:'no-cors' proves the server IS running and CORS is the sole blocker!
+ */
+async function probeNoCorsReachability(baseUrl: string, timeoutMs = 1500): Promise<boolean> {
+  if (typeof fetch !== 'function') return false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    await fetch(baseUrl, {
+      method: 'GET',
+      mode: 'no-cors',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    return true;
+  } catch {
+    clearTimeout(timer);
+    return false;
+  }
 }
 
 export async function discoverLocalModels(params: {
@@ -190,50 +262,74 @@ export async function discoverLocalModels(params: {
       latencyMs: 0,
       models: [],
       error: validated.error,
+      diagnosisKind: 'unknown',
     };
   }
 
-  const endpoints = buildProviderEndpoints(params.provider, validated.url);
-  const startedAt = performance.now();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 4500);
-
-  try {
-    const headers: Record<string, string> = {};
-    if (params.authToken?.trim()) {
-      headers.Authorization = `Bearer ${params.authToken.trim()}`;
-    }
-    const res = await fetch(endpoints.modelsUrl, {
-      method: 'GET',
-      headers,
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    const latencyMs = Math.round(performance.now() - startedAt);
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} ${res.statusText}`);
-    }
-    const payload = (await res.json()) as unknown;
-    const models = normalizeDiscoveredModels(params.provider, payload);
+  const timeoutMs = params.timeoutMs ?? 4500;
+  const primary = await probeEndpointOnce(params.provider, validated.url, params.authToken, timeoutMs);
+  if (primary.ok) {
     return {
       ok: true,
       provider: params.provider,
       baseUrl: validated.url,
-      latencyMs,
-      models,
-    };
-  } catch (err) {
-    clearTimeout(timer);
-    const msg = err instanceof Error ? err.message : String(err);
-    return {
-      ok: false,
-      provider: params.provider,
-      baseUrl: validated.url,
-      latencyMs: Math.round(performance.now() - startedAt),
-      models: [],
-      error: formatLocalLlmConnectionHint(params.provider, validated.url, msg),
+      latencyMs: primary.latencyMs,
+      models: primary.models,
     };
   }
+
+  // Automatic Windows 11 IPv6 (localhost -> ::1) vs IPv4 (127.0.0.1) fallback
+  const altUrl = getAlternateLoopbackUrl(validated.url);
+  if (altUrl && !primary.httpStatus) {
+    const fallback = await probeEndpointOnce(params.provider, altUrl, params.authToken, Math.min(timeoutMs, 2500));
+    if (fallback.ok) {
+      return {
+        ok: true,
+        provider: params.provider,
+        baseUrl: altUrl,
+        latencyMs: fallback.latencyMs,
+        models: fallback.models,
+        autoSwitchedFromUrl: validated.url,
+      };
+    }
+  }
+
+  // Diagnose the exact blocker so the user gets an instant, accurate fix
+  let diagnosisKind: LocalConnectionDiagnosisKind = 'server_offline';
+  let serverReachableWithoutCors = false;
+  const env = detectBrowserEnvironment();
+
+  if (primary.httpStatus === 404) {
+    diagnosisKind = 'model_not_found';
+  } else if (primary.httpStatus === 403) {
+    diagnosisKind = 'cors_blocked';
+    serverReachableWithoutCors = true;
+  } else {
+    const reachablePrimary = await probeNoCorsReachability(validated.url);
+    const reachableAlt = !reachablePrimary && altUrl ? await probeNoCorsReachability(altUrl) : false;
+    serverReachableWithoutCors = reachablePrimary || reachableAlt;
+
+    if (serverReachableWithoutCors) {
+      diagnosisKind = 'cors_blocked';
+    } else if (env.isInIframe) {
+      diagnosisKind = 'iframe_blocked';
+    } else if (env.isHttpsOrigin && env.browserName === 'firefox') {
+      diagnosisKind = 'firefox_https_blocked';
+    } else {
+      diagnosisKind = 'server_offline';
+    }
+  }
+
+  return {
+    ok: false,
+    provider: params.provider,
+    baseUrl: validated.url,
+    latencyMs: primary.latencyMs,
+    models: [],
+    error: formatLocalLlmConnectionHint(params.provider, validated.url, primary.errorMsg),
+    diagnosisKind,
+    serverReachableWithoutCors,
+  };
 }
 
 /**
@@ -286,13 +382,28 @@ async function callLocalChatCompletion(params: {
     requestBody.tool_choice = 'auto';
   }
 
+  let activeUrl = validated.url;
+  let activeChatUrl = endpoints.openaiChatUrl;
   let res: Response;
   try {
-    res = await fetch(endpoints.openaiChatUrl, {
-      method: 'POST',
-      headers: buildAuthHeaders(params.authToken),
-      body: JSON.stringify(requestBody),
-    });
+    try {
+      res = await fetch(activeChatUrl, {
+        method: 'POST',
+        headers: buildAuthHeaders(params.authToken),
+        body: JSON.stringify(requestBody),
+      });
+    } catch (firstErr) {
+      const altUrl = getAlternateLoopbackUrl(validated.url);
+      if (!altUrl) throw firstErr;
+      const altEndpoints = buildProviderEndpoints(params.config.provider, altUrl);
+      activeUrl = altUrl;
+      activeChatUrl = altEndpoints.openaiChatUrl;
+      res = await fetch(activeChatUrl, {
+        method: 'POST',
+        headers: buildAuthHeaders(params.authToken),
+        body: JSON.stringify(requestBody),
+      });
+    }
 
     // If a local model rejects native tools with 400 (common for DeepSeek-R1-Distill or older GGUFs),
     // automatically retry once without native tools so our prompt-based fallback tool parser works seamlessly!
@@ -300,7 +411,7 @@ async function callLocalChatCompletion(params: {
       const retryBody = { ...requestBody };
       delete retryBody.tools;
       delete retryBody.tool_choice;
-      res = await fetch(endpoints.openaiChatUrl, {
+      res = await fetch(activeChatUrl, {
         method: 'POST',
         headers: buildAuthHeaders(params.authToken),
         body: JSON.stringify(retryBody),
@@ -308,7 +419,7 @@ async function callLocalChatCompletion(params: {
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    throw new Error(formatLocalLlmConnectionHint(params.config.provider, validated.url, msg));
+    throw new Error(formatLocalLlmConnectionHint(params.config.provider, activeUrl, msg));
   }
 
   if (!res.ok) {

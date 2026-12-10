@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowRightLeft,
   Check,
   Cloud,
   Copy,
@@ -12,6 +14,7 @@ import {
   Server,
   ShieldCheck,
   Terminal,
+  Wrench,
   X,
 } from 'lucide-react';
 import {
@@ -20,10 +23,14 @@ import {
   setLocalAuthToken,
 } from '../lib/llmConfigStore';
 import {
+  buildConnectionTroubleshootingGuide,
+  detectBrowserEnvironment,
+  getAlternateLoopbackUrl,
   getModelDownloadInfo,
   getProviderPreset,
   LOCAL_LLM_PROVIDERS,
   validateLocalLlmBaseUrl,
+  type LocalConnectionDiagnosisKind,
 } from '../lib/localLlm';
 import {
   autoDetectLocalEngines,
@@ -32,6 +39,7 @@ import {
   type LocalDiscoveryResult,
   type OllamaPullProgress,
 } from '../lib/localLlmClient';
+import { buildWindowsFixOllamaCorsCmd } from '../lib/windowsDesktopKit';
 import type { LlmRuntimeConfig, LocalLlmProviderId } from '../lib/types';
 
 interface LocalLlmModalProps {
@@ -59,8 +67,10 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
     ok: boolean;
     message: string;
     latencyMs?: number;
+    diagnosisKind?: LocalConnectionDiagnosisKind;
   } | null>(null);
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
+  const [downloadedFixer, setDownloadedFixer] = useState(false);
   const [showCorsHelp, setShowCorsHelp] = useState(false);
   const [pullingModel, setPullingModel] = useState(false);
   const [pullProgress, setPullProgress] = useState<OllamaPullProgress | null>(null);
@@ -72,6 +82,7 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
       setAuthToken(getLocalAuthToken());
       setProbeStatus(null);
       setPullProgress(null);
+      setDownloadedFixer(false);
     } else {
       pullAbortRef.current?.abort();
       pullAbortRef.current = null;
@@ -83,6 +94,17 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
 
   const preset = getProviderPreset(draft.provider);
   const activeModelInfo = getModelDownloadInfo(draft.provider, draft.model);
+  const browserEnv = detectBrowserEnvironment();
+  const alternateLoopbackUrl = getAlternateLoopbackUrl(draft.baseUrl);
+  const activeGuide =
+    probeStatus && !probeStatus.ok
+      ? buildConnectionTroubleshootingGuide({
+          provider: draft.provider,
+          baseUrl: draft.baseUrl,
+          kind: probeStatus.diagnosisKind ?? 'server_offline',
+          env: browserEnv,
+        })
+      : null;
 
   const handleSelectProvider = (providerId: LocalLlmProviderId) => {
     const nextPreset = getProviderPreset(providerId);
@@ -96,12 +118,16 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
     setProbeStatus(null);
   };
 
-  const handleScanCurrentProvider = async () => {
+  const handleScanCurrentProvider = async (overrideBaseUrl?: string) => {
+    const targetUrl = overrideBaseUrl ?? draft.baseUrl;
+    if (overrideBaseUrl) {
+      setDraft((prev) => ({ ...prev, baseUrl: overrideBaseUrl }));
+    }
     setScanning(true);
     setProbeStatus(null);
     const res = await discoverLocalModels({
       provider: draft.provider,
-      baseUrl: draft.baseUrl,
+      baseUrl: targetUrl,
       authToken,
     });
     setScanning(false);
@@ -118,21 +144,40 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
         discoveredModels: res.models,
         lastConnectedAt: new Date().toISOString(),
       }));
+      const switchedNote = res.autoSwitchedFromUrl
+        ? ` Auto-switched to ${res.baseUrl} for IPv4 compatibility.`
+        : '';
       setProbeStatus({
         ok: true,
         latencyMs: res.latencyMs,
         message:
           res.models.length > 0
-            ? `Connected to ${preset.name} (${res.latencyMs}ms) · Found ${res.models.length} local model${res.models.length === 1 ? '' : 's'}.`
-            : `Connected to ${preset.name} (${res.latencyMs}ms), but no models are currently pulled/loaded.`,
+            ? `Connected to ${preset.name} (${res.latencyMs}ms) · Found ${res.models.length} local model${res.models.length === 1 ? '' : 's'}.${switchedNote}`
+            : `Connected to ${preset.name} (${res.latencyMs}ms), but no models are currently pulled/loaded.${switchedNote}`,
       });
     } else {
       setShowCorsHelp(true);
       setProbeStatus({
         ok: false,
         message: res.error || 'Could not reach local LLM server.',
+        diagnosisKind: res.diagnosisKind ?? 'server_offline',
       });
     }
+  };
+
+  const handleDownloadFixOllamaCmd = () => {
+    const content = buildWindowsFixOllamaCorsCmd();
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'Fix-Ollama-For-Kova.cmd';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setDownloadedFixer(true);
+    setTimeout(() => setDownloadedFixer(false), 3500);
   };
 
   const handleAutoDetectAll = async () => {
@@ -160,11 +205,17 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
         message: `Auto-detected ${livePreset.name} at ${firstLive.baseUrl} (${firstLive.models.length} models ready).`,
       });
     } else {
+      const corsHit = results.find((r) => r.diagnosisKind === 'cors_blocked');
+      const primaryDiagnosis =
+        corsHit?.diagnosisKind ?? results[0]?.diagnosisKind ?? 'server_offline';
       setShowCorsHelp(true);
       setProbeStatus({
         ok: false,
+        diagnosisKind: primaryDiagnosis,
         message:
-          'No local LLM ports responded directly (11434, 1234, 8080, 8000, 1337). Start Ollama or LM Studio with CORS enabled (commands below) and scan again.',
+          corsHit
+            ? `${getProviderPreset(corsHit.provider).name} IS running on your PC, but blocked browser access (CORS). Run the 1-click fixer below and click Scan Models.`
+            : 'No local LLM ports responded directly (11434, 1234, 8080, 8000, 1337). Follow the step-by-step fix below.',
       });
     }
   };
@@ -498,16 +549,102 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
                 </div>
               </div>
 
-              {probeStatus && (
+              {probeStatus && probeStatus.ok && (
                 <div
-                  role={probeStatus.ok ? 'status' : 'alert'}
-                  className={`text-xs rounded-lg px-3 py-2.5 border leading-relaxed ${
-                    probeStatus.ok
-                      ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300'
-                      : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300'
-                  }`}
+                  role="status"
+                  className="text-xs rounded-lg px-3 py-2.5 border leading-relaxed bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300"
                 >
                   {probeStatus.message}
+                </div>
+              )}
+
+              {probeStatus && !probeStatus.ok && activeGuide && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/30 p-3.5 space-y-3"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle
+                      className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="text-xs font-semibold text-amber-950 dark:text-amber-200">
+                        {activeGuide.headline}
+                      </div>
+                      <p className="text-[11px] leading-relaxed text-amber-900/90 dark:text-amber-300/90">
+                        {activeGuide.summary}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* 1-Click Quick Fix Actions */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {draft.provider === 'ollama' && (
+                      <button
+                        type="button"
+                        onClick={handleDownloadFixOllamaCmd}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white cursor-pointer"
+                      >
+                        {downloadedFixer ? (
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                          <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        {downloadedFixer
+                          ? 'Downloaded Fix-Ollama-For-Kova.cmd'
+                          : 'Download Fix-Ollama-For-Kova.cmd (Windows 1-Click Fix)'}
+                      </button>
+                    )}
+                    {alternateLoopbackUrl && (
+                      <button
+                        type="button"
+                        disabled={scanning}
+                        onClick={() => void handleScanCurrentProvider(alternateLoopbackUrl)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg border border-amber-400/70 dark:border-amber-700 bg-white dark:bg-[#0B0F19] text-amber-950 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-amber-950/60 cursor-pointer"
+                      >
+                        <ArrowRightLeft className="w-3 h-3" aria-hidden="true" />
+                        Try {alternateLoopbackUrl.replace(/^https?:\/\//, '')}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Step-by-Step Resolution */}
+                  <div className="space-y-2 pt-1 border-t border-amber-200/80 dark:border-amber-900/70">
+                    {activeGuide.steps.map((step, idx) => (
+                      <div key={step.title} className="space-y-1">
+                        <div className="text-[11px] font-semibold text-amber-950 dark:text-amber-200">
+                          {step.title}
+                        </div>
+                        <p className="text-[11px] text-amber-900/85 dark:text-amber-300/85 leading-relaxed">
+                          {step.detail}
+                        </p>
+                        {step.command && (
+                          <div className="flex items-center justify-between gap-2 bg-slate-900 text-slate-100 rounded-lg px-2.5 py-1.5 text-[11px] font-mono">
+                            <span className="truncate">{step.command}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyCommand(`diag-step-${idx}`, step.command!)}
+                              aria-label={`Copy fix command for step ${idx + 1}`}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-sans font-medium rounded bg-slate-800 hover:bg-slate-700 text-slate-200 shrink-0 cursor-pointer"
+                            >
+                              {copiedCmd === `diag-step-${idx}` ? (
+                                <>
+                                  <Check className="w-3 h-3 text-emerald-400" aria-hidden="true" />
+                                  Copied
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3 h-3" aria-hidden="true" />
+                                  Copy
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -709,7 +846,7 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
                 </div>
               </div>
 
-              {/* Local Setup & CORS Helper */}
+              {/* Local Setup, 1-Click Fixer & Future Troubleshooting Guide */}
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F19] overflow-hidden">
                 <button
                   type="button"
@@ -718,25 +855,39 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
                 >
                   <span className="inline-flex items-center gap-1.5">
                     <Terminal className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                    Enable Local Browser Access (CORS) for {preset.name}
+                    Connection Troubleshooter &amp; CORS Setup for {preset.name}
                   </span>
                   <span className="text-[11px] text-[#1D4ED8] dark:text-[#60A5FA]">
-                    {showCorsHelp ? 'Hide' : 'Show commands'}
+                    {showCorsHelp ? 'Hide guide' : 'Show fix guide'}
                   </span>
                 </button>
                 {showCorsHelp && (
-                  <div className="px-3.5 pb-3.5 space-y-2 border-t border-slate-200 dark:border-slate-800 pt-2.5">
-                    <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                      Kova talks directly from your browser to your PC’s local LLM (even when opened on{' '}
-                      <span className="font-mono">www.agentkova.com</span>). Run once on your device:
-                    </p>
+                  <div className="px-3.5 pb-3.5 space-y-3 border-t border-slate-200 dark:border-slate-800 pt-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 flex-1 min-w-[220px]">
+                        Kova connects directly from your browser to your PC’s local LLM (even from{' '}
+                        <span className="font-mono">www.agentkova.com</span>). If it says{' '}
+                        <span className="font-medium">Could not reach</span> even though {preset.shortName} is running:
+                      </p>
+                      {draft.provider === 'ollama' && (
+                        <button
+                          type="button"
+                          onClick={handleDownloadFixOllamaCmd}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white cursor-pointer shrink-0"
+                        >
+                          <Wrench className="w-3 h-3" aria-hidden="true" />
+                          Download Fix-Ollama-For-Kova.cmd
+                        </button>
+                      )}
+                    </div>
+
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2 bg-slate-900 text-slate-100 rounded-lg px-3 py-2 text-[11px] font-mono">
-                        <span className="truncate">Windows: {preset.corsHelpWin}</span>
+                        <span className="truncate">Windows PowerShell: {preset.corsHelpWin}</span>
                         <button
                           type="button"
                           onClick={() => handleCopyCommand('win', preset.corsHelpWin)}
-                          aria-label="Copy Windows command"
+                          aria-label="Copy Windows PowerShell CORS fix command"
                           className="p-1 text-slate-400 hover:text-white shrink-0 cursor-pointer"
                         >
                           {copiedCmd === 'win' ? (
@@ -760,6 +911,47 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
                             <Copy className="w-3.5 h-3.5" />
                           )}
                         </button>
+                      </div>
+                    </div>
+
+                    {/* Permanent Future Reference Checklist */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-2.5 space-y-1">
+                        <div className="font-semibold text-slate-800 dark:text-slate-200">
+                          1. Windows System Tray Conflict
+                        </div>
+                        <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                          Right-click the Ollama icon near the Windows clock and click{' '}
+                          <span className="font-medium text-slate-800 dark:text-slate-200">Quit Ollama</span>{' '}
+                          before running the PowerShell command (otherwise port 11434 is still bound without CORS).
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-2.5 space-y-1">
+                        <div className="font-semibold text-slate-800 dark:text-slate-200">
+                          2. Firefox / Brave / Chrome Permissions
+                        </div>
+                        <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                          Firefox &amp; Brave Shields often block HTTPS → <span className="font-mono">http://localhost</span>. Use{' '}
+                          <span className="font-medium text-slate-800 dark:text-slate-200">Edge, Chrome, or Kova Desktop</span>, or turn off Shields / allow Local Network Access.
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-2.5 space-y-1">
+                        <div className="font-semibold text-slate-800 dark:text-slate-200">
+                          3. Windows 11 IPv6 vs 127.0.0.1
+                        </div>
+                        <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                          If <span className="font-mono">localhost</span> fails, switch URL to{' '}
+                          <span className="font-mono">http://127.0.0.1:11434</span> (Kova now also retries this automatically).
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-2.5 space-y-1">
+                        <div className="font-semibold text-slate-800 dark:text-slate-200">
+                          4. Never Use Inside Preview iFrames
+                        </div>
+                        <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                          Embedded preview frames block local ports. Always open{' '}
+                          <span className="font-mono">www.agentkova.com</span> directly in its own tab or the Windows Desktop app.
+                        </p>
                       </div>
                     </div>
                   </div>

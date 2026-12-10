@@ -38,8 +38,8 @@ export const LOCAL_LLM_PROVIDERS: LocalLlmProviderPreset[] = [
     downloadUrl: 'https://ollama.com/download',
     downloadLabel: 'Download Ollama',
     modelsCatalogUrl: 'https://ollama.com/library',
-    corsHelpWin: 'setx OLLAMA_ORIGINS "*"  (then restart Ollama)  |  PowerShell: $env:OLLAMA_ORIGINS="*"; ollama serve',
-    corsHelpUnix: 'OLLAMA_ORIGINS="*" ollama serve',
+    corsHelpWin: 'Stop-Process -Name "ollama*" -Force -ErrorAction SilentlyContinue; [Environment]::SetEnvironmentVariable("OLLAMA_ORIGINS","*","User"); $env:OLLAMA_ORIGINS="*"; ollama serve',
+    corsHelpUnix: 'pkill ollama; OLLAMA_ORIGINS="*" ollama serve',
     recommendedModels: [
       'qwen2.5-coder:14b',
       'qwen2.5-coder:7b',
@@ -378,6 +378,220 @@ export function buildProviderEndpoints(
 }
 
 /**
+ * Swaps localhost <-> 127.0.0.1 to automatically recover from Windows 11 IPv6 (::1) vs IPv4 (127.0.0.1) mismatches.
+ */
+export function getAlternateLoopbackUrl(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'localhost') {
+      parsed.hostname = '127.0.0.1';
+      return parsed.toString().replace(/\/+$/, '');
+    }
+    if (host === '127.0.0.1') {
+      parsed.hostname = 'localhost';
+      return parsed.toString().replace(/\/+$/, '');
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export type LocalConnectionDiagnosisKind =
+  | 'cors_blocked'
+  | 'iframe_blocked'
+  | 'firefox_https_blocked'
+  | 'server_offline'
+  | 'model_not_found'
+  | 'unknown';
+
+export interface BrowserEnvInfo {
+  isInIframe: boolean;
+  isHttpsOrigin: boolean;
+  origin: string;
+  browserName: 'firefox' | 'brave' | 'edge' | 'chrome' | 'safari' | 'other';
+}
+
+export function detectBrowserEnvironment(): BrowserEnvInfo {
+  if (typeof window === 'undefined') {
+    return { isInIframe: false, isHttpsOrigin: false, origin: '', browserName: 'other' };
+  }
+  let isInIframe = false;
+  try {
+    isInIframe = window.self !== window.top;
+  } catch {
+    isInIframe = true;
+  }
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const hasBrave =
+    typeof navigator !== 'undefined' &&
+    Boolean((navigator as unknown as { brave?: unknown }).brave);
+  let browserName: BrowserEnvInfo['browserName'] = 'other';
+  if (hasBrave) browserName = 'brave';
+  else if (/Edg\//i.test(ua)) browserName = 'edge';
+  else if (/Firefox\//i.test(ua)) browserName = 'firefox';
+  else if (/Chrome\//i.test(ua)) browserName = 'chrome';
+  else if (/Safari\//i.test(ua)) browserName = 'safari';
+
+  return {
+    isInIframe,
+    isHttpsOrigin: window.location.protocol === 'https:',
+    origin: window.location.origin,
+    browserName,
+  };
+}
+
+export interface TroubleshootingStep {
+  title: string;
+  detail: string;
+  command?: string;
+}
+
+export interface ConnectionTroubleshootingGuide {
+  kind: LocalConnectionDiagnosisKind;
+  headline: string;
+  summary: string;
+  steps: TroubleshootingStep[];
+}
+
+export function buildConnectionTroubleshootingGuide(params: {
+  provider: LocalLlmProviderId;
+  baseUrl: string;
+  kind: LocalConnectionDiagnosisKind;
+  env?: BrowserEnvInfo;
+}): ConnectionTroubleshootingGuide {
+  const preset = getProviderPreset(params.provider);
+  const env = params.env ?? detectBrowserEnvironment();
+  const originLabel = env.origin || 'https://www.agentkova.com';
+
+  if (params.kind === 'cors_blocked') {
+    return {
+      kind: 'cors_blocked',
+      headline: `${preset.name} IS running — but blocked browser access (CORS)`,
+      summary: `Kova reached ${params.baseUrl} on your PC, so ${preset.name} is definitely running! However, ${preset.name} rejects requests from ${originLabel} until CORS is enabled and the app is fully restarted.`,
+      steps:
+        params.provider === 'ollama'
+          ? [
+              {
+                title: '1. Run the 1-Click Windows Fixer (or PowerShell command below)',
+                detail:
+                  'Important: Quit the Ollama icon in your Windows System Tray first — otherwise "ollama serve" fails because port 11434 is already occupied.',
+                command: preset.corsHelpWin,
+              },
+              {
+                title: '2. Click "Scan Models" again',
+                detail:
+                  'Once Ollama restarts with OLLAMA_ORIGINS=*, Kova will immediately list all your installed models.',
+              },
+            ]
+          : [
+              {
+                title: `1. Enable CORS in ${preset.name}`,
+                detail: preset.corsHelpWin,
+              },
+              {
+                title: '2. Restart the local server & click "Scan Models"',
+                detail: `Make sure ${preset.name} restarted cleanly on ${params.baseUrl}.`,
+              },
+            ],
+    };
+  }
+
+  if (params.kind === 'iframe_blocked') {
+    return {
+      kind: 'iframe_blocked',
+      headline: 'Embedded Preview Frame Blocked Localhost Access',
+      summary:
+        'Browsers block embedded preview iframes from calling http://localhost on your PC (Private Network Access rule), even when Ollama is running properly.',
+      steps: [
+        {
+          title: '1. Open Kova directly in its own browser tab or Windows Desktop App',
+          detail:
+            'Open https://www.agentkova.com in Microsoft Edge or Google Chrome (outside any preview frame), or download Launch-Kova-Desktop.cmd.',
+        },
+        {
+          title: '2. Run Fix-Ollama-For-Kova.cmd once on Windows',
+          detail: 'Sets OLLAMA_ORIGINS="*" and restarts Ollama cleanly so any browser tab can connect.',
+          command: preset.corsHelpWin,
+        },
+      ],
+    };
+  }
+
+  if (params.kind === 'firefox_https_blocked') {
+    return {
+      kind: 'firefox_https_blocked',
+      headline: 'Firefox Blocked HTTPS → Localhost Connection (or CORS Not Restarted)',
+      summary:
+        'When opening an HTTPS site in Firefox, Firefox frequently blocks http://localhost requests or strict privacy shields reject local ports even while Ollama is running.',
+      steps: [
+        {
+          title: '1. Run Fix-Ollama-For-Kova.cmd (sets OLLAMA_ORIGINS="*" & restarts tray app)',
+          detail: 'First make sure Ollama itself allows requests from https://www.agentkova.com.',
+          command: preset.corsHelpWin,
+        },
+        {
+          title: '2. Best Fix for Windows: Use Microsoft Edge, Chrome, or Kova Desktop App',
+          detail:
+            'Edge, Chrome, and Kova Desktop treat http://127.0.0.1 and http://localhost as trusted local endpoints from HTTPS sites without Mixed-Content blocks.',
+        },
+        {
+          title: '3. If staying in Firefox: try http://127.0.0.1:11434 or allow Mixed Content',
+          detail:
+            'Click the shield/lock icon in Firefox’s address bar and disable Enhanced Tracking Protection for this site, then click "Test 127.0.0.1".',
+        },
+      ],
+    };
+  }
+
+  if (params.kind === 'model_not_found') {
+    return {
+      kind: 'model_not_found',
+      headline: `${preset.name} Connected — But Selected Model Is Not Installed`,
+      summary: `Kova reached ${params.baseUrl}, but the model ID you picked is not downloaded or loaded yet.`,
+      steps: [
+        {
+          title: '1. Click "Scan Models" to pick an already-installed model',
+          detail: 'Or click "Pull to Ollama" to download the model directly.',
+        },
+      ],
+    };
+  }
+
+  return {
+    kind: 'server_offline',
+    headline: `Browser Could Not Connect to ${params.baseUrl}`,
+    summary:
+      env.browserName === 'brave'
+        ? 'Brave Shields blocks localhost connections from HTTPS websites by default — OR the local server is not running with CORS enabled.'
+        : `Either ${preset.name} is running without CORS enabled, your browser blocked Local Network Access, or the server is on a different port.`,
+    steps: [
+      {
+        title: `1. Restart ${preset.name} with CORS Enabled (Fixes 80% of issues)`,
+        detail:
+          params.provider === 'ollama'
+            ? 'Double-click Fix-Ollama-For-Kova.cmd below (or run this PowerShell command — it stops the old tray app first so port 11434 does not conflict):'
+            : preset.corsHelpWin,
+        command: params.provider === 'ollama' ? preset.corsHelpWin : undefined,
+      },
+      {
+        title: '2. Check Browser Local-Network Permission',
+        detail:
+          env.browserName === 'brave'
+            ? 'In Brave: click the Lion (Shields) icon in the address bar and turn Shields OFF for this site.'
+            : 'In Chrome / Edge: click the site-settings icon left of the URL bar → allow "Local network access", then reload.',
+      },
+      {
+        title: '3. Try IPv4 (127.0.0.1) Instead of localhost',
+        detail:
+          'On Windows 11, localhost sometimes resolves to IPv6 (::1) while Ollama listens on IPv4 127.0.0.1. Click "Try 127.0.0.1" to test directly.',
+      },
+    ],
+  };
+}
+
+/**
  * Resolves official download URL and copyable CLI pull command for any curated or custom local model ID.
  */
 export function getModelDownloadInfo(
@@ -602,7 +816,7 @@ export function formatLocalLlmConnectionHint(
 
   if (lower.includes('failed to fetch') || lower.includes('networkerror') || lower.includes('load failed')) {
     if (provider === 'ollama') {
-      return `Could not reach ${baseUrl}. Make sure Ollama is running with CORS enabled: run "${preset.corsHelpUnix}" (or on Windows PowerShell: $env:OLLAMA_ORIGINS="*"; ollama serve), then click Scan Models.`;
+      return `Could not reach ${baseUrl}. Even if Ollama is running, quit the Ollama tray icon first and restart with OLLAMA_ORIGINS="*" (or open Model Engine → download Fix-Ollama-For-Kova.cmd, and try Edge/Chrome or http://127.0.0.1:11434 if using Firefox).`;
     }
     if (provider === 'lmstudio') {
       return `Could not reach ${baseUrl}. In LM Studio, open Developer → Server Settings, turn ON "Enable CORS", start the server on port 1234, and click Scan Models.`;
