@@ -5,18 +5,49 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      deploy_via_cli:
+        description: 'Also run Vercel CLI deploy (requires valid VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
-env:
-  VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-  VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-
 jobs:
-  deploy-production:
-    name: Build & Deploy to Vercel Production
+  ci-verify:
+    name: Build, Typecheck & Unit Tests
     runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run lint
+
+      - name: Unit tests
+        run: npx tsx --test src/lib/localLlm.test.ts src/lib/windowsDesktopKit.test.ts src/lib/salesEngine.test.ts
+
+      - name: Build production bundle
+        run: npm run build
+
+  deploy-cli:
+    name: Manual Vercel CLI Deploy
+    needs: ci-verify
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_via_cli == true
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -32,7 +63,7 @@ jobs:
       - name: Pull Vercel environment configuration
         run: vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
 
-      - name: Build production artifacts
+      - name: Build Vercel production artifacts
         run: vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}
 
       - name: Deploy prebuilt artifacts to Vercel
