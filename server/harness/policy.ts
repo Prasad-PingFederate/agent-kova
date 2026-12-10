@@ -11,6 +11,8 @@ const READ_ONLY_TOOLS = new Set([
   'safe_calculate',
   'sandbox_eval',
   'mcp_list_tools',
+  'workspace_read_file',
+  'verify_workspace',
 ]);
 
 const WRITE_OR_EXTERNAL_TOOLS = new Set([
@@ -20,6 +22,8 @@ const WRITE_OR_EXTERNAL_TOOLS = new Set([
   'artifact_create',
   'spawn_subagent',
   'mcp_call',
+  'workspace_write_file',
+  'workspace_run_command',
 ]);
 
 export function evaluateToolPolicy(

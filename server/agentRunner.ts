@@ -23,6 +23,13 @@ import { compactHistory, createBudgetState, recordTurnAndCheckLoop } from './har
 import { callMcpTool, listMcpServers } from './harness/mcpBridge';
 import { evaluateToolPolicy, redactSecrets, type ApprovalMode } from './harness/policy';
 import { runSandboxedJs } from './harness/sandbox';
+import { rankMemoriesHybrid } from './harness/semanticMemory';
+import { runVerificationSuite } from './harness/verifier';
+import {
+  workspaceReadFile,
+  workspaceRunCommand,
+  workspaceWriteFile,
+} from './harness/workspaceTools';
 import type {
   AgentRunMutations,
   AgentRunRequest,
@@ -109,6 +116,50 @@ const KOVA_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
         argumentsJson: { type: Type.STRING, description: 'JSON-encoded arguments object.' },
       },
       required: ['serverName', 'toolName'],
+    },
+  },
+  {
+    name: 'workspace_read_file',
+    description: 'Read a file from the workspace (line-ranged, path-traversal protected).',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        filePath: { type: Type.STRING, description: 'Relative path inside workspace.' },
+        startLine: { type: Type.NUMBER, description: '1-based start line (default 1).' },
+        endLine: { type: Type.NUMBER, description: '1-based end line (default 200).' },
+      },
+      required: ['filePath'],
+    },
+  },
+  {
+    name: 'workspace_write_file',
+    description: 'Write or overwrite a file inside the workspace.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        filePath: { type: Type.STRING, description: 'Relative path inside workspace.' },
+        content: { type: Type.STRING, description: 'Full file contents.' },
+      },
+      required: ['filePath', 'content'],
+    },
+  },
+  {
+    name: 'workspace_run_command',
+    description: 'Execute a shell command inside the workspace with timeout protection.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        command: { type: Type.STRING, description: 'Shell command to execute.' },
+      },
+      required: ['command'],
+    },
+  },
+  {
+    name: 'verify_workspace',
+    description: 'Run verification checks (e.g. npm run lint) to verify code changes.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {},
     },
   },
   {
@@ -509,6 +560,48 @@ export async function runKovaAgent(
             resultPayload = { ...mcpRes };
             break;
           }
+          case 'workspace_read_file': {
+            const fp = String(args.filePath ?? '');
+            const start = typeof args.startLine === 'number' ? args.startLine : 1;
+            const end = typeof args.endLine === 'number' ? args.endLine : 200;
+            const res = await workspaceReadFile(fp, start, end);
+            label = res.ok ? `Read ${fp}` : `Read failed: ${fp}`;
+            inputSummary = `${fp} (${start}-${end})`;
+            outputSummary = res.ok ? `${res.totalLines} total lines` : (res.error ?? 'Error');
+            if (!res.ok) status = 'error';
+            resultPayload = { ...res };
+            break;
+          }
+          case 'workspace_write_file': {
+            const fp = String(args.filePath ?? '');
+            const content = String(args.content ?? '');
+            const res = await workspaceWriteFile(fp, content);
+            label = res.ok ? `Wrote ${fp}` : `Write failed: ${fp}`;
+            inputSummary = fp;
+            outputSummary = res.ok ? `${res.bytesWritten} bytes` : (res.error ?? 'Error');
+            if (!res.ok) status = 'error';
+            resultPayload = { ...res };
+            break;
+          }
+          case 'workspace_run_command': {
+            const cmd = String(args.command ?? '');
+            const res = await workspaceRunCommand(cmd);
+            label = res.ok ? `Ran: ${cmd.slice(0, 40)}` : `Command failed (${res.exitCode})`;
+            inputSummary = cmd.slice(0, 100);
+            outputSummary = (res.stdout || res.stderr || '').slice(0, 220);
+            if (!res.ok) status = 'error';
+            resultPayload = { ...res };
+            break;
+          }
+          case 'verify_workspace': {
+            const res = await runVerificationSuite();
+            label = res.passed ? 'Workspace verification passed' : 'Workspace verification failed';
+            inputSummary = 'npm run lint';
+            outputSummary = res.checks.map((c) => `${c.name}: ${c.passed ? 'PASS' : 'FAIL'}`).join(', ');
+            if (!res.passed) status = 'error';
+            resultPayload = { ...res };
+            break;
+          }
           case 'spawn_subagent': {
             const role = String(args.role ?? 'Specialist').slice(0, 60);
             const task = String(args.task ?? '').slice(0, 4000);
@@ -536,7 +629,7 @@ export async function runKovaAgent(
             const cat = VALID_MEMORY_CATEGORIES.includes(rawCat as MemoryCategory)
               ? (rawCat as MemoryCategory)
               : undefined;
-            const ranked = rankRelevantMemories(req.memories, query, cat, 6);
+            const ranked = await rankMemoriesHybrid(ai, req.memories, query, cat, 6);
             for (const item of ranked) {
               if (!mutations.recalledMemoryIds.includes(item.memory.id)) {
                 mutations.recalledMemoryIds.push(item.memory.id);

@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import { runKovaAgent } from './server/agentRunner';
+import { runHarnessEvalSuite } from './server/harness/evalRunner';
 import { listMcpServers, registerMcpServer } from './server/harness/mcpBridge';
 import { generateMiniApp } from './server/miniGenerator';
 import { analyzeDeviceFrame } from './server/visionAnalyzer';
@@ -149,6 +150,15 @@ async function startServer() {
       headers: typeof headers === 'object' && headers ? headers : undefined,
     });
     res.json({ ok: true, servers: listMcpServers() });
+  });
+
+  app.post('/api/evals/run', async (_req, res) => {
+    try {
+      const report = await runHarnessEvalSuite();
+      res.json(report);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
   });
 
   app.post('/api/agent/monitor', async (req, res) => {
