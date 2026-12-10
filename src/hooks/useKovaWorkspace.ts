@@ -29,8 +29,17 @@ import {
   validateSkillInput,
 } from '../lib/agentEngine';
 import { computeNextRunIso, validateMiniInput } from '../lib/miniSandbox';
+import { auditProjectDefects, buildDefectFixPrompt } from '../lib/codeAnalyzer';
+import { loadStoredCodeProjects, saveStoredCodeProjects } from '../lib/codeProjectStore';
+import {
+  buildDeterministicCompactionSummary,
+  compactMessageHistory,
+} from '../lib/contextCompactor';
+import { getLocalAuthToken, loadLlmRuntimeConfig } from '../lib/llmConfigStore';
+import { runLocalCompaction, runLocalWorkspaceChat } from '../lib/localLlmClient';
 import { createInitialWorkspace, type WorkspaceSnapshot } from '../lib/seedData';
 import type {
+  CompactionResponse,
   AgentArtifact,
   AgentMessage,
   AgentRunResponse,
@@ -39,6 +48,8 @@ import type {
   AgentSoul,
   AutomationCadence,
   AutomationJob,
+  CodeAgentResponse,
+  CodeVerifyResult,
   ExecutionMode,
   HarnessEvolutionProposal,
   KovaMini,
@@ -471,6 +482,9 @@ export function useKovaWorkspace() {
       cadence: AutomationCadence;
       scheduleLabel: string;
       decisionCondition?: string;
+      targetType?: 'workspace' | 'code_project';
+      codeProjectId?: string;
+      codeAction?: 'audit_and_tests' | 'audit_and_fix' | 'build_feature';
     }) => {
       const validated = validateAutomationInput(input);
       if (!validated.ok || !validated.data) {
@@ -489,6 +503,9 @@ export function useKovaWorkspace() {
         nextRunAt: computeNextRunIso(validated.data.cadence),
         autoRun: validated.data.cadence !== 'manual',
         decisionCondition: input.decisionCondition?.trim().slice(0, 400) || undefined,
+        targetType: input.targetType ?? 'workspace',
+        codeProjectId: input.targetType === 'code_project' ? input.codeProjectId : undefined,
+        codeAction: input.targetType === 'code_project' ? (input.codeAction ?? 'audit_and_tests') : undefined,
         createdAt: now,
         updatedAt: now,
       };
@@ -776,6 +793,54 @@ export function useKovaWorkspace() {
         });
 
       try {
+        const runtimeConfig = loadLlmRuntimeConfig();
+        if (runtimeConfig.engine === 'local_llm') {
+          const localRes = await runLocalWorkspaceChat({
+            config: runtimeConfig,
+            authToken: getLocalAuthToken(),
+            soulMarkdown: workspace.soul.soulMarkdown,
+            prompt: trimmedPrompt,
+            history: existingMessages.map((m) => ({ role: m.role, content: m.content })),
+            contextBrief: params.contextBrief,
+          });
+          const replyTime = new Date().toISOString();
+          const assistantMessage: AgentMessage = {
+            id: generateEntityId('msg'),
+            sessionId: targetSessionId,
+            role: 'assistant',
+            content: localRes.reply,
+            modelUsed: localRes.modelUsed,
+            durationMs: localRes.durationMs,
+            tokenUsage: localRes.tokenUsage,
+            createdAt: replyTime,
+          };
+          setWorkspace((prev) => ({
+            ...prev,
+            sessions: prev.sessions.map((s) =>
+              s.id === targetSessionId
+                ? {
+                    ...s,
+                    title: derivedTitle,
+                    summary: localRes.reply.replace(/[#*_`]/g, '').slice(0, 160),
+                    messageCount: (prev.messagesBySession[targetSessionId]?.length ?? 0) + 1,
+                    updatedAt: replyTime,
+                  }
+                : s,
+            ),
+            messagesBySession: {
+              ...prev.messagesBySession,
+              [targetSessionId]: [
+                ...(prev.messagesBySession[targetSessionId] ?? []),
+                assistantMessage,
+              ],
+            },
+          }));
+          if (user?.emailVerified && cloudSynced) {
+            void saveMessageToCloud(user.uid, assistantMessage);
+          }
+          return { ok: true, sessionId: targetSessionId };
+        }
+
         const res = await fetch('/api/agent/run', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -858,6 +923,9 @@ export function useKovaWorkspace() {
           status: 'active',
           lastRunSummary: 'Scheduled autonomously by Kova.',
           runCount: 0,
+          nextRunAt: computeNextRunIso(auto.cadence),
+          autoRun: auto.cadence !== 'manual',
+          targetType: 'workspace',
           createdAt: replyTime,
           updatedAt: replyTime,
         }));
@@ -960,9 +1028,104 @@ export function useKovaWorkspace() {
     [activeSessionId, workspace, user, cloudSynced],
   );
 
+  // Claude Code-style /compact for Workspace sessions (works on Local LLM or Gemini Cloud)
+  const compactSessionHistory = useCallback(
+    async (
+      sessionId: string,
+      focus?: string,
+    ): Promise<{ ok: boolean; savedTokens: number; error?: string }> => {
+      const existingMessages = workspace.messagesBySession[sessionId] ?? [];
+      if (existingMessages.length === 0) {
+        return { ok: false, savedTokens: 0, error: 'Nothing to compact yet.' };
+      }
+
+      setAgentError(null);
+      setIsRunningAgent(true);
+      try {
+        const runtimeConfig = loadLlmRuntimeConfig();
+        const plainHistory = existingMessages.map((m) => ({ role: m.role, content: m.content }));
+        let summaryText = '';
+        let modelUsed = 'deterministic-compactor';
+
+        if (runtimeConfig.engine === 'local_llm') {
+          const localRes = await runLocalCompaction({
+            config: runtimeConfig,
+            authToken: getLocalAuthToken(),
+            messages: plainHistory,
+            focus,
+          });
+          summaryText = localRes.summary;
+          modelUsed = localRes.modelUsed;
+        } else {
+          try {
+            const res = await fetch('/api/code/compact', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                messages: plainHistory,
+                focus,
+                projectName: workspace.sessions.find((s) => s.id === sessionId)?.title,
+              }),
+            });
+            if (res.ok) {
+              const data = (await res.json()) as CompactionResponse;
+              summaryText = data.summary;
+              modelUsed = data.modelUsed;
+            }
+          } catch {
+            // Fall back to deterministic compaction below
+          }
+          if (!summaryText) {
+            summaryText = buildDeterministicCompactionSummary({ messages: plainHistory, focus });
+          }
+        }
+
+        const { compactedMessages, meta } = compactMessageHistory({
+          messages: existingMessages,
+          summaryText,
+          checkpointId: generateEntityId('ckpt'),
+          modelUsed,
+          focus,
+          keepTailCount: existingMessages.length > 2 ? 1 : 0,
+        });
+
+        const finalizedMessages: AgentMessage[] = compactedMessages.map((m) => ({
+          ...m,
+          sessionId,
+          modelUsed: m.compaction ? modelUsed : m.modelUsed,
+        }));
+
+        const now = new Date().toISOString();
+        setWorkspace((prev) => ({
+          ...prev,
+          sessions: prev.sessions.map((s) =>
+            s.id === sessionId
+              ? { ...s, messageCount: finalizedMessages.length, updatedAt: now }
+              : s,
+          ),
+          messagesBySession: {
+            ...prev.messagesBySession,
+            [sessionId]: finalizedMessages,
+          },
+        }));
+
+        return { ok: true, savedTokens: meta.savedTokens };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to compact session.';
+        setAgentError(msg);
+        return { ok: false, savedTokens: 0, error: msg };
+      } finally {
+        setIsRunningAgent(false);
+      }
+    },
+    [workspace],
+  );
+
   // Execute a Scheduled Automation Live (optionally gated by zero-token Decision Model)
   const runAutomationNow = useCallback(
-    async (job: AutomationJob) => {
+    async (
+      job: AutomationJob,
+    ): Promise<{ ok: boolean; sessionId: string; codeProjectId?: string }> => {
       setRunningAutomationId(job.id);
 
       if (job.decisionCondition?.trim()) {
@@ -990,6 +1153,7 @@ export function useKovaWorkspace() {
                 jobId: job.id,
                 jobName: job.name,
                 sessionId: activeSessionId,
+                codeProjectId: job.targetType === 'code_project' ? job.codeProjectId : undefined,
                 summary: skipSummary,
                 status: 'skipped',
                 ranAt: now,
@@ -1013,8 +1177,198 @@ export function useKovaWorkspace() {
             }
           }
         } catch {
-          // If gate endpoint errors, fall back to surface via normal agent run or skip cleanly
+          // If gate endpoint errors, fall back to executing the job
         }
+      }
+
+      if (job.targetType === 'code_project') {
+        const session = createSession(`Code Automation: ${job.name}`, 'automation');
+        const allProjects = loadStoredCodeProjects();
+        const targetProject =
+          allProjects.find((p) => p.id === job.codeProjectId) ?? allProjects[0];
+
+        if (!targetProject) {
+          const now = new Date().toISOString();
+          const failSummary = 'Code automation failed: no Code Studio project available.';
+          const failLog: ScheduledRunLog = {
+            id: generateEntityId('run'),
+            jobId: job.id,
+            jobName: job.name,
+            sessionId: session.id,
+            summary: failSummary,
+            status: 'failed',
+            ranAt: now,
+          };
+          setWorkspace((prev) => ({
+            ...prev,
+            automations: prev.automations.map((a) =>
+              a.id === job.id
+                ? { ...a, lastRunSummary: failSummary, updatedAt: now }
+                : a,
+            ),
+            scheduledRunLogs: [failLog, ...prev.scheduledRunLogs].slice(0, 20),
+          }));
+          setRunningAutomationId(null);
+          return { ok: false, sessionId: session.id };
+        }
+
+        const codeAction = job.codeAction ?? 'audit_and_tests';
+        let reportMarkdown = '';
+        let summary = '';
+        let ok = false;
+
+        try {
+          if (codeAction === 'audit_and_tests') {
+            const audit = auditProjectDefects(targetProject.files);
+            const verifyRes = await fetch('/api/code/verify', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ files: targetProject.files, runTests: true }),
+            });
+            const verify = (await verifyRes.json()) as CodeVerifyResult & { error?: string };
+            if (!verifyRes.ok) {
+              throw new Error(verify.error || `Sandbox verify failed (${verifyRes.status}).`);
+            }
+
+            ok = true;
+            summary = `${targetProject.name}: ${audit.criticalCount} critical, ${audit.warningCount} warning defects · ${
+              verify.ok ? 'Sandbox tests passed' : `Checks failed (exit ${verify.exitCode})`
+            } (0 LLM tok)`;
+
+            const defectBullets =
+              audit.defects.length > 0
+                ? audit.defects
+                    .slice(0, 8)
+                    .map((d) => `- **${d.severity.toUpperCase()}** \`${d.path}:${d.line}\` (${d.ruleId}): ${d.message}`)
+                    .join('\n')
+                : '- No static defects or missing test files detected.';
+
+            reportMarkdown = [
+              `### Engineering Audit: ${targetProject.name}`,
+              `- **Static Defects:** ${audit.criticalCount} critical, ${audit.warningCount} warnings, ${audit.infoCount} info (${audit.untestedSourceCount} untested modules)`,
+              `- **Sandbox Verification:** ${verify.summary} (exit ${verify.exitCode}, ${verify.durationMs}ms)`,
+              '',
+              '#### Top Findings',
+              defectBullets,
+            ].join('\n');
+          } else {
+            const auditBefore = auditProjectDefects(targetProject.files);
+            const effectivePrompt =
+              codeAction === 'audit_and_fix'
+                ? `${job.prompt}\n\n${buildDefectFixPrompt(auditBefore.defects, null)}`
+                : job.prompt;
+
+            const agentRes = await fetch('/api/code/agent', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                projectName: targetProject.name,
+                prompt: effectivePrompt,
+                files: targetProject.files,
+                mode: 'build',
+                thinkingLevel: workspace.soul.defaultThinkingLevel,
+                webSearchMode: 'off',
+                autoRunTests: true,
+              }),
+            });
+            const payload = (await agentRes.json()) as CodeAgentResponse & { error?: string };
+            if (!agentRes.ok) {
+              throw new Error(payload.error || `Code Agent automation failed (${agentRes.status}).`);
+            }
+
+            const nowIso = new Date().toISOString();
+            if (payload.diffs.length > 0) {
+              const updatedProjects = allProjects.map((p) => {
+                if (p.id !== targetProject.id) return p;
+                const checkpoint = {
+                  id: generateEntityId('cp'),
+                  label: `Automation: ${job.name.slice(0, 34)}`,
+                  createdAt: nowIso,
+                  files: targetProject.files.map((f) => ({ ...f })),
+                };
+                return {
+                  ...p,
+                  files: payload.updatedFiles,
+                  checkpoints: [checkpoint, ...p.checkpoints].slice(0, 8),
+                  updatedAt: nowIso,
+                };
+              });
+              saveStoredCodeProjects(updatedProjects);
+            }
+
+            ok = payload.verifyResult ? payload.verifyResult.ok : true;
+            summary = `${targetProject.name}: ${payload.diffs.length} file(s) updated · ${
+              payload.verifyResult ? payload.verifyResult.summary : 'Completed'
+            }`;
+            reportMarkdown = [
+              `### Code Agent Automation: ${targetProject.name}`,
+              `- **Files Changed:** ${payload.diffs.length}`,
+              payload.verifyResult
+                ? `- **Verification:** ${payload.verifyResult.summary} (exit ${payload.verifyResult.exitCode})`
+                : '',
+              '',
+              payload.reply,
+            ]
+              .filter(Boolean)
+              .join('\n');
+          }
+        } catch (err) {
+          ok = false;
+          summary = `Engineering run failed: ${err instanceof Error ? err.message : 'Unknown error'}`;
+          reportMarkdown = summary;
+        }
+
+        const now = new Date().toISOString();
+        const reportMsg: AgentMessage = {
+          id: generateEntityId('msg'),
+          sessionId: session.id,
+          role: 'assistant',
+          content: reportMarkdown,
+          createdAt: now,
+        };
+        const nextCount = ok ? job.runCount + 1 : job.runCount;
+        const runLog: ScheduledRunLog = {
+          id: generateEntityId('run'),
+          jobId: job.id,
+          jobName: job.name,
+          sessionId: session.id,
+          codeProjectId: targetProject.id,
+          summary,
+          status: ok ? 'completed' : 'failed',
+          ranAt: now,
+        };
+
+        setWorkspace((prev) => ({
+          ...prev,
+          sessions: prev.sessions.map((s) =>
+            s.id === session.id
+              ? { ...s, summary: summary.slice(0, 160), messageCount: 1, updatedAt: now }
+              : s,
+          ),
+          messagesBySession: {
+            ...prev.messagesBySession,
+            [session.id]: [...(prev.messagesBySession[session.id] ?? []), reportMsg],
+          },
+          automations: prev.automations.map((a) =>
+            a.id === job.id
+              ? {
+                  ...a,
+                  lastRunSummary: summary,
+                  runCount: nextCount,
+                  nextRunAt: a.status === 'active' ? computeNextRunIso(a.cadence) : null,
+                  updatedAt: now,
+                }
+              : a,
+          ),
+          scheduledRunLogs: [runLog, ...prev.scheduledRunLogs].slice(0, 20),
+        }));
+
+        if (user?.emailVerified && cloudSynced) {
+          void recordAutomationRunToCloud(user.uid, job.id, summary, nextCount);
+        }
+
+        setRunningAutomationId(null);
+        return { ok, sessionId: session.id, codeProjectId: targetProject.id };
       }
 
       const session = createSession(`Automation: ${job.name}`, 'automation');
@@ -1067,6 +1421,20 @@ export function useKovaWorkspace() {
     },
     [activeSessionId, createSession, runAgentMission, workspace.soul, user, cloudSynced],
   );
+
+  const runDueAutomationsNow = useCallback(async () => {
+    const nowMs = Date.now();
+    const dueJobs = workspace.automations.filter(
+      (j) =>
+        j.status === 'active' &&
+        j.cadence !== 'manual' &&
+        (!j.nextRunAt || new Date(j.nextRunAt).getTime() <= nowMs),
+    );
+    for (const job of dueJobs) {
+      await runAutomationNow(job);
+    }
+    return dueJobs.length;
+  }, [workspace.automations, runAutomationNow]);
 
   // Live Scheduled Task Auto-Runner (fires active autoRun tasks when due while app is open)
   useEffect(() => {
@@ -1126,6 +1494,8 @@ export function useKovaWorkspace() {
     updateSoul,
     applyHarnessEvolution,
     runAgentMission,
+    compactSessionHistory,
     runAutomationNow,
+    runDueAutomationsNow,
   };
 }

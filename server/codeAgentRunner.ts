@@ -7,6 +7,7 @@ import {
   type Part,
 } from '@google/genai';
 import { generateEntityId } from '../src/lib/agentEngine.ts';
+import { auditProjectDefects, discoverProjectFeatures } from '../src/lib/codeAnalyzer.ts';
 import {
   applySurgicalPatch,
   computeProjectDiffs,
@@ -176,6 +177,29 @@ const CODE_AGENT_DECLARATIONS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'code_audit_defects',
+    description:
+      'Run a static security, reliability, and test-coverage defect scan across all project files (0 extra tokens). Returns line-numbered findings with severity, ruleId, and remediation suggestions.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        pathFilter: {
+          type: Type.STRING,
+          description: 'Optional substring to restrict findings to matching file paths.',
+        },
+      },
+    },
+  },
+  {
+    name: 'code_find_features',
+    description:
+      'Index all exported functions, classes, interfaces, types, DOM handlers, and matching test suites across the project to locate features and identify untested modules.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {},
+    },
+  },
+  {
     name: 'sandbox_compute',
     description:
       'Evaluate a deterministic math or physics formula in <1ms to verify numeric constants or expected test values.',
@@ -243,14 +267,14 @@ You are operating in READ-ONLY Plan Mode (like Claude Code Plan Mode).
 - Do NOT call \`code_write_file\`, \`code_edit_patch\`, or \`code_delete_file\` — write mutations are disabled in Plan Mode.
 - Deliver a concrete, file-by-file implementation plan covering exact files to modify/create, edge cases, security considerations, and test cases.`
       : `# BUILD & AUTO-VERIFY MODE (CLAUDE CODE + CODEX + GROKBUILD)
-You are operating as an autonomous senior coding agent with real file tools and an isolated Node/esbuild test runner.
+You are operating as an autonomous senior coding agent with real file tools, a static security/defect analyzer, feature symbol indexing, and an isolated Node/esbuild test runner.
 Follow this disciplined engineering loop:
-1. Explore first: inspect relevant files with \`code_read_file\` or \`code_grep\` before editing.
+1. Explore & Audit first: inspect relevant files with \`code_read_file\`, \`code_grep\`, \`code_find_features\`, and \`code_audit_defects\` before editing.
 2. Make clean, surgical edits using \`code_edit_patch\` (or \`code_write_file\` for new files / full web app builds).
-3. Write or update unit tests (\`*.test.ts\` using \`node:test\` and \`node:assert/strict\`) whenever changing TypeScript/JavaScript logic.
-4. ALWAYS call \`code_run_verify\` after making edits! If syntax diagnostics or tests fail, inspect the exact error trace, fix the root cause, and call \`code_run_verify\` again until all checks pass.
-5. For HTML/CSS/JS web apps (GrokBuild style), keep local assets referenced via relative paths (\`styles.css\`, \`app.js\`) with zero external CDN dependencies so the CSP-hardened Live Preview renders cleanly.
-6. In your final response, summarize the exact changes made, verification/test results, and any trade-offs concisely.`;
+3. Write or update unit tests (\`*.test.ts\` using \`node:test\` and \`node:assert/strict\`) whenever fixing bugs or implementing features.
+4. ALWAYS call \`code_run_verify\` (and \`code_audit_defects\` when fixing defects) after making edits! If syntax diagnostics, unit tests, or critical defects fail, inspect the exact error trace, fix the root cause, and re-verify until checks pass.
+5. For HTML/CSS/JS web apps (GrokBuild style), keep local assets referenced via relative paths (\`styles.css\`, \`app.js\`) with zero external CDN dependencies and zero inline \`onclick\` attributes so the CSP-hardened Live Preview renders cleanly.
+6. In your final response, summarize the exact defects fixed or features implemented, verification/test results, and any trade-offs concisely.`;
 
   const searchDirective =
     webSearchMode === 'deep'
@@ -561,6 +585,46 @@ ${modeDirective}${searchDirective}`;
             break;
           }
 
+          case 'code_audit_defects': {
+            const pathFilter = typeof args.pathFilter === 'string' ? args.pathFilter.trim() : '';
+            const audit = auditProjectDefects(Array.from(fileMap.values()));
+            const filtered = pathFilter
+              ? audit.defects.filter((d) => d.path.includes(pathFilter))
+              : audit.defects;
+            label = `Audited defects: ${filtered.length} finding(s) (${audit.criticalCount} critical)`;
+            inputSummary = pathFilter || 'all project files';
+            outputSummary =
+              filtered.length > 0
+                ? filtered
+                    .slice(0, 3)
+                    .map((d) => `${d.path}:${d.line} [${d.ruleId}]`)
+                    .join(', ')
+                : '0 defects detected.';
+            resultPayload = {
+              summary: audit.summary,
+              criticalCount: audit.criticalCount,
+              warningCount: audit.warningCount,
+              infoCount: audit.infoCount,
+              untestedSourceCount: audit.untestedSourceCount,
+              defects: filtered.slice(0, 25),
+            };
+            break;
+          }
+
+          case 'code_find_features': {
+            const modules = discoverProjectFeatures(Array.from(fileMap.values()));
+            const totalSymbols = modules.reduce((sum, m) => sum + m.symbols.length, 0);
+            const untested = modules.filter((m) => !m.isTestFile && !m.hasTests).map((m) => m.path);
+            label = `Indexed ${totalSymbols} symbol(s) across ${modules.length} file(s)`;
+            inputSummary = 'project symbol & coverage map';
+            outputSummary =
+              untested.length > 0
+                ? `Untested: ${untested.join(', ')}`
+                : 'All runtime modules covered by tests';
+            resultPayload = { modules };
+            break;
+          }
+
           case 'sandbox_compute': {
             const expr = String(args.expression ?? '').trim();
             const computed = evaluateExpression(expr);
@@ -649,6 +713,7 @@ ${modeDirective}${searchDirective}`;
 
   const updatedFiles = Array.from(fileMap.values()).sort((a, b) => a.path.localeCompare(b.path));
   const diffs = computeProjectDiffs(originalFiles, updatedFiles);
+  const auditResult = auditProjectDefects(updatedFiles);
 
   // Automatic final safety/test check if files were mutated and agent hasn't run a final verify
   if (mode === 'build' && diffs.length > 0 && (mutatedSinceLastVerify || !lastVerifyResult) && req.autoRunTests !== false) {
@@ -681,6 +746,7 @@ ${modeDirective}${searchDirective}`;
     updatedFiles,
     diffs,
     verifyResult: lastVerifyResult,
+    auditResult,
     toolTraces,
     citations: Array.from(citationsMap.values()).slice(0, 12),
     searchQueries: Array.from(searchQueriesSet).slice(0, 10),

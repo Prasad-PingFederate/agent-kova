@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="kovaBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#1E3A8A" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#kovaBg)" />
+  <circle cx="256" cy="256" r="204" fill="none" stroke="#60A5FA" stroke-width="14" stroke-opacity="0.7" />
+  <path d="M168 140h54v102l96-102h68L278 252l116 120h-69l-103-108v108h-54V140z" fill="#F8FAFC" />
+</svg>

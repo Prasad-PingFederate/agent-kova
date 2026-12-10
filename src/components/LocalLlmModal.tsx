@@ -1,0 +1,901 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  Cloud,
+  Copy,
+  Cpu,
+  Download,
+  ExternalLink,
+  Loader2,
+  Radar,
+  RefreshCw,
+  Server,
+  ShieldCheck,
+  Terminal,
+  X,
+} from 'lucide-react';
+import {
+  getLocalAuthToken,
+  saveLlmRuntimeConfig,
+  setLocalAuthToken,
+} from '../lib/llmConfigStore';
+import {
+  getModelDownloadInfo,
+  getProviderPreset,
+  LOCAL_LLM_PROVIDERS,
+  validateLocalLlmBaseUrl,
+} from '../lib/localLlm';
+import {
+  autoDetectLocalEngines,
+  discoverLocalModels,
+  pullOllamaModel,
+  type LocalDiscoveryResult,
+  type OllamaPullProgress,
+} from '../lib/localLlmClient';
+import type { LlmRuntimeConfig, LocalLlmProviderId } from '../lib/types';
+
+interface LocalLlmModalProps {
+  open: boolean;
+  config: LlmRuntimeConfig;
+  onClose: () => void;
+  onSaveConfig: (next: LlmRuntimeConfig) => void;
+}
+
+const CONTEXT_OPTIONS = [
+  { value: 8192, label: '8K (7B–8B fast)' },
+  { value: 16384, label: '16K (Balanced)' },
+  { value: 32768, label: '32K (Coding default)' },
+  { value: 65536, label: '64K (Large repo)' },
+  { value: 131072, label: '128K (Long context)' },
+];
+
+export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmModalProps) {
+  const [draft, setDraft] = useState<LlmRuntimeConfig>(config);
+  const [authToken, setAuthToken] = useState<string>(() => getLocalAuthToken());
+  const [scanning, setScanning] = useState(false);
+  const [autoDetecting, setAutoDetecting] = useState(false);
+  const [autoResults, setAutoResults] = useState<LocalDiscoveryResult[] | null>(null);
+  const [probeStatus, setProbeStatus] = useState<{
+    ok: boolean;
+    message: string;
+    latencyMs?: number;
+  } | null>(null);
+  const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
+  const [showCorsHelp, setShowCorsHelp] = useState(false);
+  const [pullingModel, setPullingModel] = useState(false);
+  const [pullProgress, setPullProgress] = useState<OllamaPullProgress | null>(null);
+  const pullAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setDraft(config);
+      setAuthToken(getLocalAuthToken());
+      setProbeStatus(null);
+      setPullProgress(null);
+    } else {
+      pullAbortRef.current?.abort();
+      pullAbortRef.current = null;
+      setPullingModel(false);
+    }
+  }, [open, config]);
+
+  if (!open) return null;
+
+  const preset = getProviderPreset(draft.provider);
+  const activeModelInfo = getModelDownloadInfo(draft.provider, draft.model);
+
+  const handleSelectProvider = (providerId: LocalLlmProviderId) => {
+    const nextPreset = getProviderPreset(providerId);
+    setDraft((prev) => ({
+      ...prev,
+      engine: 'local_llm',
+      provider: providerId,
+      baseUrl: nextPreset.defaultBaseUrl,
+      model: nextPreset.recommendedModels[0] ?? prev.model,
+    }));
+    setProbeStatus(null);
+  };
+
+  const handleScanCurrentProvider = async () => {
+    setScanning(true);
+    setProbeStatus(null);
+    const res = await discoverLocalModels({
+      provider: draft.provider,
+      baseUrl: draft.baseUrl,
+      authToken,
+    });
+    setScanning(false);
+
+    if (res.ok) {
+      const nextModel =
+        res.models.length > 0 && !res.models.some((m) => m.id === draft.model)
+          ? res.models[0].id
+          : draft.model;
+      setDraft((prev) => ({
+        ...prev,
+        baseUrl: res.baseUrl,
+        model: nextModel,
+        discoveredModels: res.models,
+        lastConnectedAt: new Date().toISOString(),
+      }));
+      setProbeStatus({
+        ok: true,
+        latencyMs: res.latencyMs,
+        message:
+          res.models.length > 0
+            ? `Connected to ${preset.name} (${res.latencyMs}ms) · Found ${res.models.length} local model${res.models.length === 1 ? '' : 's'}.`
+            : `Connected to ${preset.name} (${res.latencyMs}ms), but no models are currently pulled/loaded.`,
+      });
+    } else {
+      setShowCorsHelp(true);
+      setProbeStatus({
+        ok: false,
+        message: res.error || 'Could not reach local LLM server.',
+      });
+    }
+  };
+
+  const handleAutoDetectAll = async () => {
+    setAutoDetecting(true);
+    setProbeStatus(null);
+    const results = await autoDetectLocalEngines();
+    setAutoDetecting(false);
+    setAutoResults(results);
+
+    const firstLive = results.find((r) => r.ok && r.models.length > 0) ?? results.find((r) => r.ok);
+    if (firstLive) {
+      const livePreset = getProviderPreset(firstLive.provider);
+      setDraft((prev) => ({
+        ...prev,
+        engine: 'local_llm',
+        provider: firstLive.provider,
+        baseUrl: firstLive.baseUrl,
+        model: firstLive.models[0]?.id ?? prev.model,
+        discoveredModels: firstLive.models,
+        lastConnectedAt: new Date().toISOString(),
+      }));
+      setProbeStatus({
+        ok: true,
+        latencyMs: firstLive.latencyMs,
+        message: `Auto-detected ${livePreset.name} at ${firstLive.baseUrl} (${firstLive.models.length} models ready).`,
+      });
+    } else {
+      setShowCorsHelp(true);
+      setProbeStatus({
+        ok: false,
+        message:
+          'No local LLM ports responded directly (11434, 1234, 8080, 8000, 1337). Start Ollama or LM Studio with CORS enabled (commands below) and scan again.',
+      });
+    }
+  };
+
+  const handleCopyCommand = (key: string, text: string) => {
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCopiedCmd(key);
+    setTimeout(() => setCopiedCmd(null), 1800);
+  };
+
+  const handlePullOllamaModel = async (targetModel?: string) => {
+    const modelToPull = (targetModel ?? draft.model).trim();
+    if (!modelToPull) {
+      setProbeStatus({ ok: false, message: 'Enter or select a model name to pull.' });
+      return;
+    }
+    pullAbortRef.current?.abort();
+    const controller = new AbortController();
+    pullAbortRef.current = controller;
+    setPullingModel(true);
+    setPullProgress({ status: `Requesting ${modelToPull}…` });
+    setProbeStatus(null);
+
+    const res = await pullOllamaModel({
+      baseUrl: draft.baseUrl,
+      model: modelToPull,
+      authToken,
+      signal: controller.signal,
+      onProgress: (p) => setPullProgress(p),
+    });
+
+    setPullingModel(false);
+    pullAbortRef.current = null;
+
+    if (res.ok) {
+      setPullProgress({ status: 'Download complete', percent: 100 });
+      setProbeStatus({ ok: true, message: res.message });
+      await handleScanCurrentProvider();
+    } else {
+      setPullProgress(null);
+      setShowCorsHelp(true);
+      setProbeStatus({ ok: false, message: res.message });
+    }
+  };
+
+  const handleSave = () => {
+    if (draft.engine === 'local_llm') {
+      const check = validateLocalLlmBaseUrl(draft.baseUrl);
+      if (!check.ok) {
+        setProbeStatus({ ok: false, message: check.error });
+        return;
+      }
+      if (!draft.model.trim()) {
+        setProbeStatus({ ok: false, message: 'Select or type a local model name first.' });
+        return;
+      }
+      setLocalAuthToken(authToken);
+      const finalized: LlmRuntimeConfig = {
+        ...draft,
+        baseUrl: check.url,
+        model: draft.model.trim(),
+      };
+      saveLlmRuntimeConfig(finalized);
+      onSaveConfig(finalized);
+      onClose();
+      return;
+    }
+
+    saveLlmRuntimeConfig(draft);
+    onSaveConfig(draft);
+    onClose();
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Model Engine & Local LLM Hub"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden">
+        {/* Header */}
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-[#1D4ED8]/10 text-[#1D4ED8] dark:bg-[#3B82F6]/15 dark:text-[#60A5FA] flex items-center justify-center shrink-0">
+              <Cpu className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Model Engine &amp; Local LLM Hub
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Run Kova Code Agent &amp; /compact on Gemini Cloud or 100% locally via Ollama, LM Studio, vLLM, or llama.cpp.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close model engine modal"
+            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg cursor-pointer"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Scrollable Body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {/* Primary Engine Mode Switch */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setDraft((prev) => ({ ...prev, engine: 'cloud_gemini' }))}
+              className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
+                draft.engine === 'cloud_gemini'
+                  ? 'border-[#1D4ED8] bg-[#1D4ED8]/5 dark:border-[#3B82F6] dark:bg-[#3B82F6]/10'
+                  : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  <Cloud className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
+                  Kova Cloud (Gemini 4)
+                </span>
+                {draft.engine === 'cloud_gemini' && (
+                  <span className="text-[10px] font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
+                    Active
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                Full server-side tool calling, live Google Search, URL docs grounding, and deep reasoning.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDraft((prev) => ({ ...prev, engine: 'local_llm' }))}
+              className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
+                draft.engine === 'local_llm'
+                  ? 'border-emerald-600 bg-emerald-50/70 dark:border-emerald-500 dark:bg-emerald-950/30'
+                  : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  <Server className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  Local LLM (Your Device)
+                </span>
+                {draft.engine === 'local_llm' && (
+                  <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                    Active
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                Direct browser-to-localhost execution · ₹0 cloud spend · Full coding tools + /compact.
+              </p>
+            </button>
+          </div>
+
+          {/* Local LLM Configuration Section */}
+          {draft.engine === 'local_llm' && (
+            <div className="space-y-4">
+              {/* Auto-detect bar */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800">
+                <div className="text-xs text-slate-700 dark:text-slate-300 min-w-0">
+                  <div className="font-semibold">Auto-Detect Local Runtimes</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Scans Ollama, LM Studio, llama.cpp, vLLM &amp; Jan on localhost
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={autoDetecting}
+                  onClick={() => void handleAutoDetectAll()}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {autoDetecting ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Radar className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  {autoDetecting ? 'Scanning…' : 'Auto-Detect'}
+                </button>
+              </div>
+
+              {autoResults && (
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                  {autoResults.map((r) => {
+                    const p = getProviderPreset(r.provider);
+                    return (
+                      <button
+                        key={r.provider}
+                        type="button"
+                        onClick={() => handleSelectProvider(r.provider)}
+                        className={`px-2 py-1.5 rounded-lg border text-left text-[11px] cursor-pointer ${
+                          r.ok
+                            ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
+                            : 'border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        <div className="font-semibold truncate">{p.shortName}</div>
+                        <div className="font-mono text-[10px]">
+                          {r.ok ? `${r.models.length} models` : 'Offline'}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Provider Selector Grid */}
+              <div>
+                <span className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
+                  Local LLM Runtime Provider
+                </span>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {LOCAL_LLM_PROVIDERS.map((p) => {
+                    const selected = draft.provider === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => handleSelectProvider(p.id)}
+                        className={`px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                          selected
+                            ? 'border-[#1D4ED8] bg-[#1D4ED8]/5 text-[#1D4ED8] dark:border-[#3B82F6] dark:bg-[#3B82F6]/15 dark:text-[#93C5FD]'
+                            : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="text-xs font-semibold truncate">{p.shortName}</div>
+                        <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                          {p.defaultBaseUrl.replace(/^https?:\/\//, '')}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 px-3 py-2">
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 flex-1 min-w-[200px]">
+                    {preset.description}
+                  </p>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <a
+                      href={preset.downloadUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-[#1D4ED8]/10 text-[#1D4ED8] hover:bg-[#1D4ED8]/20 dark:bg-[#3B82F6]/15 dark:text-[#93C5FD] dark:hover:bg-[#3B82F6]/25 transition-colors"
+                    >
+                      <Download className="w-3 h-3" aria-hidden="true" />
+                      {preset.downloadLabel}
+                      <ExternalLink className="w-2.5 h-2.5 opacity-75" aria-hidden="true" />
+                    </a>
+                    <a
+                      href={preset.modelsCatalogUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-[#1D4ED8]/50 hover:text-[#1D4ED8] dark:hover:text-[#93C5FD] transition-colors"
+                    >
+                      Model Library
+                      <ExternalLink className="w-2.5 h-2.5 opacity-75" aria-hidden="true" />
+                    </a>
+                  </div>
+                </div>
+              </div>
+
+              {/* Endpoint URL + Scan Button */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                <div className="sm:col-span-8">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label
+                      htmlFor="local-llm-url"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                    >
+                      Endpoint Base URL
+                    </label>
+                    <a
+                      href={preset.downloadUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline"
+                    >
+                      Need {preset.shortName}? Download
+                      <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
+                    </a>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      id="local-llm-url"
+                      type="text"
+                      value={draft.baseUrl}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, baseUrl: e.target.value }))}
+                      placeholder={preset.defaultBaseUrl}
+                      className="flex-1 min-w-0 px-3 py-2 text-xs font-mono bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                    />
+                    <button
+                      type="button"
+                      disabled={scanning}
+                      onClick={() => void handleScanCurrentProvider()}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap"
+                    >
+                      {scanning ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      Scan Models
+                    </button>
+                  </div>
+                </div>
+
+                <div className="sm:col-span-4">
+                  <label
+                    htmlFor="local-llm-token"
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  >
+                    Optional Local Token
+                  </label>
+                  <input
+                    id="local-llm-token"
+                    type="password"
+                    value={authToken}
+                    onChange={(e) => setAuthToken(e.target.value)}
+                    placeholder="Memory-only (optional)"
+                    className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  />
+                </div>
+              </div>
+
+              {probeStatus && (
+                <div
+                  role={probeStatus.ok ? 'status' : 'alert'}
+                  className={`text-xs rounded-lg px-3 py-2.5 border leading-relaxed ${
+                    probeStatus.ok
+                      ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300'
+                      : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300'
+                  }`}
+                >
+                  {probeStatus.message}
+                </div>
+              )}
+
+              {/* Model Picker (Discovered + Recommended + Download Links + Direct Ollama Pull) */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="local-llm-model"
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  >
+                    Active Local Model ID
+                  </label>
+                  <a
+                    href={activeModelInfo.downloadUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline"
+                  >
+                    Download Page ({activeModelInfo.sizeLabel})
+                    <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
+                  </a>
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    id="local-llm-model"
+                    type="text"
+                    value={draft.model}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, model: e.target.value }))}
+                    placeholder="e.g. qwen2.5-coder:14b or deepseek-r1:14b"
+                    className="flex-1 min-w-0 px-3 py-2 text-xs font-mono bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  />
+                  {draft.provider === 'ollama' && (
+                    pullingModel ? (
+                      <button
+                        type="button"
+                        onClick={() => pullAbortRef.current?.abort()}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg cursor-pointer whitespace-nowrap"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        Cancel Pull
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handlePullOllamaModel()}
+                        title="Download this model directly into your running local Ollama"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer whitespace-nowrap"
+                      >
+                        <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                        Pull to Ollama
+                      </button>
+                    )
+                  )}
+                </div>
+
+                {/* Copyable Download / Pull Command Bar for Active Model */}
+                <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-900 text-slate-100 px-3 py-1.5 text-[11px] font-mono">
+                  <span className="truncate">{activeModelInfo.pullCommand}</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyCommand('active-pull', activeModelInfo.pullCommand)}
+                      aria-label="Copy model download command"
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-sans font-medium rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                    >
+                      {copiedCmd === 'active-pull' ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-400" aria-hidden="true" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" aria-hidden="true" />
+                          Copy
+                        </>
+                      )}
+                    </button>
+                    <a
+                      href={activeModelInfo.downloadUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Open official download URL for ${activeModelInfo.id}`}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-sans font-medium rounded bg-[#1D4ED8] hover:bg-[#1E40AF] text-white"
+                    >
+                      URL
+                      <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
+                    </a>
+                  </div>
+                </div>
+
+                {pullProgress && (
+                  <div className="rounded-lg border border-[#1D4ED8]/30 bg-[#1D4ED8]/5 px-3 py-2 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-slate-700 dark:text-slate-300">
+                      <span className="inline-flex items-center gap-1.5 font-medium truncate">
+                        {pullingModel && (
+                          <Loader2 className="w-3 h-3 animate-spin text-[#1D4ED8]" aria-hidden="true" />
+                        )}
+                        {pullProgress.status}
+                      </span>
+                      {typeof pullProgress.percent === 'number' && (
+                        <span className="font-mono font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
+                          {pullProgress.percent}%
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {draft.discoveredModels.length > 0 && (
+                  <div>
+                    <span className="block text-[11px] font-medium text-emerald-700 dark:text-emerald-400 mb-1">
+                      Installed on your device ({draft.discoveredModels.length})
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {draft.discoveredModels.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setDraft((prev) => ({ ...prev, model: m.id }))}
+                          className={`px-2 py-1 text-[11px] font-mono rounded-md border transition-colors cursor-pointer ${
+                            draft.model === m.id
+                              ? 'border-emerald-600 bg-emerald-600 text-white'
+                              : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-200 hover:border-emerald-500'
+                          }`}
+                        >
+                          {m.id}
+                          {m.parameterSize ? ` (${m.parameterSize})` : ''}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+                    Top Coding Models for {preset.shortName} (Select or open official download link)
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {preset.modelDownloadCatalog.map((item) => {
+                      const isSelected = draft.model === item.id;
+                      return (
+                        <div
+                          key={item.id}
+                          className={`flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border transition-colors ${
+                            isSelected
+                              ? 'border-[#1D4ED8] bg-[#1D4ED8]/5 dark:border-[#3B82F6] dark:bg-[#3B82F6]/10'
+                              : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setDraft((prev) => ({ ...prev, model: item.id }))}
+                            className="flex-1 min-w-0 text-left cursor-pointer"
+                          >
+                            <div
+                              className={`text-[11px] font-mono font-semibold truncate ${
+                                isSelected
+                                  ? 'text-[#1D4ED8] dark:text-[#93C5FD]'
+                                  : 'text-slate-800 dark:text-slate-200'
+                              }`}
+                            >
+                              {item.id}
+                            </div>
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                              {item.sizeLabel}
+                            </div>
+                          </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleCopyCommand(`cmd-${item.id}`, item.pullCommand)}
+                              title={`Copy: ${item.pullCommand}`}
+                              aria-label={`Copy download command for ${item.id}`}
+                              className="p-1 rounded text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                            >
+                              {copiedCmd === `cmd-${item.id}` ? (
+                                <Check className="w-3 h-3 text-emerald-500" aria-hidden="true" />
+                              ) : (
+                                <Copy className="w-3 h-3" aria-hidden="true" />
+                              )}
+                            </button>
+                            <a
+                              href={item.downloadUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={`Download ${item.id}: ${item.downloadUrl}`}
+                              aria-label={`Download page for ${item.id}`}
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium rounded border border-slate-200 dark:border-slate-700 text-[#1D4ED8] dark:text-[#60A5FA] hover:bg-[#1D4ED8]/10 transition-colors"
+                            >
+                              Get
+                              <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
+                            </a>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Local Setup & CORS Helper */}
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F19] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowCorsHelp((v) => !v)}
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Terminal className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                    Enable Local Browser Access (CORS) for {preset.name}
+                  </span>
+                  <span className="text-[11px] text-[#1D4ED8] dark:text-[#60A5FA]">
+                    {showCorsHelp ? 'Hide' : 'Show commands'}
+                  </span>
+                </button>
+                {showCorsHelp && (
+                  <div className="px-3.5 pb-3.5 space-y-2 border-t border-slate-200 dark:border-slate-800 pt-2.5">
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                      Kova talks directly from your browser to your PC’s local LLM (even when opened on{' '}
+                      <span className="font-mono">www.agentkova.com</span>). Run once on your device:
+                    </p>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 bg-slate-900 text-slate-100 rounded-lg px-3 py-2 text-[11px] font-mono">
+                        <span className="truncate">Windows: {preset.corsHelpWin}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyCommand('win', preset.corsHelpWin)}
+                          aria-label="Copy Windows command"
+                          className="p-1 text-slate-400 hover:text-white shrink-0 cursor-pointer"
+                        >
+                          {copiedCmd === 'win' ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 bg-slate-900 text-slate-100 rounded-lg px-3 py-2 text-[11px] font-mono">
+                        <span className="truncate">macOS / Linux: {preset.corsHelpUnix}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyCommand('unix', preset.corsHelpUnix)}
+                          aria-label="Copy macOS/Linux command"
+                          className="p-1 text-slate-400 hover:text-white shrink-0 cursor-pointer"
+                        >
+                          {copiedCmd === 'unix' ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Context Window & /compact Tuning (applies to both Cloud & Local) */}
+          <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                Context Window &amp; Coding Tool Tuning
+              </span>
+              <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+                <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                Direct browser-to-PC connection
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label
+                  htmlFor="ctx-window-select"
+                  className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
+                >
+                  Context Budget
+                </label>
+                <select
+                  id="ctx-window-select"
+                  value={draft.contextWindow}
+                  onChange={(e) =>
+                    setDraft((prev) => ({ ...prev, contextWindow: Number(e.target.value) }))
+                  }
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                >
+                  {CONTEXT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="tool-mode-select"
+                  className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
+                >
+                  Local Tool Protocol
+                </label>
+                <select
+                  id="tool-mode-select"
+                  value={draft.toolCallingMode}
+                  onChange={(e) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      toolCallingMode: e.target.value as LlmRuntimeConfig['toolCallingMode'],
+                    }))
+                  }
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                >
+                  <option value="auto">Auto (Native + JSON Fallback)</option>
+                  <option value="native">Strict Native OpenAI Tools</option>
+                  <option value="prompt_fallback">Prompt JSON Blocks (7B/R1)</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="temp-select"
+                  className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
+                >
+                  Coding Temperature
+                </label>
+                <select
+                  id="temp-select"
+                  value={draft.temperature}
+                  onChange={(e) =>
+                    setDraft((prev) => ({ ...prev, temperature: Number(e.target.value) }))
+                  }
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                >
+                  <option value={0}>0.0 (Deterministic patches)</option>
+                  <option value={0.2}>0.2 (Recommended coding)</option>
+                  <option value={0.5}>0.5 (Balanced exploration)</option>
+                  <option value={0.7}>0.7 (Creative brainstorm)</option>
+                </select>
+              </div>
+            </div>
+
+            <label className="flex items-center justify-between gap-3 pt-1 cursor-pointer">
+              <div>
+                <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
+                  Auto-Compact Context at 80% Window
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Automatically runs Claude Code-style /compact before smaller local context windows overflow.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={draft.autoCompactEnabled}
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, autoCompactEnabled: e.target.checked }))
+                }
+                className="h-4 w-4 accent-[#1D4ED8]"
+              />
+            </label>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0D1321] flex items-center justify-between gap-3 shrink-0">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            Applies immediately to Code Studio, /compact, and Workspace.
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleSave}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer"
+            >
+              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+              Save &amp; Activate
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

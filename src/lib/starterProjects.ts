@@ -445,6 +445,65 @@ test('passes valid payloads and reports range and required errors', () => {
     },
   ];
 
+  const bugHuntFiles = [
+    {
+      path: 'src/checkout.ts',
+      language: 'typescript',
+      content: `export interface CartItem {
+  sku: string;
+  priceCents: number;
+  qty: number;
+}
+
+export function calculateDiscountedTotal(items: CartItem[], couponCode?: string): number {
+  let subtotal = 0;
+  for (const item of items) {
+    subtotal += item.priceCents * item.qty;
+  }
+  // BUG: loose equality & wrong multiplier (subtracts 80% instead of 20%!)
+  if (couponCode == 'SAVE20') {
+    return Math.round(subtotal * 0.2);
+  }
+  return subtotal;
+}
+
+export function parseSavedCart(rawJson: string): CartItem[] {
+  // Defect: unguarded JSON.parse + empty catch pattern elsewhere
+  const parsed = JSON.parse(rawJson);
+  return Array.isArray(parsed) ? parsed : [];
+}
+
+export function formatCartBadgeHtml(label: string, el: { innerHTML: string }): void {
+  // Security defect: DOM XSS sink via unescaped innerHTML
+  el.innerHTML = '<span class="badge">' + label + '</span>';
+}
+`,
+    },
+    {
+      path: 'src/checkout.test.ts',
+      language: 'typescript',
+      content: `import test from 'node:test';
+import assert from 'node:assert/strict';
+import { calculateDiscountedTotal } from './checkout';
+
+test('applies 20% SAVE20 discount cleanly', () => {
+  const total = calculateDiscountedTotal([{ sku: 'PRO', priceCents: 1000, qty: 2 }], 'SAVE20');
+  // Expected: 2000 * 0.8 = 1600 cents (currently returns 400 because of bug)
+  assert.equal(total, 1600);
+});
+`,
+    },
+    {
+      path: 'src/slugger.ts',
+      language: 'typescript',
+      content: `export function slugifyTitle(input: string): string {
+  // TODO: collapse duplicate hyphens and trim leading/trailing hyphens
+  return input.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+}
+`,
+    },
+  ];
+
   return [
     {
       id: 'proj_rate_limiter',
@@ -453,6 +512,18 @@ test('passes valid payloads and reports range and required errors', () => {
       template: 'typescript',
       files: rateLimiterFiles,
       baselineFiles: rateLimiterFiles.map((f) => ({ ...f })),
+      checkpoints: [],
+      messages: [],
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'proj_bug_hunt',
+      name: 'Bug Hunt & Feature Lab',
+      description: 'Starter codebase with real failing tests, security defects, and missing test coverage to audit & auto-fix.',
+      template: 'typescript',
+      files: bugHuntFiles,
+      baselineFiles: bugHuntFiles.map((f) => ({ ...f })),
       checkpoints: [],
       messages: [],
       createdAt: now,

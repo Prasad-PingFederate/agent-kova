@@ -1,9 +1,16 @@
 import 'dotenv/config';
 import express from 'express';
-import { runKovaAgent } from './agentRunner.ts';
+import { ThinkingLevel } from '@google/genai';
+import {
+  extractUsageMetadata,
+  getGeminiClient,
+  PRIMARY_FREE_MODEL,
+  runKovaAgent,
+} from './agentRunner.ts';
 import {
   assertWithinBudget,
   getBudgetState,
+  recordGeminiUsage,
   resetBudgetUsage,
   updateBudgetSettings,
 } from './budgetGuard.ts';
@@ -18,6 +25,12 @@ import { runHarnessLoop } from './harnessRunner.ts';
 import { generateMiniApp } from './miniGenerator.ts';
 import { analyzeDeviceFrame } from './visionAnalyzer.ts';
 import { formatAgentApiError, generateEntityId } from '../src/lib/agentEngine.ts';
+import { auditProjectDefects } from '../src/lib/codeAnalyzer.ts';
+import {
+  buildCompactRepoMap,
+  buildDeterministicCompactionSummary,
+  estimateTextTokens,
+} from '../src/lib/contextCompactor.ts';
 import type {
   AgentRunRequest,
   CodeAgentMode,
@@ -405,6 +418,33 @@ export function createApiApp(): express.Express {
     }
   });
 
+  app.post('/api/code/audit', (req, res) => {
+    try {
+      const body = req.body as { files?: unknown };
+      if (!body || !Array.isArray(body.files) || body.files.length === 0) {
+        res.status(400).json({ error: 'Provide a non-empty project files array to audit.' });
+        return;
+      }
+
+      const files: VirtualProjectFile[] = body.files
+        .filter(
+          (f): f is { path: string; content: string; language?: string } =>
+            Boolean(f) && typeof f.path === 'string' && typeof f.content === 'string',
+        )
+        .map((f) => ({
+          path: f.path,
+          content: f.content,
+          language: typeof f.language === 'string' ? f.language : undefined,
+        }));
+
+      res.json(auditProjectDefects(files));
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      console.error('[Kova Code Audit Error]', err instanceof Error ? err.message : String(err));
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
   app.post('/api/code/agent', async (req, res) => {
     try {
       const body = req.body as Partial<CodeAgentRequest>;
@@ -476,6 +516,145 @@ export function createApiApp(): express.Express {
     } catch (err) {
       const formatted = formatAgentApiError(err);
       console.error('[Kova Code Agent Error]', err instanceof Error ? err.message : String(err));
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/code/compact', async (req, res) => {
+    const startedAt = Date.now();
+    try {
+      const body = req.body as {
+        messages?: unknown;
+        files?: unknown;
+        focus?: unknown;
+        projectName?: unknown;
+      };
+      if (!body || !Array.isArray(body.messages) || body.messages.length === 0) {
+        res.status(400).json({ error: 'Provide at least one conversation message to compact.' });
+        return;
+      }
+
+      const messages = body.messages
+        .filter(
+          (m): m is { role: 'user' | 'assistant'; content: string } =>
+            Boolean(m) &&
+            (m.role === 'user' || m.role === 'assistant') &&
+            typeof m.content === 'string',
+        )
+        .slice(-40)
+        .map((m) => ({
+          role: m.role,
+          content: m.content.slice(0, 6000),
+        }));
+
+      if (messages.length === 0) {
+        res.status(400).json({ error: 'No valid messages found to compact.' });
+        return;
+      }
+
+      const files: VirtualProjectFile[] = Array.isArray(body.files)
+        ? body.files
+            .filter(
+              (f): f is { path: string; content: string; language?: string } =>
+                Boolean(f) && typeof f.path === 'string' && typeof f.content === 'string',
+            )
+            .slice(0, 48)
+            .map((f) => ({
+              path: f.path,
+              content: f.content.slice(0, 60000),
+              language: typeof f.language === 'string' ? f.language : undefined,
+            }))
+        : [];
+
+      const focus =
+        typeof body.focus === 'string' && body.focus.trim()
+          ? body.focus.trim().slice(0, 300)
+          : undefined;
+
+      const tokensBefore = messages.reduce(
+        (sum, m) => sum + estimateTextTokens(m.content) + 12,
+        0,
+      );
+
+      // If Gemini API key is not configured or budget is locked, fall back cleanly to deterministic compaction
+      if (!process.env.GEMINI_API_KEY?.trim()) {
+        const fallback = buildDeterministicCompactionSummary({ messages, files, focus });
+        const tokensAfter = estimateTextTokens(fallback) + 12;
+        res.json({
+          summary: fallback,
+          tokensBefore,
+          tokensAfter,
+          savedTokens: Math.max(0, tokensBefore - tokensAfter),
+          modelUsed: 'deterministic-compactor',
+          durationMs: Date.now() - startedAt,
+        });
+        return;
+      }
+
+      assertWithinBudget();
+      const ai = getGeminiClient();
+
+      const transcript = messages
+        .map((m) => `[${m.role.toUpperCase()}]: ${m.content.slice(0, 2400)}`)
+        .join('\n\n')
+        .slice(0, 32000);
+
+      const repoMap = files.length > 0 ? buildCompactRepoMap(files, 1800) : '';
+      const systemInstruction = [
+        'You are performing Claude Code-style lossless /compact context compression for Kova.',
+        'Compress the transcript into a crisp, dense Markdown Working Memory Checkpoint with 4 short sections:',
+        '1. **Core Objective & Constraints**',
+        '2. **Technical Decisions & Architecture**',
+        '3. **Key Files, Diffs & Verification State**',
+        '4. **Open Next Steps & Unresolved Items**',
+        'Preserve exact file paths, symbol names, bug IDs, and explicit user requirements. Strip all chatter.',
+      ].join('\n');
+
+      const prompt = [
+        typeof body.projectName === 'string' && body.projectName.trim()
+          ? `Workspace / Project: ${body.projectName.trim().slice(0, 120)}`
+          : '',
+        focus ? `User Compaction Focus: ${focus}` : '',
+        repoMap ? `Active Repository Map:\n${repoMap}` : '',
+        `Transcript to Compact (${messages.length} turns):\n${transcript}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const response = await ai.models.generateContent({
+        model: PRIMARY_FREE_MODEL,
+        contents: prompt,
+        config: {
+          systemInstruction,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      });
+
+      const usage = extractUsageMetadata(response);
+      recordGeminiUsage({
+        model: PRIMARY_FREE_MODEL,
+        promptTokens: usage.promptTokens,
+        outputTokens: usage.outputTokens,
+        thoughtTokens: usage.thoughtTokens,
+      });
+
+      const summary =
+        (response.text ?? '').trim() ||
+        buildDeterministicCompactionSummary({ messages, files, focus });
+      const tokensAfter = estimateTextTokens(summary) + 12;
+
+      res.json({
+        summary,
+        tokensBefore,
+        tokensAfter,
+        savedTokens: Math.max(0, tokensBefore - tokensAfter),
+        modelUsed: PRIMARY_FREE_MODEL,
+        durationMs: Date.now() - startedAt,
+        tokenUsage: usage,
+      });
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      console.error('[Kova Compact Error]', err instanceof Error ? err.message : String(err));
       res.status(formatted.status).json({ error: formatted.message });
     }
   });

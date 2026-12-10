@@ -5,12 +5,14 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Cpu,
   ExternalLink,
   FileText,
   Globe,
   Layers,
   Link2,
   Loader2,
+  Minimize2,
   PanelRightOpen,
   Scale,
   Search,
@@ -24,10 +26,12 @@ import type {
   AgentSkill,
   ExecutionMode,
   HarnessEvolutionProposal,
+  LlmRuntimeConfig,
   MemoryItem,
   ThinkingDepth,
   WebSearchMode,
 } from '../lib/types';
+import { formatActiveModelBadge } from '../lib/localLlm';
 import { STARTER_MISSIONS } from '../lib/seedData';
 import { formatRelativeDate, sanitizeExternalUrl } from '../lib/agentEngine';
 import { estimateInrCost, formatInrAmount } from '../lib/budgetMath';
@@ -78,6 +82,9 @@ interface WorkspaceViewProps {
   error: string | null;
   onClearError: () => void;
   onApplyHarnessEvolution: (proposal: HarnessEvolutionProposal) => unknown;
+  llmConfig: LlmRuntimeConfig;
+  onOpenModelHub: () => void;
+  onCompactSession: (focus?: string) => Promise<{ ok: boolean; savedTokens: number }>;
   onSendPrompt: (params: {
     prompt: string;
     thinkingLevel: ThinkingDepth;
@@ -103,6 +110,9 @@ export function WorkspaceView({
   error,
   onClearError,
   onApplyHarnessEvolution,
+  llmConfig,
+  onOpenModelHub,
+  onCompactSession,
   onSendPrompt,
 }: WorkspaceViewProps) {
   const [prompt, setPrompt] = useState('');
@@ -190,6 +200,17 @@ export function WorkspaceView({
     if (isRunning) return;
     setValidationError(null);
     setPrompt('');
+
+    if (cleaned.toLowerCase() === '/compact' || cleaned.toLowerCase().startsWith('/compact ')) {
+      const focus = cleaned.slice('/compact'.length).trim() || undefined;
+      await onCompactSession(focus);
+      return;
+    }
+    if (cleaned.toLowerCase() === '/model') {
+      onOpenModelHub();
+      return;
+    }
+
     const attached = referenceUrls.length > 0 ? [...referenceUrls] : undefined;
     await onSendPrompt({
       prompt: cleaned,
@@ -854,6 +875,35 @@ export function WorkspaceView({
                     <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
                     URLs{referenceUrls.length > 0 ? ` (${referenceUrls.length})` : ''}
                   </button>
+
+                  {/* Model / Local LLM Switcher */}
+                  <button
+                    type="button"
+                    onClick={onOpenModelHub}
+                    title="Switch between Gemini Cloud and Local LLMs (Ollama, LM Studio, vLLM, llama.cpp)"
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      llmConfig.engine === 'local_llm'
+                        ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <Cpu className="w-3.5 h-3.5" aria-hidden="true" />
+                    {formatActiveModelBadge(llmConfig)}
+                  </button>
+
+                  {/* /compact Context Compaction Button */}
+                  {messages.length >= 2 && (
+                    <button
+                      type="button"
+                      disabled={isRunning}
+                      onClick={() => void onCompactSession()}
+                      title="Run /compact to compress older messages into a lossless Working Memory Checkpoint"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] hover:border-[#1D4ED8]/40 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      /compact
+                    </button>
+                  )}
                 </div>
 
                 <button

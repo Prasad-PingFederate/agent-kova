@@ -5,7 +5,9 @@ import {
   Clock,
   Cloud,
   Code2,
+  Cpu,
   Download,
+  Laptop,
   LogOut,
   Menu,
   MessageSquare,
@@ -26,15 +28,20 @@ import { DecisionModelView } from './components/DecisionModelView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { GoogleTasksView } from './components/GoogleTasksView';
+import { LocalLlmModal } from './components/LocalLlmModal';
 import { MemoryVaultView } from './components/MemoryVaultView';
 import { MinisView } from './components/MinisView';
 import { MonitorView } from './components/MonitorView';
 import { SkillsRegistryView } from './components/SkillsRegistryView';
 import { SoulConfigView } from './components/SoulConfigView';
+import { OfflineBanner, WindowsDesktopModal } from './components/WindowsDesktopModal';
 import { WorkspaceView } from './components/WorkspaceView';
 import { useKovaWorkspace } from './hooks/useKovaWorkspace';
+import { usePWAInstall } from './hooks/usePWAInstall';
 import { buildWorkspaceExportBundle } from './lib/agentEngine';
-import type { AgentArtifact, WorkspaceView as ActiveView } from './lib/types';
+import { loadLlmRuntimeConfig } from './lib/llmConfigStore';
+import { formatActiveModelBadge } from './lib/localLlm';
+import type { AgentArtifact, LlmRuntimeConfig, WorkspaceView as ActiveView } from './lib/types';
 
 const EMBLEM_SRC = '/src/assets/images/kova_agent_emblem_1796844536616.jpg';
 const THEME_STORAGE_KEY = 'kova_theme_v1';
@@ -77,9 +84,12 @@ function KovaAppShell() {
     updateSoul,
     applyHarnessEvolution,
     runAgentMission,
+    compactSessionHistory,
     runAutomationNow,
+    runDueAutomationsNow,
   } = useKovaWorkspace();
 
+  const { isInstalled: isPwaInstalled } = usePWAInstall();
   const [activeView, setActiveView] = useState<ActiveView>('workspace');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [emblemFailed, setEmblemFailed] = useState(false);
@@ -87,6 +97,9 @@ function KovaAppShell() {
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem(THEME_STORAGE_KEY) === 'dark';
   });
+  const [llmConfig, setLlmConfig] = useState<LlmRuntimeConfig>(() => loadLlmRuntimeConfig());
+  const [modelHubOpen, setModelHubOpen] = useState(false);
+  const [windowsDesktopOpen, setWindowsDesktopOpen] = useState(false);
 
   // External modal triggers from the top contextual CTA button
   const [memoryModalOpen, setMemoryModalOpen] = useState(false);
@@ -96,6 +109,7 @@ function KovaAppShell() {
   const [sparksCreateTrigger, setSparksCreateTrigger] = useState(0);
   const [codeCreateTrigger, setCodeCreateTrigger] = useState(0);
   const [codeImportedArtifact, setCodeImportedArtifact] = useState<AgentArtifact | null>(null);
+  const [selectedCodeProjectId, setSelectedCodeProjectId] = useState<string | null>(null);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -392,6 +406,36 @@ function KovaAppShell() {
 
         <button
           type="button"
+          onClick={() => {
+            setModelHubOpen(true);
+            setMobileNavOpen(false);
+          }}
+          className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
+            llmConfig.engine === 'local_llm'
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/80'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <span className="truncate">{formatActiveModelBadge(llmConfig)}</span>
+          <Cpu className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+        </button>
+
+        {!isPwaInstalled && (
+          <button
+            type="button"
+            onClick={() => {
+              setWindowsDesktopOpen(true);
+              setMobileNavOpen(false);
+            }}
+            className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-medium text-[#1D4ED8] dark:text-[#93C5FD] bg-[#1D4ED8]/5 hover:bg-[#1D4ED8]/10 dark:bg-[#3B82F6]/10 dark:hover:bg-[#3B82F6]/20 rounded-lg transition-colors cursor-pointer"
+          >
+            <span>Get Windows Desktop App</span>
+            <Laptop className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          </button>
+        )}
+
+        <button
+          type="button"
           onClick={() => setDarkMode((d) => !d)}
           className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
         >
@@ -486,6 +530,9 @@ function KovaAppShell() {
               error={agentError}
               onClearError={() => setAgentError(null)}
               onApplyHarnessEvolution={applyHarnessEvolution}
+              llmConfig={llmConfig}
+              onOpenModelHub={() => setModelHubOpen(true)}
+              onCompactSession={(focus) => compactSessionHistory(activeSession.id, focus)}
               onSendPrompt={({
                 prompt,
                 thinkingLevel,
@@ -510,9 +557,13 @@ function KovaAppShell() {
           {activeView === 'code' && (
             <CodeStudioView
               defaultThinkingLevel={workspace.soul.defaultThinkingLevel}
+              llmConfig={llmConfig}
+              onOpenModelHub={() => setModelHubOpen(true)}
               externalCreateTrigger={codeCreateTrigger}
               importedArtifact={codeImportedArtifact}
               onClearImportedArtifact={() => setCodeImportedArtifact(null)}
+              selectedProjectId={selectedCodeProjectId}
+              onClearSelectedProject={() => setSelectedCodeProjectId(null)}
             />
           )}
 
@@ -581,9 +632,14 @@ function KovaAppShell() {
               onToggleAutoRun={toggleAutomationAutoRun}
               onDeleteAutomation={deleteAutomation}
               onRunNow={runAutomationNow}
+              onRunDueNow={runDueAutomationsNow}
               onOpenSession={(sessionId) => {
                 setActiveSessionId(sessionId);
                 setActiveView('workspace');
+              }}
+              onOpenCodeProject={(projectId) => {
+                setSelectedCodeProjectId(projectId);
+                setActiveView('code');
               }}
               externalModalOpen={automationModalOpen}
               onCloseExternalModal={() => setAutomationModalOpen(false)}
@@ -593,12 +649,29 @@ function KovaAppShell() {
           {activeView === 'soul' && (
             <SoulConfigView
               soul={workspace.soul}
+              llmConfig={llmConfig}
+              onOpenModelHub={() => setModelHubOpen(true)}
+              onOpenWindowsDesktop={() => setWindowsDesktopOpen(true)}
               onSaveSoul={updateSoul}
               onExportWorkspaceJson={handleExportWorkspaceJson}
             />
           )}
         </main>
       </div>
+
+      <LocalLlmModal
+        open={modelHubOpen}
+        config={llmConfig}
+        onClose={() => setModelHubOpen(false)}
+        onSaveConfig={(next) => setLlmConfig(next)}
+      />
+
+      <WindowsDesktopModal
+        open={windowsDesktopOpen}
+        onClose={() => setWindowsDesktopOpen(false)}
+      />
+
+      <OfflineBanner />
     </div>
   );
 }

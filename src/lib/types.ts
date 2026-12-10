@@ -47,6 +47,7 @@ export interface ScheduledRunLog {
   jobId: string;
   jobName: string;
   sessionId: string;
+  codeProjectId?: string;
   summary: string;
   status: 'completed' | 'failed' | 'skipped';
   ranAt: string;
@@ -204,6 +205,7 @@ export interface AgentMessage {
   artifactId?: string;
   durationMs?: number;
   tokenUsage?: TokenUsageSummary;
+  compaction?: CompactionMetadata;
   createdAt: string;
 }
 
@@ -255,6 +257,9 @@ export interface AutomationJob {
   nextRunAt?: string | null;
   autoRun?: boolean;
   decisionCondition?: string;
+  targetType?: 'workspace' | 'code_project';
+  codeProjectId?: string;
+  codeAction?: 'audit_and_tests' | 'audit_and_fix' | 'build_feature';
   createdAt: string;
   updatedAt: string;
 }
@@ -451,6 +456,8 @@ export interface CodeProjectMessage {
   diffs?: CodeFileDiff[];
   verifyResult?: CodeVerifyResult;
   tokenUsage?: TokenUsageSummary;
+  thinkingTrace?: string;
+  compaction?: CompactionMetadata;
   createdAt: string;
 }
 
@@ -479,6 +486,50 @@ export interface CodeAgentRequest {
   autoRunTests?: boolean;
 }
 
+export type CodeDefectSeverity = 'critical' | 'warning' | 'info';
+export type CodeDefectCategory = 'security' | 'reliability' | 'quality' | 'coverage';
+
+export interface CodeDefect {
+  id: string;
+  path: string;
+  line: number;
+  column: number;
+  severity: CodeDefectSeverity;
+  category: CodeDefectCategory;
+  ruleId: string;
+  title: string;
+  message: string;
+  suggestion: string;
+  snippet: string;
+}
+
+export interface CodeSymbolInfo {
+  name: string;
+  kind: 'function' | 'class' | 'interface' | 'type' | 'const' | 'handler';
+  line: number;
+  exported: boolean;
+}
+
+export interface CodeFeatureModule {
+  path: string;
+  language: string;
+  lineCount: number;
+  isTestFile: boolean;
+  hasTests: boolean;
+  testFilePath?: string;
+  symbols: CodeSymbolInfo[];
+}
+
+export interface CodeAuditResult {
+  defects: CodeDefect[];
+  features: CodeFeatureModule[];
+  criticalCount: number;
+  warningCount: number;
+  infoCount: number;
+  untestedSourceCount: number;
+  summary: string;
+}
+
 export interface CodeAgentResponse {
   reply: string;
   mode: CodeAgentMode;
@@ -487,9 +538,67 @@ export interface CodeAgentResponse {
   updatedFiles: VirtualProjectFile[];
   diffs: CodeFileDiff[];
   verifyResult?: CodeVerifyResult;
+  auditResult?: CodeAuditResult;
   toolTraces: ToolTraceStep[];
   citations: CitationLink[];
   searchQueries: string[];
   fetchedUrls: string[];
   tokenUsage: TokenUsageSummary;
+  thinkingTrace?: string;
 }
+
+export type LlmEngineMode = 'cloud_gemini' | 'local_llm';
+
+export type LocalLlmProviderId =
+  | 'ollama'
+  | 'lmstudio'
+  | 'vllm'
+  | 'llamacpp'
+  | 'jan'
+  | 'localai'
+  | 'custom';
+
+export interface DiscoveredLocalModel {
+  id: string;
+  name: string;
+  provider: LocalLlmProviderId;
+  parameterSize?: string;
+  quantization?: string;
+  sizeBytes?: number;
+  family?: string;
+}
+
+export interface LlmRuntimeConfig {
+  engine: LlmEngineMode;
+  provider: LocalLlmProviderId;
+  baseUrl: string;
+  model: string;
+  contextWindow: number;
+  temperature: number;
+  autoCompactEnabled: boolean;
+  autoCompactThreshold: number;
+  toolCallingMode: 'auto' | 'native' | 'prompt_fallback';
+  discoveredModels: DiscoveredLocalModel[];
+  lastConnectedAt?: string;
+}
+
+export interface CompactionMetadata {
+  compactedMessageCount: number;
+  tokensBefore: number;
+  tokensAfter: number;
+  savedTokens: number;
+  focus?: string;
+  modelUsed: string;
+  compactedAt: string;
+}
+
+export interface CompactionResponse {
+  summary: string;
+  tokensBefore: number;
+  tokensAfter: number;
+  savedTokens: number;
+  modelUsed: string;
+  durationMs: number;
+  tokenUsage?: TokenUsageSummary;
+}
+
