@@ -2,13 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowUp,
+  Check,
   ChevronDown,
   ChevronRight,
   ExternalLink,
   FileText,
   Globe,
+  Layers,
+  Link2,
   Loader2,
   PanelRightOpen,
+  Scale,
+  Search,
   Terminal,
   X,
 } from 'lucide-react';
@@ -17,11 +22,15 @@ import type {
   AgentMessage,
   AgentSession,
   AgentSkill,
+  ExecutionMode,
+  HarnessEvolutionProposal,
   MemoryItem,
   ThinkingDepth,
+  WebSearchMode,
 } from '../lib/types';
 import { STARTER_MISSIONS } from '../lib/seedData';
-import { formatRelativeDate } from '../lib/agentEngine';
+import { formatRelativeDate, sanitizeExternalUrl } from '../lib/agentEngine';
+import { estimateInrCost, formatInrAmount } from '../lib/budgetMath';
 import { ArtifactStudio } from './ArtifactStudio';
 import { MarkdownContent } from './MarkdownContent';
 
@@ -34,12 +43,33 @@ const DEPTH_OPTIONS: Array<{ value: ThinkingDepth; label: string }> = [
   { value: 'XHIGH', label: 'Max' },
 ];
 
+const EXECUTION_MODE_OPTIONS: Array<{
+  value: ExecutionMode;
+  label: string;
+  hint: string;
+}> = [
+  { value: 'standard', label: 'Standard', hint: 'Hermes tools + progressive skills' },
+  { value: 'auto_decision', label: 'Decision Auto', hint: 'gemini-decision-1 0-token router' },
+  { value: 'harness', label: 'Harness²', hint: 'Propose-Probe-Compose loop' },
+];
+
+const WEB_SEARCH_OPTIONS: Array<{
+  value: WebSearchMode;
+  label: string;
+  hint: string;
+}> = [
+  { value: 'off', label: 'Off', hint: 'No live web requests (saves tokens)' },
+  { value: 'live', label: 'Live', hint: 'Google Search + URL Context grounding' },
+  { value: 'deep', label: 'Deep', hint: 'Multi-query research with cross-source citations' },
+];
+
 interface WorkspaceViewProps {
   session: AgentSession;
   messages: AgentMessage[];
   artifacts: AgentArtifact[];
   activeArtifactId: string | null;
   onSelectArtifact: (id: string | null) => void;
+  onOpenArtifactInCodeStudio?: (artifact: AgentArtifact) => void;
   skills: AgentSkill[];
   memories: MemoryItem[];
   defaultThinkingLevel: ThinkingDepth;
@@ -47,10 +77,14 @@ interface WorkspaceViewProps {
   isRunning: boolean;
   error: string | null;
   onClearError: () => void;
+  onApplyHarnessEvolution: (proposal: HarnessEvolutionProposal) => unknown;
   onSendPrompt: (params: {
     prompt: string;
     thinkingLevel: ThinkingDepth;
     enableWebSearch: boolean;
+    webSearchMode: WebSearchMode;
+    referenceUrls?: string[];
+    executionMode: ExecutionMode;
   }) => Promise<unknown>;
 }
 
@@ -60,6 +94,7 @@ export function WorkspaceView({
   artifacts,
   activeArtifactId,
   onSelectArtifact,
+  onOpenArtifactInCodeStudio,
   skills,
   memories,
   defaultThinkingLevel,
@@ -67,12 +102,22 @@ export function WorkspaceView({
   isRunning,
   error,
   onClearError,
+  onApplyHarnessEvolution,
   onSendPrompt,
 }: WorkspaceViewProps) {
   const [prompt, setPrompt] = useState('');
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingDepth>(defaultThinkingLevel);
-  const [enableWebSearch, setEnableWebSearch] = useState(defaultWebSearch);
+  const [webSearchMode, setWebSearchMode] = useState<WebSearchMode>(
+    defaultWebSearch ? 'live' : 'off',
+  );
+  const [showUrlBar, setShowUrlBar] = useState(false);
+  const [urlInput, setUrlInput] = useState('');
+  const [urlError, setUrlError] = useState<string | null>(null);
+  const [referenceUrls, setReferenceUrls] = useState<string[]>([]);
+  const [executionMode, setExecutionMode] = useState<ExecutionMode>('standard');
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
+  const [expandedHarness, setExpandedHarness] = useState<Record<string, boolean>>({});
+  const [appliedProposals, setAppliedProposals] = useState<Record<string, boolean>>({});
   const [emblemFailed, setEmblemFailed] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
@@ -84,7 +129,7 @@ export function WorkspaceView({
   }, [defaultThinkingLevel]);
 
   useEffect(() => {
-    setEnableWebSearch(defaultWebSearch);
+    setWebSearchMode(defaultWebSearch ? 'live' : 'off');
   }, [defaultWebSearch]);
 
   useEffect(() => {
@@ -109,6 +154,32 @@ export function WorkspaceView({
     setExpandedTraces((prev) => ({ ...prev, [messageId]: !prev[messageId] }));
   };
 
+  const toggleHarness = (messageId: string) => {
+    setExpandedHarness((prev) => ({ ...prev, [messageId]: !prev[messageId] }));
+  };
+
+  const handleAddReferenceUrl = () => {
+    const safe = sanitizeExternalUrl(urlInput);
+    if (!safe) {
+      setUrlError('Enter a valid https:// or http:// URL.');
+      return;
+    }
+    if (referenceUrls.includes(safe)) {
+      setUrlError('This URL is already attached.');
+      return;
+    }
+    if (referenceUrls.length >= 5) {
+      setUrlError('You can attach up to 5 reference URLs per mission.');
+      return;
+    }
+    setReferenceUrls((prev) => [...prev, safe]);
+    setUrlInput('');
+    setUrlError(null);
+    if (webSearchMode === 'off') {
+      setWebSearchMode('live');
+    }
+  };
+
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const cleaned = prompt.trim();
@@ -119,7 +190,15 @@ export function WorkspaceView({
     if (isRunning) return;
     setValidationError(null);
     setPrompt('');
-    await onSendPrompt({ prompt: cleaned, thinkingLevel, enableWebSearch });
+    const attached = referenceUrls.length > 0 ? [...referenceUrls] : undefined;
+    await onSendPrompt({
+      prompt: cleaned,
+      thinkingLevel,
+      enableWebSearch: webSearchMode !== 'off' || Boolean(attached),
+      webSearchMode,
+      referenceUrls: attached,
+      executionMode,
+    });
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -190,7 +269,7 @@ export function WorkspaceView({
                       What should Kova execute?
                     </h2>
                     <p className="text-sm text-slate-600 dark:text-slate-400">
-                      Autonomous tool loop with live search, deterministic compute, persistent memory, and artifact generation.
+                      Hermes progressive skills & subagents, Decision Model routing, and Harness² Propose-Probe-Compose.
                     </p>
                   </div>
                 </div>
@@ -223,6 +302,18 @@ export function WorkspaceView({
                   ? artifacts.find((a) => a.id === msg.artifactId)
                   : null;
                 const tracesOpen = Boolean(expandedTraces[msg.id]);
+                const harnessOpen = Boolean(expandedHarness[msg.id]);
+                const proposalApplied = Boolean(appliedProposals[msg.id]);
+                const replyCostInr =
+                  msg.tokenUsage && msg.tokenUsage.totalTokens > 0
+                    ? msg.tokenUsage.costInr ??
+                      estimateInrCost({
+                        model: msg.modelUsed || 'gemini-4-hydrogen',
+                        promptTokens: msg.tokenUsage.promptTokens,
+                        outputTokens: msg.tokenUsage.outputTokens,
+                        thoughtTokens: msg.tokenUsage.thoughtTokens,
+                      })
+                    : 0;
 
                 return (
                   <article
@@ -239,10 +330,18 @@ export function WorkspaceView({
                       <div className="space-y-3.5">
                         {/* Assistant metadata header (zero pills) */}
                         <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800/80">
-                          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                             <span className="font-display font-semibold text-slate-900 dark:text-slate-100">
                               Kova
                             </span>
+                            {msg.executionMode && msg.executionMode !== 'standard' && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-medium text-[#1D4ED8] dark:text-[#60A5FA]">
+                                  {msg.executionMode === 'harness' ? 'Harness²' : 'Decision Auto'}
+                                </span>
+                              </>
+                            )}
                             {msg.thinkingLevel && (
                               <>
                                 <span aria-hidden="true">·</span>
@@ -257,28 +356,108 @@ export function WorkspaceView({
                                 </span>
                               </>
                             ) : null}
+                            {msg.tokenUsage && msg.tokenUsage.totalTokens > 0 ? (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span
+                                  className="font-mono tabular-nums text-slate-600 dark:text-slate-300"
+                                  title={`Input: ${msg.tokenUsage.promptTokens.toLocaleString('en-US')} · Output: ${msg.tokenUsage.outputTokens.toLocaleString('en-US')} · Thinking: ${msg.tokenUsage.thoughtTokens.toLocaleString('en-US')} · Est. ${formatInrAmount(replyCostInr)}`}
+                                >
+                                  {msg.tokenUsage.totalTokens.toLocaleString('en-US')} tok ·{' '}
+                                  {formatInrAmount(replyCostInr)}
+                                </span>
+                              </>
+                            ) : null}
                           </div>
 
-                          {msg.toolTraces && msg.toolTraces.length > 0 && (
-                            <button
-                              type="button"
-                              aria-expanded={tracesOpen}
-                              onClick={() => toggleTrace(msg.id)}
-                              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] transition-colors cursor-pointer"
-                            >
-                              <Terminal className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span className="tabular-nums">
-                                {msg.toolTraces.length}{' '}
-                                {msg.toolTraces.length === 1 ? 'tool step' : 'tool steps'}
-                              </span>
-                              {tracesOpen ? (
-                                <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
-                              ) : (
-                                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-                              )}
-                            </button>
-                          )}
+                          <div className="flex items-center gap-3">
+                            {msg.harnessReport && (
+                              <button
+                                type="button"
+                                aria-expanded={harnessOpen}
+                                onClick={() => toggleHarness(msg.id)}
+                                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] transition-colors cursor-pointer"
+                              >
+                                <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span className="tabular-nums">
+                                  {msg.harnessReport.candidates.length} probes
+                                </span>
+                                {harnessOpen ? (
+                                  <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                                ) : (
+                                  <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                                )}
+                              </button>
+                            )}
+
+                            {msg.toolTraces && msg.toolTraces.length > 0 && (
+                              <button
+                                type="button"
+                                aria-expanded={tracesOpen}
+                                onClick={() => toggleTrace(msg.id)}
+                                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] transition-colors cursor-pointer"
+                              >
+                                <Terminal className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span className="tabular-nums">
+                                  {msg.toolTraces.length}{' '}
+                                  {msg.toolTraces.length === 1 ? 'tool step' : 'tool steps'}
+                                </span>
+                                {tracesOpen ? (
+                                  <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                                ) : (
+                                  <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                                )}
+                              </button>
+                            )}
+                          </div>
                         </div>
+
+                        {/* Decision Model Router Summary */}
+                        {msg.decisionRouting && (
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
+                            <Scale className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
+                            <span className="font-medium text-slate-900 dark:text-slate-100">
+                              Decision Router
+                            </span>
+                            <span className="font-mono text-[11px]">
+                              tier={msg.decisionRouting.complexityTier} · web={msg.decisionRouting.needsWebSearch ? 'on' : 'off'} ({msg.decisionRouting.webSearchProbability}) · harness={msg.decisionRouting.useHarness ? 'yes' : 'no'} · 0 output tok
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Harness² Expandable Probe Scorecard */}
+                        {harnessOpen && msg.harnessReport && (
+                          <div className="rounded-lg bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 p-3.5 space-y-2.5 text-xs">
+                            <div className="font-semibold text-slate-900 dark:text-slate-100">
+                              Harness² Candidate Probes (Scored by gemini-decision-1)
+                            </div>
+                            <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                              {msg.harnessReport.candidates.map((cand) => {
+                                const isWinner = cand.id === msg.harnessReport?.winningCandidateId;
+                                return (
+                                  <div key={cand.id} className="py-2 first:pt-0 last:pb-0 space-y-1">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="font-medium text-slate-900 dark:text-slate-100">
+                                        {cand.angle}
+                                        {isWinner && (
+                                          <span className="ml-2 font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
+                                            [Top Probe]
+                                          </span>
+                                        )}
+                                      </span>
+                                      <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                                        score {cand.compositeScore.toFixed(2)} (acc {cand.accuracyScore.toFixed(2)} · comp {cand.completenessScore.toFixed(2)} · act {cand.actionabilityScore.toFixed(2)})
+                                      </span>
+                                    </div>
+                                    <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                                      {cand.summary}
+                                    </p>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
 
                         {/* Expandable Execution Trace */}
                         {tracesOpen && msg.toolTraces && msg.toolTraces.length > 0 && (
@@ -314,6 +493,41 @@ export function WorkspaceView({
                         {/* Message Body */}
                         <MarkdownContent content={msg.content} />
 
+                        {/* Harness² Evolution Lesson Proposal */}
+                        {msg.harnessReport?.evolutionProposal && (
+                          <div className="p-3.5 rounded-lg bg-[#1D4ED8]/5 dark:bg-[#3B82F6]/10 border border-[#1D4ED8]/25 dark:border-[#3B82F6]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="min-w-0 space-y-0.5 text-xs">
+                              <div className="font-semibold text-slate-900 dark:text-slate-100">
+                                Harness² Lesson ({msg.harnessReport.evolutionProposal.target}):{' '}
+                                {msg.harnessReport.evolutionProposal.title}
+                              </div>
+                              <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                                {msg.harnessReport.evolutionProposal.rationale}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={proposalApplied}
+                              onClick={() => {
+                                if (msg.harnessReport?.evolutionProposal) {
+                                  onApplyHarnessEvolution(msg.harnessReport.evolutionProposal);
+                                  setAppliedProposals((prev) => ({ ...prev, [msg.id]: true }));
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-70 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white"
+                            >
+                              {proposalApplied ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                  Saved to Harness
+                                </>
+                              ) : (
+                                `Apply to ${msg.harnessReport.evolutionProposal.target}`
+                              )}
+                            </button>
+                          </div>
+                        )}
+
                         {/* Linked Artifact Action */}
                         {linkedArtifact && (
                           <div className="pt-2">
@@ -344,30 +558,84 @@ export function WorkspaceView({
                           </div>
                         )}
 
-                        {/* Grounded Web Citations */}
-                        {msg.citations && msg.citations.length > 0 && (
-                          <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80">
-                            <div className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
-                              Grounded Sources
-                            </div>
-                            <ul className="space-y-1">
-                              {msg.citations.map((cite, idx) => (
-                                <li key={`${cite.uri}_${idx}`} className="text-xs">
-                                  <a
-                                    href={cite.uri}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1.5 text-[#1D4ED8] dark:text-[#60A5FA] hover:underline break-all"
-                                  >
-                                    <span className="font-mono tabular-nums text-slate-400">
-                                      [{idx + 1}]
+                        {/* Grounded Web Citations & Search Query Provenance */}
+                        {((msg.citations && msg.citations.length > 0) ||
+                          (msg.searchQueries && msg.searchQueries.length > 0) ||
+                          (msg.fetchedUrls && msg.fetchedUrls.length > 0)) && (
+                          <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5">
+                            {msg.searchQueries && msg.searchQueries.length > 0 && (
+                              <div className="space-y-1">
+                                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                                  <Search className="w-3 h-3" aria-hidden="true" />
+                                  <span>
+                                    {msg.webSearchMode === 'deep'
+                                      ? 'Deep Search Queries Executed'
+                                      : 'Google Search Queries'}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {msg.searchQueries.map((q, idx) => (
+                                    <span
+                                      key={`${q}_${idx}`}
+                                      className="px-2 py-0.5 text-[11px] font-mono rounded bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                                    >
+                                      {q}
                                     </span>
-                                    <span>{cite.title}</span>
-                                    <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
-                                  </a>
-                                </li>
-                              ))}
-                            </ul>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {msg.citations && msg.citations.length > 0 && (
+                              <div>
+                                <div className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+                                  Grounded Sources ({msg.citations.length})
+                                </div>
+                                <ul className="space-y-1">
+                                  {msg.citations.map((cite, idx) => (
+                                    <li key={`${cite.uri}_${idx}`} className="text-xs">
+                                      <a
+                                        href={cite.uri}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1.5 text-[#1D4ED8] dark:text-[#60A5FA] hover:underline break-all"
+                                      >
+                                        <span className="font-mono tabular-nums text-slate-400">
+                                          [{idx + 1}]
+                                        </span>
+                                        <span>{cite.title}</span>
+                                        <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                      </a>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+
+                            {msg.fetchedUrls && msg.fetchedUrls.length > 0 && (
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                <span className="font-medium">Inspected URL Context: </span>
+                                <span className="font-mono break-all">
+                                  {msg.fetchedUrls.join(' · ')}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        {/* Per-Reply Token & Spend Consumption Breakdown */}
+                        {msg.tokenUsage && msg.tokenUsage.totalTokens > 0 && (
+                          <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                            <span>
+                              Reply usage: {msg.tokenUsage.promptTokens.toLocaleString('en-IN')} in ·{' '}
+                              {msg.tokenUsage.outputTokens.toLocaleString('en-IN')} out
+                              {msg.tokenUsage.thoughtTokens > 0
+                                ? ` · ${msg.tokenUsage.thoughtTokens.toLocaleString('en-IN')} think`
+                                : ''}{' '}
+                              = {msg.tokenUsage.totalTokens.toLocaleString('en-IN')} tok
+                            </span>
+                            <span className="font-semibold text-slate-700 dark:text-slate-200">
+                              Est. {formatInrAmount(replyCostInr)}
+                            </span>
                           </div>
                         )}
                       </div>
@@ -387,7 +655,11 @@ export function WorkspaceView({
                 <div className="flex items-center gap-3 text-sm text-slate-700 dark:text-slate-300">
                   <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
                   <span>
-                    Kova is reasoning and executing tools ({thinkingLevel.toLowerCase()} depth)…
+                    {executionMode === 'harness'
+                      ? 'Running Harness² Propose → Probe → Decision Score → Compose…'
+                      : executionMode === 'auto_decision'
+                        ? 'Routing with Decision Model (0 output tokens) and executing mission…'
+                        : `Kova is reasoning and executing tools (${thinkingLevel.toLowerCase()} depth)…`}
                   </span>
                 </div>
               </div>
@@ -426,6 +698,62 @@ export function WorkspaceView({
                 {validationError}
               </p>
             )}
+            {showUrlBar && (
+              <div className="mb-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0B0F19] space-y-2">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="url"
+                    aria-label="Attach reference URL for URL Context"
+                    value={urlInput}
+                    onChange={(e) => {
+                      setUrlInput(e.target.value);
+                      if (urlError) setUrlError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddReferenceUrl();
+                      }
+                    }}
+                    placeholder="Paste https:// docs, paper, or article URL for Kova to read directly…"
+                    className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddReferenceUrl}
+                    className="px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer whitespace-nowrap"
+                  >
+                    Attach URL
+                  </button>
+                </div>
+                {urlError && (
+                  <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                    {urlError}
+                  </p>
+                )}
+                {referenceUrls.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {referenceUrls.map((u) => (
+                      <span
+                        key={u}
+                        className="inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-mono rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 max-w-full"
+                      >
+                        <span className="truncate max-w-[260px]">{u}</span>
+                        <button
+                          type="button"
+                          aria-label={`Remove reference URL ${u}`}
+                          onClick={() => setReferenceUrls((prev) => prev.filter((item) => item !== u))}
+                          className="text-slate-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-[#F8F9FA] dark:bg-[#0B0F19] focus-within:border-[#1D4ED8] dark:focus-within:border-[#3B82F6] transition-colors">
               <textarea
                 aria-label="Mission prompt"
@@ -436,12 +764,35 @@ export function WorkspaceView({
                 }}
                 onKeyDown={handleKeyDown}
                 rows={3}
-                placeholder="Assign a mission to Kova — research competitors, compute unit economics, forge a new skill, or architect code..."
+                placeholder="Assign a mission to Kova — run Deep Web Research, attach URLs, solve STEM problems, delegate parallel subtasks, or run Harness²…"
                 className="w-full bg-transparent px-4 pt-3.5 pb-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 resize-none focus:outline-none"
               />
 
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-2.5 pt-1">
                 <div className="flex flex-wrap items-center gap-1.5">
+                  {/* Execution Strategy Mode */}
+                  <div
+                    role="group"
+                    aria-label="Execution mode"
+                    className="inline-flex items-center p-0.5 bg-slate-200/70 dark:bg-slate-800 rounded-lg"
+                  >
+                    {EXECUTION_MODE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        title={opt.hint}
+                        onClick={() => setExecutionMode(opt.value)}
+                        className={`px-2 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          executionMode === opt.value
+                            ? 'bg-white dark:bg-slate-900 text-[#1D4ED8] dark:text-[#60A5FA] shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
                   {/* Reasoning depth segmented buttons */}
                   <div
                     role="group"
@@ -464,19 +815,44 @@ export function WorkspaceView({
                     ))}
                   </div>
 
-                  {/* Web Grounding Toggle */}
+                  {/* 3-Tier Web Search Selector: Off | Live | Deep */}
+                  <div
+                    role="group"
+                    aria-label="Web search mode"
+                    className="inline-flex items-center p-0.5 bg-slate-200/70 dark:bg-slate-800 rounded-lg"
+                  >
+                    <Globe className="w-3.5 h-3.5 mx-1.5 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
+                    {WEB_SEARCH_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        title={opt.hint}
+                        aria-pressed={webSearchMode === opt.value}
+                        onClick={() => setWebSearchMode(opt.value)}
+                        className={`px-2 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          webSearchMode === opt.value
+                            ? 'bg-white dark:bg-slate-900 text-[#1D4ED8] dark:text-[#60A5FA] shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* URL Context Bar Toggle */}
                   <button
                     type="button"
-                    aria-pressed={enableWebSearch}
-                    onClick={() => setEnableWebSearch((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      enableWebSearch
+                    aria-expanded={showUrlBar}
+                    onClick={() => setShowUrlBar((v) => !v)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      showUrlBar || referenceUrls.length > 0
                         ? 'border-[#1D4ED8]/40 bg-[#1D4ED8]/10 text-[#1D4ED8] dark:border-[#3B82F6]/50 dark:bg-[#3B82F6]/15 dark:text-[#93C5FD]'
                         : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                     }`}
                   >
-                    <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-                    Web Search {enableWebSearch ? 'On' : 'Off'}
+                    <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    URLs{referenceUrls.length > 0 ? ` (${referenceUrls.length})` : ''}
                   </button>
                 </div>
 
@@ -511,6 +887,7 @@ export function WorkspaceView({
             activeArtifactId={activeArtifactId}
             onSelectArtifact={(id) => onSelectArtifact(id)}
             onClose={() => onSelectArtifact(null)}
+            onOpenInCodeStudio={onOpenArtifactInCodeStudio}
           />
         </div>
       )}
@@ -524,6 +901,7 @@ export function WorkspaceView({
               activeArtifactId={activeArtifactId}
               onSelectArtifact={(id) => onSelectArtifact(id)}
               onClose={() => onSelectArtifact(null)}
+              onOpenInCodeStudio={onOpenArtifactInCodeStudio}
             />
           </div>
         </div>

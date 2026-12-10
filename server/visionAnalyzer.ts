@@ -1,12 +1,18 @@
-import { Type } from '@google/genai';
-import { generateEntityId } from '../src/lib/agentEngine';
-import type { MonitorAnalyzeRequest, MonitorObservation } from '../src/lib/types';
+import { MediaResolution, ThinkingLevel, Type } from '@google/genai';
+import { generateEntityId } from '../src/lib/agentEngine.ts';
+import type {
+  MonitorAnalyzeRequest,
+  MonitorObservation,
+  VisionTokenMode,
+} from '../src/lib/types.ts';
 import {
+  extractUsageMetadata,
   FALLBACK_FREE_MODEL,
   getGeminiClient,
   isQuotaExceededError,
   PRIMARY_FREE_MODEL,
-} from './agentRunner';
+} from './agentRunner.ts';
+import { assertWithinBudget, recordGeminiUsage } from './budgetGuard.ts';
 
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const MAX_BASE64_CHARS = 5_600_000; // ~4 MB decoded image frame
@@ -16,21 +22,21 @@ const MONITOR_RESPONSE_SCHEMA = {
   properties: {
     detectedActivity: {
       type: Type.STRING,
-      description: 'Short 3-8 word label describing what the user is currently doing on screen.',
+      description: '3-7 word activity label.',
     },
     screenSummary: {
       type: Type.STRING,
-      description: 'Clear 2-4 sentence summary of visible apps, tabs, errors, or progress on screen.',
+      description: 'Concise 1-3 sentence summary of visible apps, errors, or state.',
     },
     alerts: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
-      description: 'Up to 4 concrete errors, warnings, notifications, or blockers spotted on screen.',
+      description: 'Up to 3 concrete errors or blockers spotted.',
     },
     suggestedActions: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
-      description: 'Up to 5 actionable step-by-step computer-use instructions the user can perform next.',
+      description: 'Up to 4 short next steps.',
     },
     suggestedTasks: {
       type: Type.ARRAY,
@@ -39,16 +45,16 @@ const MONITOR_RESPONSE_SCHEMA = {
         properties: {
           title: {
             type: Type.STRING,
-            description: 'Concise actionable task title suitable for Google Tasks (max 100 chars).',
+            description: 'Short task title (max 90 chars).',
           },
           notes: {
             type: Type.STRING,
-            description: 'Brief context or details for this task (max 240 chars).',
+            description: 'Brief task context (max 160 chars).',
           },
         },
         required: ['title', 'notes'],
       },
-      description: 'Up to 3 follow-up tasks worth tracking in Google Tasks based on the screen.',
+      description: 'Up to 2 follow-up tasks if clearly needed.',
     },
   },
   required: ['detectedActivity', 'screenSummary', 'alerts', 'suggestedActions', 'suggestedTasks'],
@@ -71,6 +77,30 @@ function cleanStringArray(val: unknown, maxItems: number, maxLen: number): strin
     .slice(0, maxItems);
 }
 
+function resolveVisionSettings(mode: VisionTokenMode): {
+  mediaResolution: MediaResolution;
+  primaryThinking: ThinkingLevel;
+} {
+  switch (mode) {
+    case 'crisp':
+      return {
+        mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH,
+        primaryThinking: ThinkingLevel.MEDIUM,
+      };
+    case 'balanced':
+      return {
+        mediaResolution: MediaResolution.MEDIA_RESOLUTION_MEDIUM,
+        primaryThinking: ThinkingLevel.LOW,
+      };
+    case 'eco':
+    default:
+      return {
+        mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,
+        primaryThinking: ThinkingLevel.LOW,
+      };
+  }
+}
+
 export async function analyzeDeviceFrame(
   req: MonitorAnalyzeRequest,
 ): Promise<MonitorObservation> {
@@ -88,22 +118,29 @@ export async function analyzeDeviceFrame(
     throw new Error('Captured image is too large (max 4 MB).');
   }
 
-  const goal = (req.goal ?? '').trim().slice(0, 400);
-  const deviceContext = (req.deviceContext ?? '').trim().slice(0, 400);
+  const tokenMode: VisionTokenMode =
+    req.tokenMode === 'crisp' || req.tokenMode === 'balanced' ? req.tokenMode : 'eco';
+  const { mediaResolution, primaryThinking } = resolveVisionSettings(tokenMode);
+
+  const goal = (req.goal ?? '').trim().slice(0, 300);
+  const deviceContext = (req.deviceContext ?? '').trim().slice(0, 220);
+  const previousSummary = (req.previousSummary ?? '').trim().slice(0, 180);
 
   const promptText = [
-    'You are Kova Computer-Use Vision Assistant inspecting a user-shared screen or device snapshot.',
-    goal ? `User focus goal: ${goal}` : 'User focus goal: Identify what is on screen, spot any issues/errors/unread work, and provide clear next computer-use steps.',
-    deviceContext ? `Device context: ${deviceContext}` : '',
-    'Be concrete and accurate to what is actually visible. Do not invent UI elements that are not shown.',
+    'Inspect this screen/device image concisely. Report only directly visible facts.',
+    goal ? `Focus: ${goal}` : 'Focus: Identify active task, errors, and next steps.',
+    previousSummary ? `Previous scan: ${previousSummary} (highlight what changed).` : '',
+    deviceContext ? `Device: ${deviceContext}` : '',
   ]
     .filter(Boolean)
     .join('\n');
 
+  assertWithinBudget();
   const ai = getGeminiClient();
 
-  const runWithModel = async (modelName: string) =>
-    ai.models.generateContent({
+  const runWithModel = async (modelName: string) => {
+    const isLite = modelName === FALLBACK_FREE_MODEL;
+    return ai.models.generateContent({
       model: modelName,
       contents: {
         parts: [
@@ -117,10 +154,15 @@ export async function analyzeDeviceFrame(
         ],
       },
       config: {
+        mediaResolution,
+        thinkingConfig: {
+          thinkingLevel: isLite ? ThinkingLevel.MINIMAL : primaryThinking,
+        },
         responseMimeType: 'application/json',
         responseSchema: MONITOR_RESPONSE_SCHEMA,
       },
     });
+  };
 
   let usedModel = PRIMARY_FREE_MODEL;
   let response;
@@ -135,6 +177,14 @@ export async function analyzeDeviceFrame(
     }
   }
 
+  const tokenUsage = extractUsageMetadata(response);
+  const recorded = recordGeminiUsage({
+    model: usedModel,
+    promptTokens: tokenUsage.promptTokens,
+    outputTokens: tokenUsage.outputTokens,
+    thoughtTokens: tokenUsage.thoughtTokens,
+  });
+  tokenUsage.costInr = recorded.lastCostInr;
   const jsonText = (response.text ?? '{}').trim();
   let parsed: RawMonitorJson = {};
   try {
@@ -180,5 +230,7 @@ export async function analyzeDeviceFrame(
     suggestedTasks,
     modelUsed: usedModel,
     durationMs: Math.max(1, Date.now() - startedAt),
+    tokenMode,
+    tokenUsage,
   };
 }

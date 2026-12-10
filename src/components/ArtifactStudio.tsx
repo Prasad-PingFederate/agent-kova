@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Code2, Copy, Download, Eye, FileText, X } from 'lucide-react';
+import { Check, Code2, Copy, Download, Eye, FileText, Terminal, X } from 'lucide-react';
 import type { AgentArtifact } from '../lib/types';
 import { formatRelativeDate } from '../lib/agentEngine';
 import { MarkdownContent } from './MarkdownContent';
@@ -9,6 +9,7 @@ interface ArtifactStudioProps {
   activeArtifactId: string | null;
   onSelectArtifact: (id: string) => void;
   onClose: () => void;
+  onOpenInCodeStudio?: (artifact: AgentArtifact) => void;
 }
 
 export function ArtifactStudio({
@@ -16,6 +17,7 @@ export function ArtifactStudio({
   activeArtifactId,
   onSelectArtifact,
   onClose,
+  onOpenInCodeStudio,
 }: ArtifactStudioProps) {
   const [viewMode, setViewMode] = useState<'preview' | 'source'>('preview');
   const [copied, setCopied] = useState(false);
@@ -123,6 +125,16 @@ export function ArtifactStudio({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {onOpenInCodeStudio && (
+            <button
+              type="button"
+              onClick={() => onOpenInCodeStudio(activeArtifact)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA] border border-[#1D4ED8]/30 dark:border-[#3B82F6]/40 bg-[#1D4ED8]/5 dark:bg-[#3B82F6]/10 rounded-md hover:bg-[#1D4ED8]/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Terminal className="w-3.5 h-3.5" aria-hidden="true" />
+              Open in Code Studio
+            </button>
+          )}
           <button
             type="button"
             onClick={handleCopy}

@@ -7,8 +7,9 @@ import type {
   AutomationJob,
   MemoryCategory,
   MemoryItem,
+  SessionSearchIndexItem,
   SkillCategory,
-} from './types';
+} from './types.ts';
 
 // Blueprint constraints synchronized verbatim with firebase-blueprint.json & firestore.rules
 export const BLUEPRINT_LIMITS = {
@@ -152,10 +153,54 @@ export function rankRelevantMemories(
 }
 
 /**
- * Selects enabled skills that match the prompt's trigger keywords, or falls back to core enabled skills.
+ * Ranks past sessions by lexical overlap across title, summary, and snippet for Hermes-style session_search.
  */
-export function selectActiveSkills(skills: AgentSkill[], prompt: string): AgentSkill[] {
+export function rankSessionHistory(
+  sessions: SessionSearchIndexItem[],
+  query: string,
+  maxResults = 5,
+): SessionSearchIndexItem[] {
+  const terms = tokenizeQuery(query);
+  if (terms.length === 0) {
+    return sessions.slice(0, maxResults);
+  }
+  const scored = sessions.map((session) => {
+    const titleLower = session.title.toLowerCase();
+    const summaryLower = session.summary.toLowerCase();
+    const snippetLower = session.snippet.toLowerCase();
+    let score = 0;
+    for (const term of terms) {
+      if (titleLower.includes(term)) score += 4;
+      if (summaryLower.includes(term)) score += 2.5;
+      if (snippetLower.includes(term)) score += 1.5;
+    }
+    return { session, score };
+  });
+
+  return scored
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, maxResults)
+    .map((item) => item.session);
+}
+
+/**
+ * Selects enabled skills that match the prompt's trigger keywords or explicit Decision Model routing slugs.
+ */
+export function selectActiveSkills(
+  skills: AgentSkill[],
+  prompt: string,
+  preloadedSlugs?: string[],
+): AgentSkill[] {
   const enabled = skills.filter((s) => s.enabled);
+  if (preloadedSlugs && preloadedSlugs.length > 0) {
+    const slugSet = new Set(preloadedSlugs.map((s) => s.toLowerCase()));
+    const routed = enabled.filter((s) => slugSet.has(s.slug.toLowerCase()));
+    if (routed.length > 0) {
+      return routed.slice(0, 3);
+    }
+  }
+
   const promptLower = prompt.toLowerCase();
   const promptTerms = tokenizeQuery(prompt);
 
@@ -167,23 +212,121 @@ export function selectActiveSkills(skills: AgentSkill[], prompt: string): AgentS
   });
 
   if (matched.length > 0) {
-    return matched.slice(0, 4);
+    return matched.slice(0, 2);
   }
-  return enabled.slice(0, 3);
+  return [];
 }
 
 /**
- * Compiles Kova's runtime system instruction from SOUL.md, autonomy settings, active skills, and top memories.
+ * Serializes an AgentSkill to the open SKILL.md standard (YAML frontmatter + Markdown SOP).
+ */
+export function serializeSkillMarkdown(skill: Pick<AgentSkill, 'name' | 'slug' | 'description' | 'category' | 'triggers' | 'instructions'>): string {
+  const safeTriggers = skill.triggers
+    .map((t) => t.replace(/"/g, '\\"'))
+    .map((t) => `"${t}"`)
+    .join(', ');
+  const frontmatter = [
+    '---',
+    `name: "${skill.name.replace(/"/g, '\\"')}"`,
+    `slug: "${skill.slug}"`,
+    `description: "${skill.description.replace(/"/g, '\\"')}"`,
+    `category: "${skill.category}"`,
+    `triggers: [${safeTriggers}]`,
+    '---',
+  ].join('\n');
+  return `${frontmatter}\n\n${skill.instructions.trim()}\n`;
+}
+
+/**
+ * Parses an open-standard SKILL.md file (YAML frontmatter + Markdown body) into validated skill input.
+ */
+export function parseSkillMarkdown(rawMarkdown: string): ValidationResult<{
+  name: string;
+  slug: string;
+  description: string;
+  instructions: string;
+  category: SkillCategory;
+  triggers: string[];
+}> {
+  const trimmed = rawMarkdown.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'SKILL.md content cannot be empty.' };
+  }
+
+  let name = '';
+  let description = '';
+  let category: SkillCategory = 'custom';
+  let triggers: string[] = [];
+  let body = trimmed;
+
+  const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(trimmed);
+  if (fmMatch) {
+    const header = fmMatch[1];
+    body = fmMatch[2].trim();
+    const lines = header.split(/\r?\n/);
+    for (const line of lines) {
+      const idx = line.indexOf(':');
+      if (idx === -1) continue;
+      const key = line.slice(0, idx).trim().toLowerCase();
+      const rawVal = line.slice(idx + 1).trim();
+      const unquoted = rawVal.replace(/^["']|["']$/g, '').trim();
+
+      if (key === 'name' && unquoted) {
+        name = unquoted;
+      } else if (key === 'description' && unquoted) {
+        description = unquoted;
+      } else if (key === 'category' && VALID_SKILL_CATEGORIES.includes(unquoted as SkillCategory)) {
+        category = unquoted as SkillCategory;
+      } else if (key === 'triggers') {
+        const inner = rawVal.replace(/^\[|\]$/g, '');
+        triggers = inner
+          .split(',')
+          .map((t) => t.trim().replace(/^["']|["']$/g, '').trim())
+          .filter(Boolean);
+      }
+    }
+  }
+
+  if (!name) {
+    const h1 = /^#\s+(.+)$/m.exec(body);
+    name = h1?.[1]?.trim() || 'Imported Skill';
+  }
+  if (!description) {
+    const firstPara = body
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find((l) => l && !l.startsWith('#'));
+    description = (firstPara || `Imported SKILL.md playbook for ${name}`).slice(
+      0,
+      BLUEPRINT_LIMITS.SKILL_DESC_MAX,
+    );
+  }
+
+  return validateSkillInput({
+    name,
+    description,
+    instructions: body || description,
+    category,
+    triggers,
+  });
+}
+
+/**
+ * Compiles Kova's runtime system instruction using Hermes progressive-disclosure skills and recalled memories.
  */
 export function compileSystemInstruction(params: {
   soul: AgentSoul;
   memories: MemoryItem[];
   skills: AgentSkill[];
   prompt: string;
+  preloadedSkillSlugs?: string[];
 }): string {
-  const { soul, memories, skills, prompt } = params;
+  const { soul, memories, skills, prompt, preloadedSkillSlugs } = params;
   const relevantMemories = rankRelevantMemories(memories, prompt, undefined, 6);
-  const matchedSkills = selectActiveSkills(skills, prompt);
+  const enabledSkills = skills.filter((s) => s.enabled);
+  const preloadedSkills = selectActiveSkills(skills, prompt, preloadedSkillSlugs);
+  const preloadedIds = new Set(preloadedSkills.map((s) => s.id));
+  const catalogSkills = enabledSkills.filter((s) => !preloadedIds.has(s.id));
 
   const sections: string[] = [
     `# Identity: ${soul.agentName} (${soul.roleTitle})`,
@@ -192,16 +335,30 @@ export function compileSystemInstruction(params: {
     '# Operating Policy',
     `- Autonomy Mode: ${soul.autonomyMode}.`,
     `- Auto-save durable memories: ${soul.autoSaveMemories ? 'Enabled — call memory_store when the user shares lasting preferences, decisions, architecture choices, or reusable procedures.' : 'Disabled — only store memories when explicitly asked.'}`,
+    '- Progressive Skill Disclosure: Only high-match skills are pre-loaded below to keep token usage lean. Consult the Available Skills Catalog and call `skill_load(slug)` whenever another skill fits the task.',
+    '- Subagent Delegation: For multi-part research, parallel comparisons, or heavy analysis that would clutter this thread, spawn an isolated child agent with `delegate_task(goal, context, depth)`.',
+    '- Cross-Session Recall: If the user references past missions or prior decisions not in Memory Vault, call `session_search(query)`.',
+    '- Self-Evolution: When the user asks to codify a new workflow, call `skill_create`. When a workflow lesson improves an existing skill, call `skill_update`.',
     '- Whenever the user requests a deliverable (architecture document, code file, benchmark comparison table, implementation plan, or executive brief), call `artifact_write` to produce a clean, standalone deliverable in the Artifact Studio AND summarize the key takeaways in your message.',
-    '- Whenever precise calculations, percentages, budgets, or statistical comparisons are needed, call `sandbox_compute` rather than estimating mentally.',
+    '- Whenever precise calculations, scientific notation (e.g. 6.626e-34), physics constants (c, h, hbar, g_grav, k_b, q_e, m_e, m_p, n_a, eps0, mu0, sigma_sb), trig, combinatorics, or statistics are needed, call `sandbox_compute` rather than estimating mentally.',
+    '- For equation roots (f(x)=0), definite integrals, numerical derivatives, linear systems (Ax=b), or quadratics, call `stem_solve` for deterministic <1ms verification.',
+    '- For math, physics, and world-critical problems: state governing laws/constraints, run dimensional & order-of-magnitude checks, verify limiting cases, and execute exact numbers in minimal tool turns for speed.',
     '- Whenever the user asks to automate or schedule a recurring check/brief, call `schedule_create`.',
-    '- Whenever the user asks to build or codify a reusable agent capability or SOP, call `skill_create`.',
     '- Be direct, structured, concrete, and concise. Avoid filler, empty hype, or generic disclaimers.',
   ];
 
-  if (matchedSkills.length > 0) {
-    sections.push('', '# Active Modular Skills');
-    for (const skill of matchedSkills) {
+  if (catalogSkills.length > 0) {
+    sections.push('', '# Available Skills Catalog (Call skill_load with slug to inspect full SOP)');
+    for (const sk of catalogSkills) {
+      sections.push(
+        `- \`${sk.slug}\` [${sk.category}]: ${sk.description} (triggers: ${sk.triggers.join(', ') || 'on-demand'})`,
+      );
+    }
+  }
+
+  if (preloadedSkills.length > 0) {
+    sections.push('', '# Preloaded Active Modular Skills');
+    for (const skill of preloadedSkills) {
       sections.push(`## Skill: ${skill.name} (${skill.slug})`, skill.instructions.trim());
     }
   }
@@ -376,6 +533,16 @@ export function formatRelativeDate(isoString: string): string {
 
 export function formatAgentApiError(rawError: unknown): { status: number; message: string } {
   const raw = rawError instanceof Error ? rawError.message : String(rawError ?? 'Unknown error');
+
+  if (raw.includes('BUDGET_LIMIT_REACHED')) {
+    const clean = raw.replace(/^.*BUDGET_LIMIT_REACHED:\s*/, '').trim();
+    return {
+      status: 402,
+      message:
+        clean ||
+        'Spend limit reached (₹6,000 hard cap). All Gemini API calls are blocked to prevent extra charges.',
+    };
+  }
 
   if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('"code":429') || raw.includes('quota')) {
     return {

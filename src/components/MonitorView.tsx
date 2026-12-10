@@ -15,6 +15,7 @@ import {
   Search,
   Sparkles,
   Upload,
+  Zap,
 } from 'lucide-react';
 import {
   buildFolderAndFileIndex,
@@ -24,11 +25,19 @@ import {
   type IndexedDeviceEntry,
 } from '../lib/deviceSearch';
 import {
+  computeFingerprintFromRgba,
+  FINGERPRINT_HEIGHT,
+  FINGERPRINT_WIDTH,
+  shouldSkipUnchangedFrame,
+  VISION_TOKEN_PRESETS,
+} from '../lib/frameDiff';
+import {
   createGoogleTask,
   fetchTaskLists,
   GoogleTasksAuthError,
 } from '../lib/googleTasks';
-import type { MonitorObservation, MonitorSuggestedTask } from '../lib/types';
+import { formatInrAmount } from '../lib/budgetMath';
+import type { MonitorObservation, MonitorSuggestedTask, VisionTokenMode } from '../lib/types';
 import { ConfirmActionModal } from './ConfirmActionModal';
 
 interface MonitorViewProps {
@@ -178,6 +187,13 @@ export function MonitorView({
     base64: string;
     mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
   } | null>(null);
+  const [tokenMode, setTokenMode] = useState<VisionTokenMode>('eco');
+  const [skipIdleFrames, setSkipIdleFrames] = useState(true);
+  const [skippedFramesCount, setSkippedFramesCount] = useState(0);
+  const [idleSkipNote, setIdleSkipNote] = useState<string | null>(null);
+  const lastFingerprintRef = useRef<number[] | null>(null);
+  const rawSnapshotDataUrlRef = useRef<string | null>(null);
+
   const [goal, setGoal] = useState('');
   const [autoIntervalSec, setAutoIntervalSec] = useState<0 | 30 | 60>(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -246,6 +262,9 @@ export function MonitorView({
         audio: false,
       });
       streamRef.current = stream;
+      rawSnapshotDataUrlRef.current = null;
+      lastFingerprintRef.current = null;
+      setIdleSkipNote(null);
       setSnapshotPreviewUrl(null);
       setSnapshotPayload(null);
       setIsSharingScreen(true);
@@ -273,9 +292,54 @@ export function MonitorView({
     }
   };
 
+  const compressImageDataUrl = useCallback(
+    (
+      dataUrl: string,
+      mode: VisionTokenMode,
+      fallbackMime: 'image/jpeg' | 'image/png' | 'image/webp',
+    ) => {
+      const preset = VISION_TOKEN_PRESETS[mode];
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, preset.maxDim / Math.max(img.width || 1, img.height || 1));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          const base64 = dataUrl.split(',')[1] ?? '';
+          setSnapshotPreviewUrl(dataUrl);
+          setSnapshotPayload({ base64, mimeType: fallbackMime });
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const compressedUrl = canvas.toDataURL('image/jpeg', preset.jpegQuality);
+        setSnapshotPreviewUrl(compressedUrl);
+        setSnapshotPayload({
+          base64: compressedUrl.split(',')[1] ?? '',
+          mimeType: 'image/jpeg',
+        });
+      };
+      img.onerror = () => {
+        setMonitorError('Unable to decode the selected image file.');
+      };
+      img.src = dataUrl;
+    },
+    [],
+  );
+
+  // Re-encode uploaded snapshot when user switches token preset
+  useEffect(() => {
+    if (!isSharingScreen && rawSnapshotDataUrlRef.current) {
+      compressImageDataUrl(rawSnapshotDataUrlRef.current, tokenMode, 'image/jpeg');
+    }
+  }, [tokenMode, isSharingScreen, compressImageDataUrl]);
+
   const handleImageFileSelect = (file: File | undefined) => {
     if (!file) return;
     setMonitorError(null);
+    setIdleSkipNote(null);
+    lastFingerprintRef.current = null;
     stopScreenShare();
 
     const validMime: 'image/jpeg' | 'image/png' | 'image/webp' =
@@ -288,57 +352,50 @@ export function MonitorView({
         setMonitorError('Failed to read the selected image.');
         return;
       }
-      // Resize large photos via canvas so we stay well below server limits
-      const img = new Image();
-      img.onload = () => {
-        const maxDim = 1440;
-        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          const base64 = dataUrl.split(',')[1] ?? '';
-          setSnapshotPreviewUrl(dataUrl);
-          setSnapshotPayload({ base64, mimeType: validMime });
-          return;
-        }
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const compressedUrl = canvas.toDataURL('image/jpeg', 0.82);
-        setSnapshotPreviewUrl(compressedUrl);
-        setSnapshotPayload({
-          base64: compressedUrl.split(',')[1] ?? '',
-          mimeType: 'image/jpeg',
-        });
-      };
-      img.onerror = () => {
-        setMonitorError('Unable to decode the selected image file.');
-      };
-      img.src = dataUrl;
+      rawSnapshotDataUrlRef.current = dataUrl;
+      compressImageDataUrl(dataUrl, tokenMode, validMime);
     };
     reader.readAsDataURL(file);
   };
+
+  const extractFingerprint = useCallback(
+    (source: CanvasImageSource): number[] => {
+      const fpCanvas = document.createElement('canvas');
+      fpCanvas.width = FINGERPRINT_WIDTH;
+      fpCanvas.height = FINGERPRINT_HEIGHT;
+      const fpCtx = fpCanvas.getContext('2d');
+      if (!fpCtx) return [];
+      fpCtx.drawImage(source, 0, 0, FINGERPRINT_WIDTH, FINGERPRINT_HEIGHT);
+      const imageData = fpCtx.getImageData(0, 0, FINGERPRINT_WIDTH, FINGERPRINT_HEIGHT);
+      return computeFingerprintFromRgba(imageData.data);
+    },
+    [],
+  );
 
   const captureCurrentFrame = useCallback((): {
     base64: string;
     mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
     source: 'screen' | 'snapshot';
+    fingerprint: number[];
   } | null => {
+    const preset = VISION_TOKEN_PRESETS[tokenMode];
+
     if (isSharingScreen && videoRef.current && videoRef.current.videoWidth > 0) {
       const video = videoRef.current;
-      const maxDim = 1440;
-      const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
+      const scale = Math.min(1, preset.maxDim / Math.max(video.videoWidth, video.videoHeight));
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
       canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
       const ctx = canvas.getContext('2d');
       if (!ctx) return null;
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const jpegUrl = canvas.toDataURL('image/jpeg', 0.8);
+      const jpegUrl = canvas.toDataURL('image/jpeg', preset.jpegQuality);
+      const fingerprint = extractFingerprint(canvas);
       return {
         base64: jpegUrl.split(',')[1] ?? '',
         mimeType: 'image/jpeg',
         source: 'screen',
+        fingerprint,
       };
     }
 
@@ -347,67 +404,110 @@ export function MonitorView({
         base64: snapshotPayload.base64,
         mimeType: snapshotPayload.mimeType,
         source: 'snapshot',
+        fingerprint: [],
       };
     }
 
     return null;
-  }, [isSharingScreen, snapshotPayload]);
+  }, [isSharingScreen, snapshotPayload, tokenMode, extractFingerprint]);
 
-  const analyzeNow = useCallback(async () => {
-    if (isAnalyzing) return;
-    const frame = captureCurrentFrame();
-    if (!frame) {
-      setMonitorError('Share your screen or upload a screenshot/photo before running analysis.');
-      return;
-    }
+  const activeObservation =
+    observations.find((o) => o.id === selectedObsId) ?? observations[0] ?? null;
 
-    setMonitorError(null);
-    setIsAnalyzing(true);
-    try {
-      const deviceSummaryParts = [
-        deviceInfo.online ? 'Online' : 'Offline',
-        deviceInfo.networkLabel,
-        deviceInfo.batteryLabel,
-        `Screen ${deviceInfo.screenLabel}`,
-      ].filter(Boolean);
-
-      const res = await fetch('/api/agent/monitor', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64: frame.base64,
-          mimeType: frame.mimeType,
-          goal: goal.trim() || undefined,
-          deviceContext: deviceSummaryParts.join(' · '),
-          source: frame.source,
-        }),
-      });
-
-      const payload = (await res.json()) as MonitorObservation & { error?: string };
-      if (!res.ok) {
-        throw new Error(payload.error || `Monitor request failed (${res.status})`);
+  const analyzeNow = useCallback(
+    async (isAutoTick = false) => {
+      if (isAnalyzing) return;
+      const frame = captureCurrentFrame();
+      if (!frame) {
+        setMonitorError('Share your screen or upload a screenshot/photo before running analysis.');
+        return;
       }
 
-      setObservations((prev) => [payload, ...prev].slice(0, 20));
-      setSelectedObsId(payload.id);
-    } catch (err) {
-      setMonitorError(err instanceof Error ? err.message : 'Unable to analyze captured frame.');
-    } finally {
-      setIsAnalyzing(false);
-    }
-  }, [captureCurrentFrame, deviceInfo, goal, isAnalyzing]);
+      if (isAutoTick && skipIdleFrames && frame.fingerprint.length > 0) {
+        const diff = shouldSkipUnchangedFrame(lastFingerprintRef.current, frame.fingerprint);
+        if (diff.skip) {
+          setSkippedFramesCount((c) => c + 1);
+          setIdleSkipNote(
+            `Screen unchanged (${diff.deltaPercent}% delta) — skipped scan (0 tokens used).`,
+          );
+          return;
+        }
+      }
+
+      setMonitorError(null);
+      setIdleSkipNote(null);
+      setIsAnalyzing(true);
+      try {
+        const deviceSummaryParts = [
+          deviceInfo.online ? 'Online' : 'Offline',
+          deviceInfo.networkLabel,
+          deviceInfo.batteryLabel,
+          `Screen ${deviceInfo.screenLabel}`,
+        ].filter(Boolean);
+
+        const res = await fetch('/api/agent/monitor', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            imageBase64: frame.base64,
+            mimeType: frame.mimeType,
+            goal: goal.trim() || undefined,
+            deviceContext: deviceSummaryParts.join(' · '),
+            source: frame.source,
+            tokenMode,
+            previousSummary:
+              isAutoTick && activeObservation?.screenSummary
+                ? activeObservation.screenSummary.slice(0, 160)
+                : undefined,
+          }),
+        });
+
+        const payload = (await res.json()) as MonitorObservation & { error?: string };
+        if (!res.ok) {
+          throw new Error(payload.error || `Monitor request failed (${res.status})`);
+        }
+
+        if (frame.fingerprint.length > 0) {
+          lastFingerprintRef.current = frame.fingerprint;
+        }
+        setObservations((prev) => [payload, ...prev].slice(0, 20));
+        setSelectedObsId(payload.id);
+      } catch (err) {
+        setMonitorError(err instanceof Error ? err.message : 'Unable to analyze captured frame.');
+      } finally {
+        setIsAnalyzing(false);
+      }
+    },
+    [
+      captureCurrentFrame,
+      deviceInfo,
+      goal,
+      isAnalyzing,
+      skipIdleFrames,
+      tokenMode,
+      activeObservation?.screenSummary,
+    ],
+  );
 
   // Auto-monitor interval while live screen sharing is active
   useEffect(() => {
     if (!isSharingScreen || autoIntervalSec === 0) return;
     const id = window.setInterval(() => {
-      void analyzeNow();
+      void analyzeNow(true);
     }, autoIntervalSec * 1000);
     return () => window.clearInterval(id);
   }, [isSharingScreen, autoIntervalSec, analyzeNow]);
 
-  const activeObservation =
-    observations.find((o) => o.id === selectedObsId) ?? observations[0] ?? null;
+  const sessionMonitorTokens = useMemo(
+    () =>
+      observations.reduce((sum, obs) => sum + (obs.tokenUsage?.totalTokens ?? 0), 0),
+    [observations],
+  );
+  const sessionMonitorCostInr = useMemo(
+    () =>
+      observations.reduce((sum, obs) => sum + (obs.tokenUsage?.costInr ?? 0), 0),
+    [observations],
+  );
 
   // Prepare confirmation dialog before adding a suggested task to Google Tasks
   const handlePrepareAddTask = async (task: MonitorSuggestedTask) => {
@@ -808,6 +908,56 @@ export function MonitorView({
                       />
                     </div>
 
+                    {/* Token-Saver Quality Mode & Smart Idle Skip */}
+                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-200">
+                          <Zap className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
+                          <span>Vision Token Mode</span>
+                        </div>
+
+                        <div
+                          role="group"
+                          aria-label="Vision token quality mode"
+                          className="inline-flex items-center p-0.5 bg-slate-200/80 dark:bg-slate-800 rounded-md"
+                        >
+                          {(['eco', 'balanced', 'crisp'] as const).map((mode) => (
+                            <button
+                              key={mode}
+                              type="button"
+                              onClick={() => setTokenMode(mode)}
+                              className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer whitespace-nowrap ${
+                                tokenMode === mode
+                                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                              }`}
+                            >
+                              {VISION_TOKEN_PRESETS[mode].shortLabel}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span>{VISION_TOKEN_PRESETS[tokenMode].summary}</span>
+                        <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-600 dark:text-slate-300">
+                          <input
+                            type="checkbox"
+                            checked={skipIdleFrames}
+                            onChange={(e) => setSkipIdleFrames(e.target.checked)}
+                            className="h-3.5 w-3.5 accent-[#1D4ED8]"
+                          />
+                          <span>Skip unchanged frames (0 tok)</span>
+                        </label>
+                      </div>
+
+                      {idleSkipNote && (
+                        <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
+                          {idleSkipNote}
+                        </div>
+                      )}
+                    </div>
+
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
                         <label htmlFor="auto-check-select" className="whitespace-nowrap">
@@ -831,7 +981,7 @@ export function MonitorView({
                       <button
                         type="button"
                         disabled={isAnalyzing || (!isSharingScreen && !snapshotPayload)}
-                        onClick={() => void analyzeNow()}
+                        onClick={() => void analyzeNow(false)}
                         className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-[#1D4ED8] dark:hover:bg-[#1E40AF] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
                       >
                         {isAnalyzing ? (
@@ -853,15 +1003,27 @@ export function MonitorView({
 
               {/* Right Column: Structured Computer-Use Findings */}
               <div className="lg:col-span-5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
                     Computer-Use Findings
                   </h2>
-                  {activeObservation && (
-                    <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                      {formatTime(activeObservation.capturedAt)} · {activeObservation.modelUsed}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    {activeObservation && (
+                      <span>
+                        {formatTime(activeObservation.capturedAt)}
+                        {activeObservation.tokenUsage?.totalTokens
+                          ? ` · ${activeObservation.tokenUsage.totalTokens.toLocaleString('en-US')} tok (${formatInrAmount(activeObservation.tokenUsage.costInr)})`
+                          : ''}
+                      </span>
+                    )}
+                    {(sessionMonitorTokens > 0 || skippedFramesCount > 0) && (
+                      <span className="text-slate-400 dark:text-slate-500">
+                        ({sessionMonitorTokens.toLocaleString('en-US')} session tok ·{' '}
+                        {formatInrAmount(sessionMonitorCostInr)}
+                        {skippedFramesCount > 0 ? ` · ${skippedFramesCount} skipped` : ''})
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="p-4">

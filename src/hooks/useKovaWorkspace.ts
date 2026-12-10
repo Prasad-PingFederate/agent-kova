@@ -39,13 +39,17 @@ import type {
   AgentSoul,
   AutomationCadence,
   AutomationJob,
+  ExecutionMode,
+  HarnessEvolutionProposal,
   KovaMini,
   MemoryCategory,
   MemoryItem,
   MiniCategory,
   ScheduledRunLog,
+  SessionSearchIndexItem,
   SkillCategory,
   ThinkingDepth,
+  WebSearchMode,
 } from '../lib/types';
 
 const LOCAL_STORAGE_KEY = 'kova_workspace_v1';
@@ -461,7 +465,13 @@ export function useKovaWorkspace() {
 
   // Automations CRUD
   const addAutomation = useCallback(
-    (input: { name: string; prompt: string; cadence: AutomationCadence; scheduleLabel: string }) => {
+    (input: {
+      name: string;
+      prompt: string;
+      cadence: AutomationCadence;
+      scheduleLabel: string;
+      decisionCondition?: string;
+    }) => {
       const validated = validateAutomationInput(input);
       if (!validated.ok || !validated.data) {
         return { ok: false as const, error: validated.error ?? 'Invalid automation input.' };
@@ -478,6 +488,7 @@ export function useKovaWorkspace() {
         runCount: 0,
         nextRunAt: computeNextRunIso(validated.data.cadence),
         autoRun: validated.data.cadence !== 'manual',
+        decisionCondition: input.decisionCondition?.trim().slice(0, 400) || undefined,
         createdAt: now,
         updatedAt: now,
       };
@@ -647,6 +658,36 @@ export function useKovaWorkspace() {
     [user, cloudSynced],
   );
 
+  // Apply a Harness² Evolution Proposal into Skill Registry, Memory Vault, or SOUL.md
+  const applyHarnessEvolution = useCallback(
+    (proposal: HarnessEvolutionProposal) => {
+      if (proposal.target === 'skill') {
+        return addSkill({
+          name: proposal.title,
+          description: proposal.rationale,
+          instructions: proposal.content,
+          category: (proposal.category as SkillCategory) || 'strategy',
+          triggers: proposal.triggers ?? ['harness', 'strategy'],
+        });
+      }
+      if (proposal.target === 'memory') {
+        return addMemory({
+          title: proposal.title,
+          content: `${proposal.content}\n\nRationale: ${proposal.rationale}`,
+          category: (proposal.category as MemoryCategory) || 'procedure',
+          tags: proposal.triggers ?? ['harness2', 'lesson'],
+          source: 'agent',
+        });
+      }
+      // target === 'soul'
+      const addendum = `\n\n## Evolved Harness Rule: ${proposal.title}\n${proposal.content}`;
+      const nextMd = `${workspace.soul.soulMarkdown.trim()}${addendum}`.slice(0, 12000);
+      updateSoul({ soulMarkdown: nextMd });
+      return { ok: true as const };
+    },
+    [addSkill, addMemory, updateSoul, workspace.soul.soulMarkdown],
+  );
+
   // Core Agent Execution Loop via Server API
   const runAgentMission = useCallback(
     async (params: {
@@ -654,6 +695,9 @@ export function useKovaWorkspace() {
       sessionId?: string;
       thinkingLevel?: ThinkingDepth;
       enableWebSearch?: boolean;
+      webSearchMode?: WebSearchMode;
+      referenceUrls?: string[];
+      executionMode?: ExecutionMode;
       contextBrief?: string;
     }): Promise<{ ok: boolean; sessionId: string; response?: AgentRunResponse; error?: string }> => {
       const trimmedPrompt = params.prompt.trim();
@@ -715,6 +759,22 @@ export function useKovaWorkspace() {
         void saveMessageToCloud(user.uid, userMessage);
       }
 
+      // Build compact cross-session search index for Hermes session_search
+      const sessionIndex: SessionSearchIndexItem[] = workspace.sessions
+        .filter((s) => s.id !== targetSessionId)
+        .slice(0, 25)
+        .map((s) => {
+          const msgs = workspace.messagesBySession[s.id] ?? [];
+          const lastMsg = msgs[msgs.length - 1];
+          return {
+            id: s.id,
+            title: s.title,
+            summary: s.summary,
+            updatedAt: s.updatedAt,
+            snippet: lastMsg ? lastMsg.content.replace(/\s+/g, ' ').slice(0, 260) : '',
+          };
+        });
+
       try {
         const res = await fetch('/api/agent/run', {
           method: 'POST',
@@ -726,8 +786,17 @@ export function useKovaWorkspace() {
             soul: workspace.soul,
             memories: workspace.memories,
             skills: workspace.skills,
+            sessionIndex,
             thinkingLevel: params.thinkingLevel ?? workspace.soul.defaultThinkingLevel,
-            enableWebSearch: params.enableWebSearch ?? workspace.soul.enableWebSearch,
+            enableWebSearch:
+              params.webSearchMode !== undefined
+                ? params.webSearchMode !== 'off'
+                : (params.enableWebSearch ?? workspace.soul.enableWebSearch),
+            webSearchMode:
+              params.webSearchMode ??
+              ((params.enableWebSearch ?? workspace.soul.enableWebSearch) ? 'live' : 'off'),
+            referenceUrls: params.referenceUrls,
+            executionMode: params.executionMode ?? 'standard',
             contextBrief: params.contextBrief,
           }),
         });
@@ -776,6 +845,10 @@ export function useKovaWorkspace() {
           updatedAt: replyTime,
         }));
 
+        const skillUpdatesMap = new Map(
+          (payload.mutations.updatedSkills ?? []).map((u) => [u.slug.toLowerCase(), u]),
+        );
+
         const createdAutomations: AutomationJob[] = payload.mutations.newAutomations.map((auto) => ({
           id: generateEntityId('auto'),
           name: auto.name,
@@ -798,45 +871,69 @@ export function useKovaWorkspace() {
           content: payload.reply,
           thinkingLevel: payload.thinkingLevel,
           modelUsed: payload.modelUsed,
+          executionMode: payload.executionMode,
+          webSearchMode: payload.webSearchMode,
+          decisionRouting: payload.decisionRouting,
+          harnessReport: payload.harnessReport,
           toolTraces: payload.toolTraces,
           citations: payload.citations,
+          searchQueries: payload.searchQueries,
+          fetchedUrls: payload.fetchedUrls,
           artifactId: primaryArtifactId,
           durationMs: payload.durationMs,
+          tokenUsage: payload.tokenUsage,
           createdAt: replyTime,
         };
 
         const recalledIds = new Set(payload.mutations.recalledMemoryIds);
+        const modifiedExistingSkills: AgentSkill[] = [];
 
-        setWorkspace((prev) => ({
-          ...prev,
-          sessions: prev.sessions.map((s) =>
-            s.id === targetSessionId
-              ? {
-                  ...s,
-                  title: derivedTitle,
-                  summary: payload.reply.replace(/[#*_`]/g, '').slice(0, 160),
-                  messageCount: (prev.messagesBySession[targetSessionId]?.length ?? 0) + 1,
-                  updatedAt: replyTime,
-                }
-              : s,
-          ),
-          messagesBySession: {
-            ...prev.messagesBySession,
-            [targetSessionId]: [
-              ...(prev.messagesBySession[targetSessionId] ?? []),
-              assistantMessage,
-            ],
-          },
-          memories: [
-            ...createdMemories,
-            ...prev.memories.map((m) =>
-              recalledIds.has(m.id) ? { ...m, useCount: m.useCount + 1 } : m,
+        setWorkspace((prev) => {
+          const nextSkills = prev.skills.map((s) => {
+            const patch = skillUpdatesMap.get(s.slug.toLowerCase());
+            if (!patch) return s;
+            const updated: AgentSkill = {
+              ...s,
+              description: patch.description ?? s.description,
+              instructions: patch.instructions,
+              triggers: patch.triggers ?? s.triggers,
+              updatedAt: replyTime,
+            };
+            modifiedExistingSkills.push(updated);
+            return updated;
+          });
+
+          return {
+            ...prev,
+            sessions: prev.sessions.map((s) =>
+              s.id === targetSessionId
+                ? {
+                    ...s,
+                    title: derivedTitle,
+                    summary: payload.reply.replace(/[#*_`]/g, '').slice(0, 160),
+                    messageCount: (prev.messagesBySession[targetSessionId]?.length ?? 0) + 1,
+                    updatedAt: replyTime,
+                  }
+                : s,
             ),
-          ],
-          skills: [...createdSkills, ...prev.skills],
-          automations: [...createdAutomations, ...prev.automations],
-          artifacts: [...createdArtifacts, ...prev.artifacts],
-        }));
+            messagesBySession: {
+              ...prev.messagesBySession,
+              [targetSessionId]: [
+                ...(prev.messagesBySession[targetSessionId] ?? []),
+                assistantMessage,
+              ],
+            },
+            memories: [
+              ...createdMemories,
+              ...prev.memories.map((m) =>
+                recalledIds.has(m.id) ? { ...m, useCount: m.useCount + 1 } : m,
+              ),
+            ],
+            skills: [...createdSkills, ...nextSkills],
+            automations: [...createdAutomations, ...prev.automations],
+            artifacts: [...createdArtifacts, ...prev.artifacts],
+          };
+        });
 
         if (primaryArtifactId) {
           setActiveArtifactId(primaryArtifactId);
@@ -847,6 +944,7 @@ export function useKovaWorkspace() {
           for (const art of createdArtifacts) void saveArtifactToCloud(user.uid, art, false);
           for (const mem of createdMemories) void saveMemoryToCloud(user.uid, mem, false);
           for (const sk of createdSkills) void saveSkillToCloud(user.uid, sk, false);
+          for (const sk of modifiedExistingSkills) void saveSkillToCloud(user.uid, sk, true);
           for (const auto of createdAutomations) void saveAutomationToCloud(user.uid, auto, false);
         }
 
@@ -862,10 +960,63 @@ export function useKovaWorkspace() {
     [activeSessionId, workspace, user, cloudSynced],
   );
 
-  // Execute a Scheduled Automation Live
+  // Execute a Scheduled Automation Live (optionally gated by zero-token Decision Model)
   const runAutomationNow = useCallback(
     async (job: AutomationJob) => {
       setRunningAutomationId(job.id);
+
+      if (job.decisionCondition?.trim()) {
+        try {
+          const gateRes = await fetch('/api/decision/automation-gate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: job.name,
+              prompt: job.prompt,
+              conditionPrompt: job.decisionCondition,
+              lastRunSummary: job.lastRunSummary,
+            }),
+          });
+          if (gateRes.ok) {
+            const gate = (await gateRes.json()) as {
+              shouldRun: boolean;
+              probability: number;
+            };
+            if (!gate.shouldRun) {
+              const now = new Date().toISOString();
+              const skipSummary = `Skipped by Decision Model gate (p=${gate.probability.toFixed(2)}, 0 LLM output tokens spent).`;
+              const skipLog: ScheduledRunLog = {
+                id: generateEntityId('run'),
+                jobId: job.id,
+                jobName: job.name,
+                sessionId: activeSessionId,
+                summary: skipSummary,
+                status: 'skipped',
+                ranAt: now,
+              };
+              setWorkspace((prev) => ({
+                ...prev,
+                automations: prev.automations.map((a) =>
+                  a.id === job.id
+                    ? {
+                        ...a,
+                        lastRunSummary: skipSummary,
+                        nextRunAt: a.status === 'active' ? computeNextRunIso(a.cadence) : null,
+                        updatedAt: now,
+                      }
+                    : a,
+                ),
+                scheduledRunLogs: [skipLog, ...prev.scheduledRunLogs].slice(0, 20),
+              }));
+              setRunningAutomationId(null);
+              return { ok: true, sessionId: activeSessionId };
+            }
+          }
+        } catch {
+          // If gate endpoint errors, fall back to surface via normal agent run or skip cleanly
+        }
+      }
+
       const session = createSession(`Automation: ${job.name}`, 'automation');
       const result = await runAgentMission({
         prompt: job.prompt,
@@ -875,9 +1026,10 @@ export function useKovaWorkspace() {
       });
 
       const now = new Date().toISOString();
-      const summary = result.ok && result.response
-        ? result.response.reply.replace(/[#*_`]/g, '').slice(0, 220)
-        : `Run failed: ${result.error ?? 'Unknown error'}`;
+      const summary =
+        result.ok && result.response
+          ? result.response.reply.replace(/[#*_`]/g, '').slice(0, 220)
+          : `Run failed: ${result.error ?? 'Unknown error'}`;
 
       const nextCount = result.ok ? job.runCount + 1 : job.runCount;
       const runLog: ScheduledRunLog = {
@@ -913,7 +1065,7 @@ export function useKovaWorkspace() {
       setRunningAutomationId(null);
       return result;
     },
-    [createSession, runAgentMission, workspace.soul, user, cloudSynced],
+    [activeSessionId, createSession, runAgentMission, workspace.soul, user, cloudSynced],
   );
 
   // Live Scheduled Task Auto-Runner (fires active autoRun tasks when due while app is open)
@@ -972,6 +1124,7 @@ export function useKovaWorkspace() {
     toggleMiniPin,
     deleteMini,
     updateSoul,
+    applyHarnessEvolution,
     runAgentMission,
     runAutomationNow,
   };

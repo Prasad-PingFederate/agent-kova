@@ -1,0 +1,484 @@
+import 'dotenv/config';
+import express from 'express';
+import { runKovaAgent } from './agentRunner.ts';
+import {
+  assertWithinBudget,
+  getBudgetState,
+  resetBudgetUsage,
+  updateBudgetSettings,
+} from './budgetGuard.ts';
+import { runCodeAgent } from './codeAgentRunner.ts';
+import { verifyProjectInSandbox } from './codeSandbox.ts';
+import {
+  evaluateAutomationGate,
+  evaluateCustomDecision,
+  routeMissionDecision,
+} from './decisionEngine.ts';
+import { runHarnessLoop } from './harnessRunner.ts';
+import { generateMiniApp } from './miniGenerator.ts';
+import { analyzeDeviceFrame } from './visionAnalyzer.ts';
+import { formatAgentApiError, generateEntityId } from '../src/lib/agentEngine.ts';
+import type {
+  AgentRunRequest,
+  CodeAgentMode,
+  CodeAgentRequest,
+  DecisionEvaluationRequest,
+  ExecutionMode,
+  MonitorAnalyzeRequest,
+  SessionSearchIndexItem,
+  VirtualProjectFile,
+  WebSearchMode,
+} from '../src/lib/types.ts';
+
+export function createApiApp(): express.Express {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '6mb' }));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      status: 'ok',
+      agent: 'Kova',
+      geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    });
+  });
+
+  app.get('/api/budget', (_req, res) => {
+    res.json(getBudgetState());
+  });
+
+  app.post('/api/budget/config', (req, res) => {
+    const body = req.body as { maxInr?: unknown; hardStopEnabled?: unknown };
+    let nextMaxInr: number | undefined;
+    if (body?.maxInr !== undefined) {
+      const parsed = Number(body.maxInr);
+      if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1_000_000) {
+        res.status(400).json({ error: 'Budget cap must be between ₹0 and ₹1,000,000.' });
+        return;
+      }
+      nextMaxInr = parsed;
+    }
+    const nextHardStop =
+      typeof body?.hardStopEnabled === 'boolean' ? body.hardStopEnabled : undefined;
+
+    const updated = updateBudgetSettings({
+      maxInr: nextMaxInr,
+      hardStopEnabled: nextHardStop,
+    });
+    res.json(updated);
+  });
+
+  app.post('/api/budget/reset', (_req, res) => {
+    res.json(resetBudgetUsage());
+  });
+
+  app.post('/api/agent/run', async (req, res) => {
+    try {
+      const body = req.body as Partial<AgentRunRequest>;
+
+      if (!body || typeof body.prompt !== 'string' || !body.prompt.trim()) {
+        res.status(400).json({ error: 'A non-empty prompt is required.' });
+        return;
+      }
+
+      if (body.prompt.length > 16000) {
+        res.status(400).json({ error: 'Prompt exceeds maximum length of 16,000 characters.' });
+        return;
+      }
+
+      if (!body.soul || typeof body.soul.soulMarkdown !== 'string') {
+        res.status(400).json({ error: 'Valid agent soul configuration is required.' });
+        return;
+      }
+
+      assertWithinBudget();
+
+      const executionMode: ExecutionMode =
+        body.executionMode === 'auto_decision' || body.executionMode === 'harness'
+          ? body.executionMode
+          : 'standard';
+
+      const sessionIndex: SessionSearchIndexItem[] = Array.isArray(body.sessionIndex)
+        ? body.sessionIndex
+            .filter(
+              (item): item is SessionSearchIndexItem =>
+                Boolean(item) && typeof item.id === 'string' && typeof item.title === 'string',
+            )
+            .slice(0, 30)
+            .map((item) => ({
+              id: item.id.slice(0, 128),
+              title: item.title.slice(0, 140),
+              summary: typeof item.summary === 'string' ? item.summary.slice(0, 300) : '',
+              updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt.slice(0, 64) : '',
+              snippet: typeof item.snippet === 'string' ? item.snippet.slice(0, 400) : '',
+            }))
+        : [];
+
+      const safeRequest: AgentRunRequest = {
+        sessionId: typeof body.sessionId === 'string' ? body.sessionId.slice(0, 128) : 'default',
+        prompt: body.prompt.trim(),
+        history: Array.isArray(body.history)
+          ? body.history
+              .filter(
+                (h): h is { role: 'user' | 'assistant'; content: string } =>
+                  Boolean(h) &&
+                  (h.role === 'user' || h.role === 'assistant') &&
+                  typeof h.content === 'string',
+              )
+              .slice(-12)
+          : [],
+        soul: body.soul,
+        memories: Array.isArray(body.memories) ? body.memories.slice(0, 100) : [],
+        skills: Array.isArray(body.skills) ? body.skills.slice(0, 50) : [],
+        sessionIndex,
+        thinkingLevel:
+          body.thinkingLevel === 'LOW' ||
+          body.thinkingLevel === 'MEDIUM' ||
+          body.thinkingLevel === 'HIGH' ||
+          body.thinkingLevel === 'XHIGH'
+            ? body.thinkingLevel
+            : 'HIGH',
+        enableWebSearch:
+          body.webSearchMode === 'live' ||
+          body.webSearchMode === 'deep' ||
+          Boolean(body.enableWebSearch),
+        webSearchMode:
+          body.webSearchMode === 'off' ||
+          body.webSearchMode === 'live' ||
+          body.webSearchMode === 'deep'
+            ? body.webSearchMode
+            : body.enableWebSearch
+              ? 'live'
+              : 'off',
+        referenceUrls: Array.isArray(body.referenceUrls)
+          ? body.referenceUrls.filter((u): u is string => typeof u === 'string').slice(0, 5)
+          : undefined,
+        executionMode,
+        contextBrief:
+          typeof body.contextBrief === 'string' && body.contextBrief.trim()
+            ? body.contextBrief.trim().slice(0, 4000)
+            : undefined,
+      };
+
+      if (executionMode === 'auto_decision') {
+        const routing = await routeMissionDecision({
+          prompt: safeRequest.prompt,
+          skills: safeRequest.skills,
+          contextBrief: safeRequest.contextBrief,
+          memoryCount: safeRequest.memories.length,
+        });
+
+        const routedWebMode: WebSearchMode =
+          safeRequest.webSearchMode === 'deep'
+            ? 'deep'
+            : routing.needsWebSearch
+              ? 'live'
+              : safeRequest.referenceUrls && safeRequest.referenceUrls.length > 0
+                ? 'live'
+                : 'off';
+
+        const routedRequest: AgentRunRequest = {
+          ...safeRequest,
+          thinkingLevel: routing.recommendedThinking,
+          enableWebSearch: routedWebMode !== 'off',
+          webSearchMode: routedWebMode,
+        };
+
+        const result = routing.useHarness
+          ? await runHarnessLoop(routedRequest, {
+              preloadedSkillSlugs: routing.selectedSkillSlugs,
+              decisionRouting: routing,
+            })
+          : await runKovaAgent(routedRequest, {
+              preloadedSkillSlugs: routing.selectedSkillSlugs,
+            });
+
+        result.decisionRouting = routing;
+        result.executionMode = 'auto_decision';
+        if (result.tokenUsage) {
+          const routerIn = routing.estimatedInputTokens ?? 0;
+          result.tokenUsage.promptTokens += routerIn;
+          result.tokenUsage.totalTokens += routerIn;
+          result.tokenUsage.costInr = Number(
+            ((result.tokenUsage.costInr ?? 0) + (routing.costInr ?? 0)).toFixed(6),
+          );
+        }
+        result.toolTraces.unshift({
+          id: generateEntityId('trace'),
+          toolName: 'decision_router',
+          label: `Decision Model routed -> ${routing.complexityTier} (${routing.recommendedThinking.toLowerCase()}, 0 output tok)`,
+          inputSummary: `Web: ${routing.needsWebSearch ? 'on' : 'off'} (${routing.webSearchProbability}) · Harness²: ${routing.useHarness ? 'yes' : 'no'} (${routing.harnessProbability})`,
+          outputSummary:
+            routing.selectedSkillSlugs.length > 0
+              ? `Preloaded skills: ${routing.selectedSkillSlugs.join(', ')}`
+              : 'Progressive catalog kept lean (0 preloaded skills)',
+          status: 'completed',
+          durationMs: routing.durationMs,
+        });
+        res.json(result);
+        return;
+      }
+
+      if (executionMode === 'harness') {
+        const result = await runHarnessLoop(safeRequest);
+        res.json(result);
+        return;
+      }
+
+      const result = await runKovaAgent(safeRequest);
+      res.json(result);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      console.error('[Kova Agent API Error]', err instanceof Error ? err.message : String(err));
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/decision/evaluate', async (req, res) => {
+    try {
+      const body = req.body as Partial<DecisionEvaluationRequest>;
+      if (!body || typeof body.input !== 'string' || !body.input.trim()) {
+        res.status(400).json({ error: 'Non-empty decision input text is required.' });
+        return;
+      }
+      if (!Array.isArray(body.questions) || body.questions.length === 0) {
+        res.status(400).json({ error: 'At least one decision question is required.' });
+        return;
+      }
+
+      const validQuestions = body.questions.filter(
+        (q) =>
+          q &&
+          typeof q.id === 'string' &&
+          (q.type === 'noul' || q.type === 'choice' || q.type === 'score') &&
+          typeof q.instructions === 'string' &&
+          q.instructions.trim().length > 0,
+      );
+
+      if (validQuestions.length === 0) {
+        res.status(400).json({ error: 'Provide at least one valid noul, choice, or score question.' });
+        return;
+      }
+
+      assertWithinBudget();
+
+      const result = await evaluateCustomDecision({
+        input: body.input.trim(),
+        questions: validQuestions,
+      });
+      res.json(result);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      console.error('[Kova Decision API Error]', err instanceof Error ? err.message : String(err));
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/decision/automation-gate', async (req, res) => {
+    try {
+      const body = req.body as {
+        name?: unknown;
+        prompt?: unknown;
+        conditionPrompt?: unknown;
+        lastRunSummary?: unknown;
+      };
+      if (
+        !body ||
+        typeof body.prompt !== 'string' ||
+        typeof body.conditionPrompt !== 'string' ||
+        !body.conditionPrompt.trim()
+      ) {
+        res.status(400).json({ error: 'Automation prompt and decision condition are required.' });
+        return;
+      }
+      assertWithinBudget();
+      const gate = await evaluateAutomationGate({
+        name: typeof body.name === 'string' ? body.name : 'Scheduled Task',
+        prompt: body.prompt,
+        conditionPrompt: body.conditionPrompt.trim(),
+        lastRunSummary: typeof body.lastRunSummary === 'string' ? body.lastRunSummary : '',
+      });
+      res.json(gate);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      console.error('[Kova Automation Gate Error]', err instanceof Error ? err.message : String(err));
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/agent/monitor', async (req, res) => {
+    try {
+      const body = req.body as Partial<MonitorAnalyzeRequest>;
+      if (!body || typeof body.imageBase64 !== 'string' || !body.imageBase64.trim()) {
+        res.status(400).json({ error: 'A captured screen or camera image is required.' });
+        return;
+      }
+
+      assertWithinBudget();
+
+      const mimeType =
+        body.mimeType === 'image/png' ||
+        body.mimeType === 'image/webp' ||
+        body.mimeType === 'image/jpeg'
+          ? body.mimeType
+          : 'image/jpeg';
+
+      const tokenMode =
+        body.tokenMode === 'crisp' || body.tokenMode === 'balanced' ? body.tokenMode : 'eco';
+
+      const observation = await analyzeDeviceFrame({
+        imageBase64: body.imageBase64,
+        mimeType,
+        goal: typeof body.goal === 'string' ? body.goal : undefined,
+        deviceContext: typeof body.deviceContext === 'string' ? body.deviceContext : undefined,
+        source: body.source === 'screen' ? 'screen' : 'snapshot',
+        tokenMode,
+        previousSummary: typeof body.previousSummary === 'string' ? body.previousSummary : undefined,
+      });
+
+      res.json(observation);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      console.error('[Kova Vision Monitor Error]', err instanceof Error ? err.message : String(err));
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/minis/generate', async (req, res) => {
+    try {
+      const body = req.body as {
+        prompt?: unknown;
+        existingHtml?: unknown;
+        existingName?: unknown;
+      };
+      if (!body || typeof body.prompt !== 'string' || !body.prompt.trim()) {
+        res.status(400).json({ error: 'Describe what you want your Mini app to do.' });
+        return;
+      }
+
+      assertWithinBudget();
+
+      const generated = await generateMiniApp({
+        prompt: body.prompt,
+        existingHtml: typeof body.existingHtml === 'string' ? body.existingHtml : undefined,
+        existingName: typeof body.existingName === 'string' ? body.existingName : undefined,
+      });
+
+      res.json(generated);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      console.error('[Kova Mini Builder Error]', err instanceof Error ? err.message : String(err));
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/code/verify', async (req, res) => {
+    try {
+      const body = req.body as {
+        files?: unknown;
+        runTests?: unknown;
+      };
+      if (!body || !Array.isArray(body.files) || body.files.length === 0) {
+        res.status(400).json({ error: 'Provide a non-empty project files array to verify.' });
+        return;
+      }
+
+      const files: VirtualProjectFile[] = body.files
+        .filter(
+          (f): f is { path: string; content: string; language?: string } =>
+            Boolean(f) && typeof f.path === 'string' && typeof f.content === 'string',
+        )
+        .map((f) => ({
+          path: f.path,
+          content: f.content,
+          language: typeof f.language === 'string' ? f.language : undefined,
+        }));
+
+      const result = await verifyProjectInSandbox(files, {
+        runTests: body.runTests !== false,
+      });
+      res.json(result);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      console.error('[Kova Code Sandbox Error]', err instanceof Error ? err.message : String(err));
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/code/agent', async (req, res) => {
+    try {
+      const body = req.body as Partial<CodeAgentRequest>;
+      if (!body || typeof body.prompt !== 'string' || !body.prompt.trim()) {
+        res.status(400).json({ error: 'Provide a coding task or question for Kova Code Agent.' });
+        return;
+      }
+      if (body.prompt.length > 16000) {
+        res.status(400).json({ error: 'Prompt exceeds maximum length of 16,000 characters.' });
+        return;
+      }
+      if (!Array.isArray(body.files)) {
+        res.status(400).json({ error: 'Valid project files array is required.' });
+        return;
+      }
+
+      assertWithinBudget();
+
+      const files: VirtualProjectFile[] = body.files
+        .filter(
+          (f): f is { path: string; content: string; language?: string } =>
+            Boolean(f) && typeof f.path === 'string' && typeof f.content === 'string',
+        )
+        .map((f) => ({
+          path: f.path,
+          content: f.content,
+          language: typeof f.language === 'string' ? f.language : undefined,
+        }));
+
+      const mode: CodeAgentMode = body.mode === 'plan' ? 'plan' : 'build';
+      const webSearchMode: WebSearchMode =
+        body.webSearchMode === 'live' || body.webSearchMode === 'deep'
+          ? body.webSearchMode
+          : 'off';
+
+      const result = await runCodeAgent({
+        projectName:
+          typeof body.projectName === 'string' && body.projectName.trim()
+            ? body.projectName.trim().slice(0, 120)
+            : 'Kova Code Project',
+        prompt: body.prompt.trim(),
+        files,
+        history: Array.isArray(body.history)
+          ? body.history
+              .filter(
+                (h): h is { role: 'user' | 'assistant'; content: string } =>
+                  Boolean(h) &&
+                  (h.role === 'user' || h.role === 'assistant') &&
+                  typeof h.content === 'string',
+              )
+              .slice(-8)
+          : [],
+        mode,
+        thinkingLevel:
+          body.thinkingLevel === 'LOW' ||
+          body.thinkingLevel === 'MEDIUM' ||
+          body.thinkingLevel === 'HIGH' ||
+          body.thinkingLevel === 'XHIGH'
+            ? body.thinkingLevel
+            : 'HIGH',
+        webSearchMode,
+        referenceUrls: Array.isArray(body.referenceUrls)
+          ? body.referenceUrls.filter((u): u is string => typeof u === 'string').slice(0, 5)
+          : undefined,
+        autoRunTests: body.autoRunTests !== false,
+      });
+
+      res.json(result);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      console.error('[Kova Code Agent Error]', err instanceof Error ? err.message : String(err));
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  return app;
+}

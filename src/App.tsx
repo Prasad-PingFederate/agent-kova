@@ -4,6 +4,7 @@ import {
   CheckSquare,
   Clock,
   Cloud,
+  Code2,
   Download,
   LogOut,
   Menu,
@@ -11,6 +12,7 @@ import {
   Monitor,
   Moon,
   Plus,
+  Scale,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -19,6 +21,8 @@ import {
   X,
 } from 'lucide-react';
 import { AutomationsView } from './components/AutomationsView';
+import { CodeStudioView } from './components/CodeStudioView';
+import { DecisionModelView } from './components/DecisionModelView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { GoogleTasksView } from './components/GoogleTasksView';
@@ -30,7 +34,7 @@ import { SoulConfigView } from './components/SoulConfigView';
 import { WorkspaceView } from './components/WorkspaceView';
 import { useKovaWorkspace } from './hooks/useKovaWorkspace';
 import { buildWorkspaceExportBundle } from './lib/agentEngine';
-import type { WorkspaceView as ActiveView } from './lib/types';
+import type { AgentArtifact, WorkspaceView as ActiveView } from './lib/types';
 
 const EMBLEM_SRC = '/src/assets/images/kova_agent_emblem_1796844536616.jpg';
 const THEME_STORAGE_KEY = 'kova_theme_v1';
@@ -71,6 +75,7 @@ function KovaAppShell() {
     toggleMiniPin,
     deleteMini,
     updateSoul,
+    applyHarnessEvolution,
     runAgentMission,
     runAutomationNow,
   } = useKovaWorkspace();
@@ -89,6 +94,8 @@ function KovaAppShell() {
   const [automationModalOpen, setAutomationModalOpen] = useState(false);
   const [tasksCreateTrigger, setTasksCreateTrigger] = useState(0);
   const [sparksCreateTrigger, setSparksCreateTrigger] = useState(0);
+  const [codeCreateTrigger, setCodeCreateTrigger] = useState(0);
+  const [codeImportedArtifact, setCodeImportedArtifact] = useState<AgentArtifact | null>(null);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -141,8 +148,10 @@ function KovaAppShell() {
     count?: number;
   }> = [
     { id: 'workspace', label: 'Workspace', icon: MessageSquare, count: workspace.sessions.length },
+    { id: 'code', label: 'Code Studio', icon: Code2 },
     { id: 'minis', label: 'Sparks', icon: Sparkles, count: workspace.minis.length },
     { id: 'monitor', label: 'Device Monitor', icon: Monitor },
+    { id: 'decisions', label: 'Decision Model', icon: Scale },
     { id: 'tasks', label: 'Google Tasks', icon: CheckSquare },
     { id: 'automations', label: 'Scheduled Tasks', icon: Clock, count: workspace.automations.length },
     { id: 'memory', label: 'Memory Vault', icon: Brain, count: workspace.memories.length },
@@ -152,8 +161,10 @@ function KovaAppShell() {
 
   const breadcrumbLabel: Record<ActiveView, string> = {
     workspace: 'Workspace',
+    code: 'Code Studio',
     minis: 'Sparks Studio',
     monitor: 'Device Monitor',
+    decisions: 'Decision Model',
     tasks: 'Google Tasks',
     automations: 'Scheduled Tasks',
     memory: 'Memory Vault',
@@ -165,9 +176,13 @@ function KovaAppShell() {
     switch (activeView) {
       case 'workspace':
       case 'monitor':
+      case 'decisions':
         createSession('New Autonomous Mission');
         setActiveArtifactId(null);
         setActiveView('workspace');
+        break;
+      case 'code':
+        setCodeCreateTrigger((n) => n + 1);
         break;
       case 'minis':
         setSparksCreateTrigger((n) => n + 1);
@@ -196,8 +211,10 @@ function KovaAppShell() {
 
   const primaryActionLabel: Record<ActiveView, string> = {
     workspace: 'New Mission',
+    code: 'New Project',
     minis: 'New Spark',
     monitor: 'New Mission',
+    decisions: 'New Mission',
     tasks: googleAccessToken ? 'Add Task' : 'Connect Google',
     automations: 'New Scheduled Task',
     memory: 'Add Memory',
@@ -457,6 +474,10 @@ function KovaAppShell() {
               artifacts={workspace.artifacts}
               activeArtifactId={activeArtifactId}
               onSelectArtifact={setActiveArtifactId}
+              onOpenArtifactInCodeStudio={(artifact) => {
+                setCodeImportedArtifact(artifact);
+                setActiveView('code');
+              }}
               skills={workspace.skills}
               memories={workspace.memories}
               defaultThinkingLevel={workspace.soul.defaultThinkingLevel}
@@ -464,14 +485,34 @@ function KovaAppShell() {
               isRunning={isRunningAgent}
               error={agentError}
               onClearError={() => setAgentError(null)}
-              onSendPrompt={({ prompt, thinkingLevel, enableWebSearch }) =>
+              onApplyHarnessEvolution={applyHarnessEvolution}
+              onSendPrompt={({
+                prompt,
+                thinkingLevel,
+                enableWebSearch,
+                webSearchMode,
+                referenceUrls,
+                executionMode,
+              }) =>
                 runAgentMission({
                   prompt,
                   sessionId: activeSession.id,
                   thinkingLevel,
                   enableWebSearch,
+                  webSearchMode,
+                  referenceUrls,
+                  executionMode,
                 })
               }
+            />
+          )}
+
+          {activeView === 'code' && (
+            <CodeStudioView
+              defaultThinkingLevel={workspace.soul.defaultThinkingLevel}
+              externalCreateTrigger={codeCreateTrigger}
+              importedArtifact={codeImportedArtifact}
+              onClearImportedArtifact={() => setCodeImportedArtifact(null)}
             />
           )}
 
@@ -494,6 +535,8 @@ function KovaAppShell() {
               onSendToWorkspace={handleLaunchContextMission}
             />
           )}
+
+          {activeView === 'decisions' && <DecisionModelView />}
 
           {activeView === 'tasks' && (
             <GoogleTasksView

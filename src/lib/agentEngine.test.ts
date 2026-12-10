@@ -5,9 +5,12 @@ import {
   compileSystemInstruction,
   formatAgentApiError,
   isValidEntityId,
+  parseSkillMarkdown,
   rankRelevantMemories,
+  rankSessionHistory,
   sanitizeExternalUrl,
   selectActiveSkills,
+  serializeSkillMarkdown,
   slugifySkillName,
   validateAutomationInput,
   validateMemoryInput,
@@ -28,7 +31,7 @@ test('selectActiveSkills matches prompt triggers cleanly', () => {
   assert.ok(matched.some((s) => s.slug === 'quantitative-infra-modeler'));
 });
 
-test('compileSystemInstruction weaves SOUL, skills, and recalled memories', () => {
+test('compileSystemInstruction uses progressive skill disclosure and preloadedSkillSlugs', () => {
   const ws = createInitialWorkspace();
   const prompt = compileSystemInstruction({
     soul: ws.soul,
@@ -37,8 +40,57 @@ test('compileSystemInstruction weaves SOUL, skills, and recalled memories', () =
     prompt: 'Compare Hermes and OpenClaw architecture',
   });
   assert.match(prompt, /# Identity: Kova/);
-  assert.match(prompt, /# Active Modular Skills/);
+  assert.match(prompt, /# Available Skills Catalog/);
+  assert.match(prompt, /# Preloaded Active Modular Skills/);
   assert.match(prompt, /# Recalled Long-Term Memory Vault/);
+
+  const routed = compileSystemInstruction({
+    soul: ws.soul,
+    memories: ws.memories,
+    skills: ws.skills,
+    prompt: 'Quick generic greeting',
+    preloadedSkillSlugs: ['quantitative-infra-modeler'],
+  });
+  assert.match(routed, /Quantitative Financial & Infra Modeler/);
+});
+
+test('parseSkillMarkdown and serializeSkillMarkdown preserve open SKILL.md frontmatter', () => {
+  const ws = createInitialWorkspace();
+  const sample = ws.skills[0];
+  const md = serializeSkillMarkdown(sample);
+  assert.match(md, /^---\nname: "/);
+
+  const parsed = parseSkillMarkdown(md);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.data?.name, sample.name);
+  assert.equal(parsed.data?.slug, sample.slug);
+  assert.equal(parsed.data?.category, sample.category);
+  assert.deepEqual(parsed.data?.triggers, sample.triggers);
+  assert.match(parsed.data?.instructions ?? '', /Break the topic into/);
+});
+
+test('rankSessionHistory surfaces matching prior missions cleanly', () => {
+  const results = rankSessionHistory(
+    [
+      {
+        id: 's1',
+        title: 'Firestore Security Audit',
+        summary: 'Verified per-user isolation rules.',
+        updatedAt: '2026-12-08T10:00:00Z',
+        snippet: 'All collections require verified email ownerId checks.',
+      },
+      {
+        id: 's2',
+        title: 'Token Cost Economics',
+        summary: 'Computed 25k session run rate.',
+        updatedAt: '2026-12-09T10:00:00Z',
+        snippet: 'Used eco vision frames and gemini-decision-1 routing.',
+      },
+    ],
+    'decision routing token cost',
+  );
+  assert.equal(results.length, 1);
+  assert.equal(results[0].id, 's2');
 });
 
 test('sanitizeExternalUrl allows http/https and blocks javascript/data URLs', () => {

@@ -23,6 +23,7 @@ interface AutomationsViewProps {
     prompt: string;
     cadence: AutomationCadence;
     scheduleLabel: string;
+    decisionCondition?: string;
   }) => { ok: boolean; error?: string };
   onToggleStatus: (id: string) => void;
   onToggleAutoRun: (id: string) => void;
@@ -80,6 +81,7 @@ export function AutomationsView({
   const [prompt, setPrompt] = useState('');
   const [cadence, setCadence] = useState<AutomationCadence>('daily');
   const [scheduleLabel, setScheduleLabel] = useState('Daily at 08:00 local');
+  const [decisionCondition, setDecisionCondition] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [lastCompletedSession, setLastCompletedSession] = useState<{
@@ -107,7 +109,13 @@ export function AutomationsView({
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    const res = onAddAutomation({ name, prompt, cadence, scheduleLabel });
+    const res = onAddAutomation({
+      name,
+      prompt,
+      cadence,
+      scheduleLabel,
+      decisionCondition: decisionCondition.trim() || undefined,
+    });
     if (!res.ok) {
       setFormError(res.error || 'Please fill in all required fields.');
       return;
@@ -116,6 +124,7 @@ export function AutomationsView({
     setPrompt('');
     setCadence('daily');
     setScheduleLabel(defaultScheduleLabel('daily'));
+    setDecisionCondition('');
     closeModal();
   };
 
@@ -257,6 +266,13 @@ export function AutomationsView({
                       {job.prompt}
                     </p>
 
+                    {job.decisionCondition && (
+                      <div className="pt-0.5 text-xs text-[#1D4ED8] dark:text-[#93C5FD]">
+                        <span className="font-medium">Decision Gate (0 output tok): </span>
+                        {job.decisionCondition}
+                      </div>
+                    )}
+
                     <div className="pt-1 text-xs text-slate-500 dark:text-slate-400">
                       <span className="font-medium text-slate-700 dark:text-slate-300">
                         Last outcome:{' '}
@@ -357,10 +373,16 @@ export function AutomationsView({
                         className={
                           log.status === 'completed'
                             ? 'text-emerald-700 dark:text-emerald-400 font-medium'
-                            : 'text-red-600 dark:text-red-400 font-medium'
+                            : log.status === 'skipped'
+                              ? 'text-slate-600 dark:text-slate-300 font-medium'
+                              : 'text-red-600 dark:text-red-400 font-medium'
                         }
                       >
-                        {log.status === 'completed' ? 'Completed' : 'Failed'}
+                        {log.status === 'completed'
+                          ? 'Completed'
+                          : log.status === 'skipped'
+                            ? 'Skipped (Gate)'
+                            : 'Failed'}
                       </span>
                       <span aria-hidden="true" className="text-slate-400">·</span>
                       <span className="font-mono text-slate-400">
@@ -491,6 +513,23 @@ export function AutomationsView({
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
                   placeholder="Describe the exact research, computation, or artifact Kova should generate on each run..."
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="auto-gate"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  Decision Model Gate (Optional — 0-token pre-check)
+                </label>
+                <input
+                  id="auto-gate"
+                  type="text"
+                  value={decisionCondition}
+                  onChange={(e) => setDecisionCondition(e.target.value)}
+                  placeholder="e.g., Only execute if lastRunSummary did not already resolve today's check"
                   className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
                 />
               </div>

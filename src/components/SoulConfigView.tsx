@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Check, Download, FileCode2, Save } from 'lucide-react';
-import type { AgentSoul, AutonomyMode, ThinkingDepth } from '../lib/types';
+import { Check, Download, FileCode2, RotateCcw, Save, ShieldCheck } from 'lucide-react';
+import type { AgentSoul, AutonomyMode, BudgetConfigState, ThinkingDepth } from '../lib/types';
 
 interface SoulConfigViewProps {
   soul: AgentSoul;
@@ -42,6 +42,12 @@ export function SoulConfigView({
   const [autoSaveMemories, setAutoSaveMemories] = useState(soul.autoSaveMemories);
   const [savedNotice, setSavedNotice] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [budget, setBudget] = useState<BudgetConfigState | null>(null);
+  const [budgetLimitInput, setBudgetLimitInput] = useState('6000');
+  const [hardStopInput, setHardStopInput] = useState(true);
+  const [budgetBusy, setBudgetBusy] = useState(false);
+  const [budgetNotice, setBudgetNotice] = useState<string | null>(null);
+  const [budgetError, setBudgetError] = useState<string | null>(null);
 
   useEffect(() => {
     setAgentName(soul.agentName);
@@ -52,6 +58,75 @@ export function SoulConfigView({
     setEnableWebSearch(soul.enableWebSearch);
     setAutoSaveMemories(soul.autoSaveMemories);
   }, [soul]);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/budget')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: BudgetConfigState | null) => {
+        if (!active || !data) return;
+        setBudget(data);
+        setBudgetLimitInput(String(data.maxInr));
+        setHardStopInput(data.hardStopEnabled);
+      })
+      .catch(() => {
+        // Non-blocking initial fetch
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSaveBudget = async () => {
+    const parsedMax = Number(budgetLimitInput);
+    if (!Number.isFinite(parsedMax) || parsedMax < 0 || parsedMax > 1_000_000) {
+      setBudgetError('Enter a valid spend limit between ₹0 and ₹1,000,000.');
+      return;
+    }
+    setBudgetBusy(true);
+    setBudgetError(null);
+    setBudgetNotice(null);
+    try {
+      const res = await fetch('/api/budget/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ maxInr: parsedMax, hardStopEnabled: hardStopInput }),
+      });
+      const data = (await res.json()) as BudgetConfigState & { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to save budget settings.');
+      }
+      setBudget(data);
+      setBudgetLimitInput(String(data.maxInr));
+      setHardStopInput(data.hardStopEnabled);
+      setBudgetNotice('Budget cap updated');
+      setTimeout(() => setBudgetNotice(null), 2200);
+    } catch (err) {
+      setBudgetError(err instanceof Error ? err.message : 'Failed to update budget.');
+    } finally {
+      setBudgetBusy(false);
+    }
+  };
+
+  const handleResetBudget = async () => {
+    setBudgetBusy(true);
+    setBudgetError(null);
+    setBudgetNotice(null);
+    try {
+      const res = await fetch('/api/budget/reset', { method: 'POST' });
+      const data = (await res.json()) as BudgetConfigState & { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to reset tracked spend.');
+      }
+      setBudget(data);
+      setBudgetNotice('Tracked spend reset to ₹0');
+      setTimeout(() => setBudgetNotice(null), 2200);
+    } catch (err) {
+      setBudgetError(err instanceof Error ? err.message : 'Failed to reset budget.');
+    } finally {
+      setBudgetBusy(false);
+    }
+  };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -273,6 +348,128 @@ export function SoulConfigView({
                   />
                 </label>
               </div>
+            </section>
+
+            <section className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
+                  Spend Cap & Hard Stop
+                </h2>
+                {budget && (
+                  <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                    ₹{budget.spentInr.toFixed(2)} / ₹{budget.maxInr.toLocaleString('en-IN')}
+                  </span>
+                )}
+              </div>
+
+              {budget && (
+                <div className="space-y-1.5">
+                  <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className={`h-full transition-all ${
+                        budget.locked ? 'bg-red-600' : 'bg-[#1D4ED8] dark:bg-[#3B82F6]'
+                      }`}
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          budget.maxInr > 0 ? Math.round((budget.spentInr / budget.maxInr) * 100) : 100,
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    {budget.totalPromptTokens.toLocaleString('en-IN')} in ·{' '}
+                    {(budget.totalOutputTokens + budget.totalThoughtTokens).toLocaleString('en-IN')} out/think ·{' '}
+                    {budget.requestCount} calls
+                  </div>
+                </div>
+              )}
+
+              {budget?.locked && (
+                <p
+                  role="alert"
+                  className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg px-3 py-2"
+                >
+                  Hard stop triggered. All Gemini calls are blocked until you reset the counter or raise the limit.
+                </p>
+              )}
+
+              {budgetError && (
+                <p
+                  role="alert"
+                  className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg px-3 py-2"
+                >
+                  {budgetError}
+                </p>
+              )}
+
+              <div>
+                <label
+                  htmlFor="budget-max-inr"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  Hard Spend Limit (INR)
+                </label>
+                <input
+                  id="budget-max-inr"
+                  type="number"
+                  min={0}
+                  max={1000000}
+                  step={100}
+                  value={budgetLimitInput}
+                  onChange={(e) => setBudgetLimitInput(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                />
+              </div>
+
+              <label className="flex items-start justify-between gap-3 cursor-pointer">
+                <div>
+                  <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
+                    Strict Hard-Stop at Limit
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    Block every agent, vision, mini, and decision call once limit is reached.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={hardStopInput}
+                  onChange={(e) => setHardStopInput(e.target.checked)}
+                  className="mt-1 h-4 w-4 accent-[#1D4ED8]"
+                />
+              </label>
+
+              <div className="flex items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  disabled={budgetBusy}
+                  onClick={handleSaveBudget}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+                >
+                  {budgetNotice ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                      {budgetNotice}
+                    </>
+                  ) : (
+                    'Apply Cap'
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={budgetBusy}
+                  onClick={handleResetBudget}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  Reset
+                </button>
+              </div>
+
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                Uses conservative Pro pricing (₹87/USD) so Kova stops early rather than overspending. Keep Google Cloud Billing disabled or capped in your Google Cloud Console as an account-level safeguard.
+              </p>
             </section>
 
             <section className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">

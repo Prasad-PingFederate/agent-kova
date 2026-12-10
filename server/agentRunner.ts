@@ -12,24 +12,23 @@ import {
   compileSystemInstruction,
   generateEntityId,
   rankRelevantMemories,
+  rankSessionHistory,
   sanitizeExternalUrl,
+  slugifySkillName,
   VALID_CADENCES,
   VALID_MEMORY_CATEGORIES,
   VALID_SKILL_CATEGORIES,
   defaultScheduleLabel,
-} from '../src/lib/agentEngine';
-import { evaluateExpression } from '../src/lib/safeMath';
-import { compactHistory, createBudgetState, recordTurnAndCheckLoop } from './harness/compaction';
-import { callMcpTool, listMcpServers } from './harness/mcpBridge';
-import { evaluateToolPolicy, redactSecrets, type ApprovalMode } from './harness/policy';
-import { runSandboxedJs } from './harness/sandbox';
-import { rankMemoriesHybrid } from './harness/semanticMemory';
-import { runVerificationSuite } from './harness/verifier';
+} from '../src/lib/agentEngine.ts';
 import {
-  workspaceReadFile,
-  workspaceRunCommand,
-  workspaceWriteFile,
-} from './harness/workspaceTools';
+  differentiateAt,
+  evaluateExpression,
+  integrateDefinite,
+  solveEquationRoot,
+  solveLinearSystem,
+  solveQuadratic,
+} from '../src/lib/safeMath.ts';
+import { assertWithinBudget, recordGeminiUsage } from './budgetGuard.ts';
 import type {
   AgentRunMutations,
   AgentRunRequest,
@@ -40,14 +39,19 @@ import type {
   MemoryCategory,
   SkillCategory,
   ThinkingDepth,
+  TokenUsageSummary,
   ToolTraceStep,
-} from '../src/lib/types';
+  WebSearchMode,
+} from '../src/lib/types.ts';
 
 export const PRIMARY_FREE_MODEL = 'gemini-4-hydrogen';
 export const FALLBACK_FREE_MODEL = 'gemini-3.5-flash-lite';
 const MAX_AGENT_TURNS = 6;
+const MAX_DEEP_SEARCH_TURNS = 8;
+const MAX_SUBAGENT_CALLS = 3;
+const MAX_WEB_RESEARCH_CALLS = 4;
 
-const THINKING_MAP: Record<ThinkingDepth, ThinkingLevel> = {
+export const THINKING_MAP: Record<ThinkingDepth, ThinkingLevel> = {
   LOW: ThinkingLevel.LOW,
   MEDIUM: ThinkingLevel.MEDIUM,
   HIGH: ThinkingLevel.HIGH,
@@ -81,100 +85,35 @@ export function isQuotaExceededError(err: unknown): boolean {
   return msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('quota');
 }
 
-const KOVA_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
-  {
-    name: 'sandbox_eval',
-    description:
-      'Execute pure JavaScript code in an isolated, timeout-protected VM sandbox to verify algorithms, parse data, or run calculations.',
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        code: {
-          type: Type.STRING,
-          description: 'JavaScript code to execute. Return or console.log the result.',
-        },
-      },
-      required: ['code'],
-    },
-  },
-  {
-    name: 'mcp_list_tools',
-    description: 'List all registered external MCP (Model Context Protocol) servers available to Kova.',
-    parameters: {
-      type: Type.OBJECT,
-      properties: {},
-    },
-  },
-  {
-    name: 'mcp_call',
-    description: 'Invoke a tool on a registered external MCP server.',
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        serverName: { type: Type.STRING, description: 'Registered MCP server name.' },
-        toolName: { type: Type.STRING, description: 'Tool name on that MCP server.' },
-        argumentsJson: { type: Type.STRING, description: 'JSON-encoded arguments object.' },
-      },
-      required: ['serverName', 'toolName'],
-    },
-  },
-  {
-    name: 'workspace_read_file',
-    description: 'Read a file from the workspace (line-ranged, path-traversal protected).',
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        filePath: { type: Type.STRING, description: 'Relative path inside workspace.' },
-        startLine: { type: Type.NUMBER, description: '1-based start line (default 1).' },
-        endLine: { type: Type.NUMBER, description: '1-based end line (default 200).' },
-      },
-      required: ['filePath'],
-    },
-  },
-  {
-    name: 'workspace_write_file',
-    description: 'Write or overwrite a file inside the workspace.',
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        filePath: { type: Type.STRING, description: 'Relative path inside workspace.' },
-        content: { type: Type.STRING, description: 'Full file contents.' },
-      },
-      required: ['filePath', 'content'],
-    },
-  },
-  {
-    name: 'workspace_run_command',
-    description: 'Execute a shell command inside the workspace with timeout protection.',
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        command: { type: Type.STRING, description: 'Shell command to execute.' },
-      },
-      required: ['command'],
-    },
-  },
-  {
-    name: 'verify_workspace',
-    description: 'Run verification checks (e.g. npm run lint) to verify code changes.',
-    parameters: {
-      type: Type.OBJECT,
-      properties: {},
-    },
-  },
-  {
-    name: 'spawn_subagent',
-    description:
-      'Delegate an isolated subtask (e.g., research, code review, or verification) to a fresh subagent with its own context.',
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        role: { type: Type.STRING, description: 'Subagent role (e.g. Researcher, Verifier).' },
-        task: { type: Type.STRING, description: 'Clear task prompt for the subagent.' },
-      },
-      required: ['role', 'task'],
-    },
-  },
+export function extractUsageMetadata(response: GenerateContentResponse): TokenUsageSummary {
+  const meta = response.usageMetadata as
+    | {
+        promptTokenCount?: number;
+        candidatesTokenCount?: number;
+        thoughtsTokenCount?: number;
+        totalTokenCount?: number;
+      }
+    | undefined;
+  const promptTokens = Number(meta?.promptTokenCount ?? 0) || 0;
+  const outputTokens = Number(meta?.candidatesTokenCount ?? 0) || 0;
+  const thoughtTokens = Number(meta?.thoughtsTokenCount ?? 0) || 0;
+  const totalTokens =
+    Number(meta?.totalTokenCount ?? 0) || promptTokens + outputTokens + thoughtTokens;
+  return { promptTokens, outputTokens, thoughtTokens, totalTokens };
+}
+
+export function addTokenUsage(target: TokenUsageSummary, delta?: TokenUsageSummary): void {
+  if (!delta) return;
+  target.promptTokens += delta.promptTokens;
+  target.outputTokens += delta.outputTokens;
+  target.thoughtTokens += delta.thoughtTokens;
+  target.totalTokens += delta.totalTokens;
+  if (typeof delta.costInr === 'number' && Number.isFinite(delta.costInr)) {
+    target.costInr = Number(((target.costInr ?? 0) + delta.costInr).toFixed(6));
+  }
+}
+
+const BASE_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: 'memory_recall',
     description:
@@ -223,36 +162,39 @@ const KOVA_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
     },
   },
   {
-    name: 'artifact_write',
+    name: 'session_search',
     description:
-      'Publish a structured deliverable (architecture spec, code module, comparison table, or execution plan) to the Artifact Studio.',
+      'Search across the user’s past Kova conversation sessions and mission summaries to recover prior context without bloating the prompt.',
     parameters: {
       type: Type.OBJECT,
       properties: {
-        title: {
+        query: {
           type: Type.STRING,
-          description: 'Clear title for the deliverable (max 140 chars).',
-        },
-        kind: {
-          type: Type.STRING,
-          description: 'One of: markdown, code, table, plan.',
-        },
-        language: {
-          type: Type.STRING,
-          description: 'Format or programming language (e.g., markdown, typescript, python, sql).',
-        },
-        content: {
-          type: Type.STRING,
-          description: 'Complete deliverable content.',
+          description: 'Keywords or topic to search across previous sessions.',
         },
       },
-      required: ['title', 'kind', 'content'],
+      required: ['query'],
+    },
+  },
+  {
+    name: 'skill_load',
+    description:
+      'Load the full SKILL.md operational instructions for a skill listed in the Available Skills Catalog (progressive disclosure).',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        slug: {
+          type: Type.STRING,
+          description: 'Exact slug of the skill from the Available Skills Catalog.',
+        },
+      },
+      required: ['slug'],
     },
   },
   {
     name: 'skill_create',
     description:
-      'Author a new reusable modular Skill (SOP) and register it directly into the user’s Skills Registry.',
+      'Author a new reusable modular Skill (SKILL.md playbook) and register it directly into the user’s Skills Registry.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -282,15 +224,70 @@ const KOVA_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'skill_update',
+    description:
+      'Evolve and refine an existing modular Skill’s instructions, description, or triggers based on new lessons learned.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        slug: {
+          type: Type.STRING,
+          description: 'Slug or name of the existing skill to update.',
+        },
+        description: {
+          type: Type.STRING,
+          description: 'Optional updated one-sentence summary.',
+        },
+        instructions: {
+          type: Type.STRING,
+          description: 'Full improved SKILL.md instructions replacing the prior version.',
+        },
+        triggers: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Optional updated list of trigger keywords.',
+        },
+      },
+      required: ['slug', 'instructions'],
+    },
+  },
+  {
+    name: 'artifact_write',
+    description:
+      'Publish a structured deliverable (architecture spec, code module, comparison table, or execution plan) to the Artifact Studio.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        title: {
+          type: Type.STRING,
+          description: 'Clear title for the deliverable (max 140 chars).',
+        },
+        kind: {
+          type: Type.STRING,
+          description: 'One of: markdown, code, table, plan.',
+        },
+        language: {
+          type: Type.STRING,
+          description: 'Format or programming language (e.g., markdown, typescript, python, sql).',
+        },
+        content: {
+          type: Type.STRING,
+          description: 'Complete deliverable content.',
+        },
+      },
+      required: ['title', 'kind', 'content'],
+    },
+  },
+  {
     name: 'sandbox_compute',
     description:
-      'Evaluate a deterministic mathematical or statistical expression safely. Supports + - * / ^ %, parentheses, pi, e, sqrt, abs, round, floor, ceil, pow, log, ln, min, max, sum, avg, median.',
+      'Evaluate a deterministic mathematical, physics, or statistical expression in <1ms. Supports + - * / ^ %, scientific notation (6.626e-34), trig (sin, cos, tan, asin, acos, atan, atan2, sinh, cosh, tanh, deg2rad, rad2deg), combinatorics (fact, ncr, npr, gcd, lcm), stats (min, max, sum, avg, median, stdev, variance), and SI physics constants (c, h, hbar, g_grav, g0, k_b, q_e, ev, m_e, m_p, m_n, n_a, r_gas, eps0, mu0, sigma_sb, atm, au, ly, pc, m_earth, r_earth, m_sun, pi, e, tau, phi).',
     parameters: {
       type: Type.OBJECT,
       properties: {
         expression: {
           type: Type.STRING,
-          description: 'Pure math expression, e.g. "(25000 * 12000 / 1000000) * 0.25".',
+          description: 'Pure math/physics expression, e.g. "sqrt(2 * g_grav * m_earth / r_earth)".',
         },
         label: {
           type: Type.STRING,
@@ -298,6 +295,63 @@ const KOVA_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
         },
       },
       required: ['expression'],
+    },
+  },
+  {
+    name: 'stem_solve',
+    description:
+      'Fast deterministic numerical solver (<1ms) for nonlinear equations f(x)=0 (root), definite integrals (integrate), 5-point derivatives (derivative), linear matrix systems Ax=b (linear_system), and quadratics (quadratic). Supports all scientific functions and SI physics constants.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        operation: {
+          type: Type.STRING,
+          description: 'One of: root, integrate, derivative, linear_system, quadratic.',
+        },
+        expression: {
+          type: Type.STRING,
+          description: 'Expression in variable (default "x"), required for root, integrate, derivative. Example: "x - 0.0934 * sin(x) - 1.2".',
+        },
+        variable: {
+          type: Type.STRING,
+          description: 'Variable symbol in expression (defaults to "x").',
+        },
+        min: {
+          type: Type.NUMBER,
+          description: 'Lower bound for root or integrate (a).',
+        },
+        max: {
+          type: Type.NUMBER,
+          description: 'Upper bound for root or integrate (b).',
+        },
+        x: {
+          type: Type.NUMBER,
+          description: 'Evaluation point x for derivative.',
+        },
+        matrix: {
+          type: Type.ARRAY,
+          items: { type: Type.ARRAY, items: { type: Type.NUMBER } },
+          description: 'Square coefficient matrix A (up to 10x10) for linear_system.',
+        },
+        rhs: {
+          type: Type.ARRAY,
+          items: { type: Type.NUMBER },
+          description: 'Right-hand side vector b for linear_system.',
+        },
+        a: {
+          type: Type.NUMBER,
+          description: 'Coefficient a (or lower integration bound) for quadratic.',
+        },
+        b: {
+          type: Type.NUMBER,
+          description: 'Coefficient b (or upper integration bound) for quadratic.',
+        },
+        c: {
+          type: Type.NUMBER,
+          description: 'Constant term c for quadratic.',
+        },
+      },
+      required: ['operation'],
     },
   },
   {
@@ -329,7 +383,56 @@ const KOVA_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
   },
 ];
 
-async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
+const DELEGATE_TASK_DECLARATION: FunctionDeclaration = {
+  name: 'delegate_task',
+  description:
+    'Spawn an isolated child Hermes-style subagent with a clean fresh context window to execute a focused subtask (research slice, risk audit, calculation, or draft section) and return a concise synthesis without bloating the main thread.',
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      goal: {
+        type: Type.STRING,
+        description: 'Specific self-contained objective for the isolated subagent.',
+      },
+      context: {
+        type: Type.STRING,
+        description: 'Essential context or constraints the subagent needs.',
+      },
+      depth: {
+        type: Type.STRING,
+        description: 'Reasoning budget for the subagent: LOW or MEDIUM (defaults to LOW to save tokens).',
+      },
+    },
+    required: ['goal'],
+  },
+};
+
+export const WEB_RESEARCH_DECLARATION: FunctionDeclaration = {
+  name: 'web_research',
+  description:
+    'Run a dedicated, high-precision live Google Search + URL Context sub-query to verify facts, check current library docs/APIs, compare primary sources, or inspect specific web URLs. Returns structured findings, citations, and exact search queries executed.',
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      query: {
+        type: Type.STRING,
+        description: 'Focused search objective or technical documentation question.',
+      },
+      urls: {
+        type: Type.ARRAY,
+        items: { type: Type.STRING },
+        description: 'Optional list of up to 3 specific https:// URLs to inspect via URL Context.',
+      },
+      focus: {
+        type: Type.STRING,
+        description: 'Optional focus angle, e.g. "official docs", "benchmarks", "latest release notes", "primary sources".',
+      },
+    },
+    required: ['query'],
+  },
+};
+
+export async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
   let attempt = 0;
   let lastError: unknown;
   while (attempt <= maxRetries) {
@@ -353,22 +456,134 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
   throw lastError;
 }
 
-function extractCitations(response: GenerateContentResponse): CitationLink[] {
-  const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
-  if (!Array.isArray(chunks)) return [];
-  const links: CitationLink[] = [];
-  for (const chunk of chunks) {
-    const rawUri = chunk?.web?.uri;
-    if (typeof rawUri !== 'string') continue;
-    const safeUri = sanitizeExternalUrl(rawUri);
-    if (!safeUri) continue;
-    const title =
-      typeof chunk?.web?.title === 'string' && chunk.web.title.trim()
-        ? chunk.web.title.trim().slice(0, 140)
-        : new URL(safeUri).hostname;
-    links.push({ title, uri: safeUri });
+export interface ExtractedGrounding {
+  citations: CitationLink[];
+  searchQueries: string[];
+  fetchedUrls: string[];
+}
+
+export function extractGroundingDetails(response: GenerateContentResponse): ExtractedGrounding {
+  const candidate = response.candidates?.[0] as
+    | {
+        groundingMetadata?: {
+          groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+          webSearchQueries?: unknown[];
+        };
+        urlContextMetadata?: {
+          urlMetadata?: Array<{ retrievedUrl?: string; urlRetrievalStatus?: string }>;
+        };
+      }
+    | undefined;
+
+  const citations: CitationLink[] = [];
+  const chunks = candidate?.groundingMetadata?.groundingChunks;
+  if (Array.isArray(chunks)) {
+    for (const chunk of chunks) {
+      const rawUri = chunk?.web?.uri;
+      if (typeof rawUri !== 'string') continue;
+      const safeUri = sanitizeExternalUrl(rawUri);
+      if (!safeUri) continue;
+      const title =
+        typeof chunk?.web?.title === 'string' && chunk.web.title.trim()
+          ? chunk.web.title.trim().slice(0, 140)
+          : new URL(safeUri).hostname;
+      citations.push({ title, uri: safeUri });
+    }
   }
-  return links;
+
+  const searchQueries: string[] = [];
+  const rawQueries = candidate?.groundingMetadata?.webSearchQueries;
+  if (Array.isArray(rawQueries)) {
+    for (const q of rawQueries) {
+      if (typeof q === 'string' && q.trim()) {
+        searchQueries.push(q.trim().slice(0, 160));
+      }
+    }
+  }
+
+  const fetchedUrls: string[] = [];
+  const rawUrlMeta = candidate?.urlContextMetadata?.urlMetadata;
+  if (Array.isArray(rawUrlMeta)) {
+    for (const entry of rawUrlMeta) {
+      if (typeof entry?.retrievedUrl !== 'string') continue;
+      const safeUrl = sanitizeExternalUrl(entry.retrievedUrl);
+      if (safeUrl) fetchedUrls.push(safeUrl);
+    }
+  }
+
+  return { citations, searchQueries, fetchedUrls };
+}
+
+export function sanitizeReferenceUrls(urls?: string[], max = 5): string[] {
+  if (!Array.isArray(urls)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of urls) {
+    if (typeof raw !== 'string') continue;
+    const safe = sanitizeExternalUrl(raw);
+    if (safe && !seen.has(safe)) {
+      seen.add(safe);
+      out.push(safe);
+      if (out.length >= max) break;
+    }
+  }
+  return out;
+}
+
+export async function runWebResearchSubquery(params: {
+  query: string;
+  urls?: string[];
+  focus?: string;
+}): Promise<{
+  summary: string;
+  citations: CitationLink[];
+  searchQueries: string[];
+  fetchedUrls: string[];
+  tokenUsage: TokenUsageSummary;
+}> {
+  assertWithinBudget();
+  const ai = getGeminiClient();
+  const safeUrls = sanitizeReferenceUrls(params.urls, 3);
+  const urlBlock =
+    safeUrls.length > 0
+      ? `\n\nInspect these specific reference URLs with urlContext:\n${safeUrls.map((u) => `- ${u}`).join('\n')}`
+      : '';
+  const focusBlock = params.focus?.trim() ? `\nFocus angle: ${params.focus.trim().slice(0, 120)}` : '';
+
+  const prompt = `Research Query: ${params.query.trim().slice(0, 600)}${focusBlock}${urlBlock}
+
+Provide a concise, factual, source-grounded brief with exact version numbers, dates, figures, or API signatures where relevant. Avoid filler.`;
+
+  const response = await withRetry(() =>
+    ai.models.generateContent({
+      model: PRIMARY_FREE_MODEL,
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      config: {
+        systemInstruction:
+          'You are Kova Deep Web Research sub-engine. Use Google Search and URL Context to verify primary sources and return concise, high-precision factual findings with exact dates, numbers, and API details.',
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        tools: [{ googleSearch: {} }, { urlContext: {} }] as never,
+      },
+    }),
+  );
+
+  const grounding = extractGroundingDetails(response);
+  const usage = extractUsageMetadata(response);
+  const recorded = recordGeminiUsage({
+    model: PRIMARY_FREE_MODEL,
+    promptTokens: usage.promptTokens,
+    outputTokens: usage.outputTokens,
+    thoughtTokens: usage.thoughtTokens,
+  });
+  usage.costInr = recorded.lastCostInr;
+
+  return {
+    summary: (response.text ?? '').trim().slice(0, 3500) || 'No web findings returned.',
+    citations: grounding.citations,
+    searchQueries: grounding.searchQueries,
+    fetchedUrls: Array.from(new Set([...safeUrls, ...grounding.fetchedUrls])),
+    tokenUsage: usage,
+  };
 }
 
 function normalizeStringArray(val: unknown, maxItems: number, maxLen: number): string[] {
@@ -380,66 +595,117 @@ function normalizeStringArray(val: unknown, maxItems: number, maxLen: number): s
     .slice(0, maxItems);
 }
 
+export interface AgentRunInternalOptions {
+  preloadedSkillSlugs?: string[];
+  isSubagent?: boolean;
+  maxTurns?: number;
+  skipHistory?: boolean;
+}
+
 export async function runKovaAgent(
   req: AgentRunRequest,
-  onEvent?: (event: string, data: unknown) => void,
+  options: AgentRunInternalOptions = {},
 ): Promise<AgentRunResponse> {
   const startedAt = Date.now();
+  assertWithinBudget();
   const ai = getGeminiClient();
   const thinkingDepth: ThinkingDepth = req.thinkingLevel in THINKING_MAP ? req.thinkingLevel : 'HIGH';
+  const isSubagent = Boolean(options.isSubagent);
+  const webSearchMode: WebSearchMode =
+    req.webSearchMode === 'off' || req.webSearchMode === 'live' || req.webSearchMode === 'deep'
+      ? req.webSearchMode
+      : req.enableWebSearch
+        ? 'live'
+        : 'off';
+  const referenceUrls = sanitizeReferenceUrls(req.referenceUrls, 5);
+  const maxTurns =
+    options.maxTurns ??
+    (isSubagent ? 3 : webSearchMode === 'deep' ? MAX_DEEP_SEARCH_TURNS : MAX_AGENT_TURNS);
+
+  const declarations: FunctionDeclaration[] = [...BASE_FUNCTION_DECLARATIONS];
+  if (!isSubagent) {
+    declarations.push(DELEGATE_TASK_DECLARATION);
+    if (webSearchMode !== 'off') {
+      declarations.push(WEB_RESEARCH_DECLARATION);
+    }
+  }
 
   const baseSystemInstruction = compileSystemInstruction({
     soul: req.soul,
     memories: req.memories,
     skills: req.skills,
     prompt: req.prompt,
+    preloadedSkillSlugs: options.preloadedSkillSlugs,
   });
+
+  const subagentSection = isSubagent
+    ? '\n\n# SUBAGENT ISOLATION MODE\nYou are an isolated child subagent spawned by Kova. Solve the specific delegated goal concisely and return high-signal findings. Do NOT spawn further subagents or duplicate artifacts unless explicitly asked.'
+    : '';
+
+  const deepSearchSection =
+    webSearchMode === 'deep' && !isSubagent
+      ? '\n\n# DEEP WEB RESEARCH PROTOCOL\nDeep Web Search mode is ACTIVE. Decompose complex or multi-part questions into 2–3 targeted `web_research` tool calls covering distinct angles (e.g., primary docs/specs, recent 2025/2026 updates, quantitative benchmarks or counter-evidence), cross-check numbers across sources, and present a clear, well-structured synthesis with inline [1], [2] source references.'
+      : webSearchMode === 'live' && !isSubagent
+        ? '\n\n# LIVE WEB SEARCH\nLive Google Search & URL Context are active. Verify current facts, API docs, prices, and recent releases via search grounding or `web_research` when helpful.'
+        : '';
 
   const contextSection = req.contextBrief?.trim()
     ? `\n\n# LIVE DEVICE, FOLDER, OR GOOGLE TASKS CONTEXT\n${req.contextBrief.trim().slice(0, 4000)}`
     : '';
-  const systemInstruction = `${baseSystemInstruction}${contextSection}`;
 
-  const tools: Array<Record<string, unknown>> = [
-    { functionDeclarations: KOVA_FUNCTION_DECLARATIONS },
-  ];
-  if (req.enableWebSearch) {
-    tools.unshift({ googleSearch: {} }, { urlContext: {} });
-  }
+  const systemInstruction = `${baseSystemInstruction}${subagentSection}${deepSearchSection}${contextSection}`;
 
-  const compacted = compactHistory(req.history, 16000, 6);
-  const recentHistory: Content[] = compacted.history.slice(-10).map((msg) => ({
-    role: msg.role === 'assistant' ? 'model' : 'user',
-    parts: [{ text: msg.content.slice(0, 8000) }],
-  }));
+  const recentHistory: Content[] =
+    isSubagent || options.skipHistory
+      ? []
+      : req.history.slice(-8).map((msg) => ({
+          role: msg.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: msg.content.slice(0, 4000) }],
+        }));
 
-  const budget = createBudgetState(12, 120000);
+  const userPromptText =
+    referenceUrls.length > 0
+      ? `${req.prompt}\n\n[Attached Reference URLs to inspect via URL Context]\n${referenceUrls
+          .map((u) => `- ${u}`)
+          .join('\n')}`
+      : req.prompt;
 
   const contents: Content[] = [
     ...recentHistory,
-    { role: 'user', parts: [{ text: req.prompt }] },
+    { role: 'user', parts: [{ text: userPromptText }] },
   ];
 
   const toolTraces: ToolTraceStep[] = [];
   const citationsMap = new Map<string, CitationLink>();
+  const searchQueriesSet = new Set<string>();
+  const fetchedUrlsSet = new Set<string>(referenceUrls);
   const mutations: AgentRunMutations = {
     newMemories: [],
     newArtifacts: [],
     newSkills: [],
+    updatedSkills: [],
     newAutomations: [],
     recalledMemoryIds: [],
+    loadedSkillSlugs: [...(options.preloadedSkillSlugs ?? [])],
+  };
+  const tokenUsage: TokenUsageSummary = {
+    promptTokens: 0,
+    outputTokens: 0,
+    thoughtTokens: 0,
+    totalTokens: 0,
+    costInr: 0,
   };
 
   let finalText = '';
   let activeModel = PRIMARY_FREE_MODEL;
-  let webSearchActive = req.enableWebSearch;
+  let webSearchActive = webSearchMode !== 'off' || referenceUrls.length > 0;
+  let subagentCalls = 0;
+  let webResearchCalls = 0;
 
-  for (let turn = 0; turn < MAX_AGENT_TURNS; turn++) {
-    onEvent?.('turn', { turn: turn + 1, maxTurns: MAX_AGENT_TURNS });
+  for (let turn = 0; turn < maxTurns; turn++) {
+    assertWithinBudget();
     const callModel = async (modelName: string, allowSearch: boolean) => {
-      const turnTools: Array<Record<string, unknown>> = [
-        { functionDeclarations: KOVA_FUNCTION_DECLARATIONS },
-      ];
+      const turnTools: Array<Record<string, unknown>> = [{ functionDeclarations: declarations }];
       if (allowSearch) {
         turnTools.unshift({ googleSearch: {} }, { urlContext: {} });
       }
@@ -475,11 +741,28 @@ export async function runKovaAgent(
       }
     }
 
-    for (const link of extractCitations(response)) {
+    const grounding = extractGroundingDetails(response);
+    for (const link of grounding.citations) {
       if (!citationsMap.has(link.uri)) {
         citationsMap.set(link.uri, link);
       }
     }
+    for (const q of grounding.searchQueries) {
+      searchQueriesSet.add(q);
+    }
+    for (const u of grounding.fetchedUrls) {
+      fetchedUrlsSet.add(u);
+    }
+
+    const turnUsage = extractUsageMetadata(response);
+    const recorded = recordGeminiUsage({
+      model: activeModel,
+      promptTokens: turnUsage.promptTokens,
+      outputTokens: turnUsage.outputTokens,
+      thoughtTokens: turnUsage.thoughtTokens,
+    });
+    turnUsage.costInr = recorded.lastCostInr;
+    addTokenUsage(tokenUsage, turnUsage);
 
     const modelContent = response.candidates?.[0]?.content;
     const functionCalls = response.functionCalls;
@@ -506,130 +789,14 @@ export async function runKovaAgent(
       let status: 'completed' | 'error' = 'completed';
 
       try {
-        const policy = evaluateToolPolicy(callName, 'allow_all' as ApprovalMode);
-        if (!policy.allowed) {
-          status = 'error';
-          label = `Blocked: ${callName}`;
-          outputSummary = policy.reason ?? 'Blocked by policy';
-          resultPayload = { error: outputSummary };
-          throw new Error(outputSummary);
-        }
-
-        const budgetCheck = recordTurnAndCheckLoop(budget, callName, args, JSON.stringify(args).length);
-        if (!budgetCheck.ok) {
-          status = 'error';
-          label = `Aborted: ${callName}`;
-          outputSummary = budgetCheck.reason ?? 'Budget or loop limit reached';
-          resultPayload = { error: outputSummary };
-          throw new Error(outputSummary);
-        }
-
         switch (callName) {
-          case 'sandbox_eval': {
-            const code = String(args.code ?? '');
-            const sb = runSandboxedJs(code, 1500);
-            label = sb.ok ? 'Executed JS in sandbox' : 'Sandbox execution error';
-            inputSummary = code.replace(/\s+/g, ' ').slice(0, 100);
-            outputSummary = sb.ok
-              ? (sb.result ?? 'undefined').slice(0, 220)
-              : (sb.error ?? 'Error').slice(0, 220);
-            if (!sb.ok) status = 'error';
-            resultPayload = { ...sb };
-            break;
-          }
-          case 'mcp_list_tools': {
-            const servers = listMcpServers();
-            label = `Listed ${servers.length} MCP server(s)`;
-            inputSummary = 'mcp_list_tools';
-            outputSummary = servers.map((s) => s.name).join(', ') || 'No MCP servers registered.';
-            resultPayload = { servers };
-            break;
-          }
-          case 'mcp_call': {
-            const serverName = String(args.serverName ?? '');
-            const toolName = String(args.toolName ?? '');
-            let parsedArgs: Record<string, unknown> = {};
-            if (typeof args.argumentsJson === 'string' && args.argumentsJson.trim()) {
-              parsedArgs = JSON.parse(args.argumentsJson) as Record<string, unknown>;
-            }
-            const mcpRes = await callMcpTool(serverName, toolName, parsedArgs);
-            label = mcpRes.ok ? `MCP: ${serverName}.${toolName}` : `MCP error: ${serverName}.${toolName}`;
-            inputSummary = `${serverName}.${toolName}`;
-            outputSummary = mcpRes.output.slice(0, 220);
-            if (!mcpRes.ok) status = 'error';
-            resultPayload = { ...mcpRes };
-            break;
-          }
-          case 'workspace_read_file': {
-            const fp = String(args.filePath ?? '');
-            const start = typeof args.startLine === 'number' ? args.startLine : 1;
-            const end = typeof args.endLine === 'number' ? args.endLine : 200;
-            const res = await workspaceReadFile(fp, start, end);
-            label = res.ok ? `Read ${fp}` : `Read failed: ${fp}`;
-            inputSummary = `${fp} (${start}-${end})`;
-            outputSummary = res.ok ? `${res.totalLines} total lines` : (res.error ?? 'Error');
-            if (!res.ok) status = 'error';
-            resultPayload = { ...res };
-            break;
-          }
-          case 'workspace_write_file': {
-            const fp = String(args.filePath ?? '');
-            const content = String(args.content ?? '');
-            const res = await workspaceWriteFile(fp, content);
-            label = res.ok ? `Wrote ${fp}` : `Write failed: ${fp}`;
-            inputSummary = fp;
-            outputSummary = res.ok ? `${res.bytesWritten} bytes` : (res.error ?? 'Error');
-            if (!res.ok) status = 'error';
-            resultPayload = { ...res };
-            break;
-          }
-          case 'workspace_run_command': {
-            const cmd = String(args.command ?? '');
-            const res = await workspaceRunCommand(cmd);
-            label = res.ok ? `Ran: ${cmd.slice(0, 40)}` : `Command failed (${res.exitCode})`;
-            inputSummary = cmd.slice(0, 100);
-            outputSummary = (res.stdout || res.stderr || '').slice(0, 220);
-            if (!res.ok) status = 'error';
-            resultPayload = { ...res };
-            break;
-          }
-          case 'verify_workspace': {
-            const res = await runVerificationSuite();
-            label = res.passed ? 'Workspace verification passed' : 'Workspace verification failed';
-            inputSummary = 'npm run lint';
-            outputSummary = res.checks.map((c) => `${c.name}: ${c.passed ? 'PASS' : 'FAIL'}`).join(', ');
-            if (!res.passed) status = 'error';
-            resultPayload = { ...res };
-            break;
-          }
-          case 'spawn_subagent': {
-            const role = String(args.role ?? 'Specialist').slice(0, 60);
-            const task = String(args.task ?? '').slice(0, 4000);
-            const subRes = await runKovaAgent({
-              ...req,
-              sessionId: `${req.sessionId}_sub_${Date.now()}`,
-              prompt: `[Subagent Role: ${role}]\n${task}`,
-              history: [],
-              thinkingLevel: 'MEDIUM',
-              enableWebSearch: false,
-            });
-            label = `Subagent (${role}) completed`;
-            inputSummary = task.slice(0, 100);
-            outputSummary = subRes.text.slice(0, 220);
-            resultPayload = {
-              role,
-              output: redactSecrets(subRes.text),
-              toolsUsed: subRes.toolTrace?.length ?? 0,
-            };
-            break;
-          }
           case 'memory_recall': {
             const query = String(args.query ?? '').trim();
             const rawCat = typeof args.category === 'string' ? args.category.toLowerCase() : undefined;
             const cat = VALID_MEMORY_CATEGORIES.includes(rawCat as MemoryCategory)
               ? (rawCat as MemoryCategory)
               : undefined;
-            const ranked = await rankMemoriesHybrid(ai, req.memories, query, cat, 6);
+            const ranked = rankRelevantMemories(req.memories, query, cat, 6);
             for (const item of ranked) {
               if (!mutations.recalledMemoryIds.includes(item.memory.id)) {
                 mutations.recalledMemoryIds.push(item.memory.id);
@@ -676,26 +843,42 @@ export async function runKovaAgent(
             break;
           }
 
-          case 'artifact_write': {
-            const title = String(args.title ?? '').trim().slice(0, BLUEPRINT_LIMITS.ARTIFACT_TITLE_MAX);
-            const content = String(args.content ?? '').trim().slice(0, BLUEPRINT_LIMITS.ARTIFACT_CONTENT_MAX);
-            const rawKind = String(args.kind ?? 'markdown').toLowerCase();
-            const kind: ArtifactKind = (['markdown', 'code', 'table', 'plan'] as const).includes(
-              rawKind as ArtifactKind,
-            )
-              ? (rawKind as ArtifactKind)
-              : 'markdown';
-            const language = String(args.language ?? (kind === 'code' ? 'typescript' : 'markdown'))
-              .trim()
-              .slice(0, BLUEPRINT_LIMITS.ARTIFACT_LANG_MAX);
-            if (!title || !content) {
-              throw new Error('artifact_write requires both title and content');
+          case 'session_search': {
+            const query = String(args.query ?? '').trim();
+            const index = Array.isArray(req.sessionIndex) ? req.sessionIndex : [];
+            const matches = rankSessionHistory(index, query, 5);
+            label = `Searched past sessions: ${matches.length} ${matches.length === 1 ? 'match' : 'matches'}`;
+            inputSummary = `query: "${query.slice(0, 80)}"`;
+            outputSummary =
+              matches.length > 0
+                ? matches.map((m) => m.title).join(' · ').slice(0, 220)
+                : 'No matching past sessions.';
+            resultPayload = { matches };
+            break;
+          }
+
+          case 'skill_load': {
+            const rawSlug = String(args.slug ?? '').trim().toLowerCase();
+            const normalizedSlug = slugifySkillName(rawSlug);
+            const found = req.skills.find(
+              (s) => s.slug.toLowerCase() === rawSlug || s.slug.toLowerCase() === normalizedSlug,
+            );
+            if (!found) {
+              throw new Error(`Skill "${rawSlug}" not found in Skills Registry.`);
             }
-            mutations.newArtifacts.push({ title, kind, language, content });
-            label = `Published artifact: ${title.slice(0, 48)}`;
-            inputSummary = `${kind} (${language}) · ${title}`;
-            outputSummary = `Published to Artifact Studio (${content.length.toLocaleString('en-US')} chars)`;
-            resultPayload = { published: true, title, kind, language, characters: content.length };
+            if (!mutations.loadedSkillSlugs?.includes(found.slug)) {
+              mutations.loadedSkillSlugs?.push(found.slug);
+            }
+            label = `Loaded skill SOP: ${found.name}`;
+            inputSummary = `slug: ${found.slug}`;
+            outputSummary = `Disclosed ${found.instructions.length} chars of SKILL.md`;
+            resultPayload = {
+              slug: found.slug,
+              name: found.name,
+              category: found.category,
+              triggers: found.triggers,
+              instructions: found.instructions,
+            };
             break;
           }
 
@@ -725,11 +908,77 @@ export async function runKovaAgent(
             break;
           }
 
+          case 'skill_update': {
+            const rawSlug = String(args.slug ?? '').trim();
+            const targetSlug = slugifySkillName(rawSlug);
+            const existing = req.skills.find(
+              (s) =>
+                s.slug.toLowerCase() === rawSlug.toLowerCase() ||
+                s.slug.toLowerCase() === targetSlug,
+            );
+            const instructions = String(args.instructions ?? '')
+              .trim()
+              .slice(0, BLUEPRINT_LIMITS.SKILL_INSTRUCTIONS_MAX);
+            if (!existing || !instructions) {
+              throw new Error(
+                existing
+                  ? 'skill_update requires non-empty updated instructions'
+                  : `Skill "${rawSlug}" not found to update`,
+              );
+            }
+            const description =
+              typeof args.description === 'string' && args.description.trim()
+                ? args.description.trim().slice(0, BLUEPRINT_LIMITS.SKILL_DESC_MAX)
+                : undefined;
+            const triggers = Array.isArray(args.triggers)
+              ? normalizeStringArray(
+                  args.triggers,
+                  BLUEPRINT_LIMITS.SKILL_TRIGGERS_MAX,
+                  BLUEPRINT_LIMITS.SKILL_TRIGGER_LEN_MAX,
+                )
+              : undefined;
+            mutations.updatedSkills.push({
+              slug: existing.slug,
+              description,
+              instructions,
+              triggers,
+            });
+            label = `Evolved skill: ${existing.name}`;
+            inputSummary = `slug: ${existing.slug}`;
+            outputSummary = `Updated SKILL.md (${instructions.length} chars)`;
+            resultPayload = { updated: true, slug: existing.slug };
+            break;
+          }
+
+          case 'artifact_write': {
+            const title = String(args.title ?? '').trim().slice(0, BLUEPRINT_LIMITS.ARTIFACT_TITLE_MAX);
+            const content = String(args.content ?? '').trim().slice(0, BLUEPRINT_LIMITS.ARTIFACT_CONTENT_MAX);
+            const rawKind = String(args.kind ?? 'markdown').toLowerCase();
+            const kind: ArtifactKind = (['markdown', 'code', 'table', 'plan'] as const).includes(
+              rawKind as ArtifactKind,
+            )
+              ? (rawKind as ArtifactKind)
+              : 'markdown';
+            const language = String(args.language ?? (kind === 'code' ? 'typescript' : 'markdown'))
+              .trim()
+              .slice(0, BLUEPRINT_LIMITS.ARTIFACT_LANG_MAX);
+            if (!title || !content) {
+              throw new Error('artifact_write requires both title and content');
+            }
+            mutations.newArtifacts.push({ title, kind, language, content });
+            label = `Published artifact: ${title.slice(0, 48)}`;
+            inputSummary = `${kind} (${language}) · ${title}`;
+            outputSummary = `Published to Artifact Studio (${content.length.toLocaleString('en-US')} chars)`;
+            resultPayload = { published: true, title, kind, language, characters: content.length };
+            break;
+          }
+
           case 'sandbox_compute': {
             const expression = String(args.expression ?? '').trim();
-            const calcLabel = typeof args.label === 'string' && args.label.trim()
-              ? args.label.trim().slice(0, 80)
-              : 'Evaluated formula';
+            const calcLabel =
+              typeof args.label === 'string' && args.label.trim()
+                ? args.label.trim().slice(0, 80)
+                : 'Evaluated formula';
             const computed = evaluateExpression(expression);
             label = `${calcLabel}: ${computed.formatted}`;
             inputSummary = computed.expression.slice(0, 140);
@@ -739,6 +988,62 @@ export async function runKovaAgent(
               value: computed.value,
               formatted: computed.formatted,
             };
+            break;
+          }
+
+          case 'stem_solve': {
+            const op = String(args.operation ?? '').trim().toLowerCase();
+            const variable = typeof args.variable === 'string' ? args.variable : 'x';
+            if (op === 'root') {
+              const expression = String(args.expression ?? '').trim();
+              const min = Number(args.min ?? args.a);
+              const max = Number(args.max ?? args.b);
+              const solved = solveEquationRoot({ expression, variable, min, max });
+              label = `Root solved: ${variable} = ${solved.formatted}`;
+              inputSummary = `f(${variable}) = ${expression.slice(0, 90)} on [${min}, ${max}]`;
+              outputSummary = `${variable} = ${solved.formatted} (residual ${solved.residual.toExponential(2)}, ${solved.iterations} iters)`;
+              resultPayload = { operation: op, ...solved };
+            } else if (op === 'integrate') {
+              const expression = String(args.expression ?? '').trim();
+              const a = Number(args.min ?? args.a);
+              const b = Number(args.max ?? args.b);
+              const solved = integrateDefinite({ expression, variable, a, b });
+              label = `Integral solved: ${solved.formatted}`;
+              inputSummary = `∫(${expression.slice(0, 80)}) d${variable} on [${a}, ${b}]`;
+              outputSummary = `= ${solved.formatted} (${solved.steps} Simpson intervals)`;
+              resultPayload = { operation: op, ...solved };
+            } else if (op === 'derivative') {
+              const expression = String(args.expression ?? '').trim();
+              const x = Number(args.x);
+              const solved = differentiateAt({ expression, variable, x });
+              label = `Derivative solved: ${solved.formatted}`;
+              inputSummary = `d/d${variable}(${expression.slice(0, 80)}) at ${variable}=${x}`;
+              outputSummary = `= ${solved.formatted}`;
+              resultPayload = { operation: op, ...solved };
+            } else if (op === 'linear_system') {
+              const matrix = Array.isArray(args.matrix)
+                ? args.matrix.map((row) => (Array.isArray(row) ? row.map(Number) : []))
+                : [];
+              const rhs = Array.isArray(args.rhs) ? args.rhs.map(Number) : [];
+              const solved = solveLinearSystem({ matrix, rhs });
+              label = `Linear system solved (${rhs.length}×${rhs.length})`;
+              inputSummary = `${rhs.length}×${rhs.length} Ax = b`;
+              outputSummary = `[${solved.formatted.join(', ')}]`;
+              resultPayload = { operation: op, ...solved };
+            } else if (op === 'quadratic') {
+              const a = Number(args.a);
+              const b = Number(args.b);
+              const c = Number(args.c);
+              const solved = solveQuadratic({ a, b, c });
+              label = `Quadratic solved: ${solved.roots.join(', ')}`;
+              inputSummary = `${a}x² + ${b}x + ${c} = 0`;
+              outputSummary = `${solved.type}: [${solved.roots.join(', ')}]`;
+              resultPayload = { operation: op, ...solved };
+            } else {
+              throw new Error(
+                `Unsupported stem_solve operation "${op}". Use root, integrate, derivative, linear_system, or quadratic.`,
+              );
+            }
             break;
           }
 
@@ -764,6 +1069,96 @@ export async function runKovaAgent(
             break;
           }
 
+          case 'delegate_task': {
+            if (isSubagent) {
+              throw new Error('Nested subagent delegation is blocked to prevent unbounded recursion.');
+            }
+            if (subagentCalls >= MAX_SUBAGENT_CALLS) {
+              throw new Error(`Maximum of ${MAX_SUBAGENT_CALLS} isolated subagents per mission reached.`);
+            }
+            subagentCalls += 1;
+            const goal = String(args.goal ?? '').trim().slice(0, 2000);
+            const context = typeof args.context === 'string' ? args.context.trim().slice(0, 2500) : '';
+            const rawDepth = String(args.depth ?? 'LOW').toUpperCase();
+            const subDepth: ThinkingDepth = rawDepth === 'MEDIUM' ? 'MEDIUM' : 'LOW';
+            if (!goal) {
+              throw new Error('delegate_task requires a non-empty goal');
+            }
+
+            const subRes = await runKovaAgent(
+              {
+                ...req,
+                prompt: context ? `${goal}\n\nSubtask Context:\n${context}` : goal,
+                history: [],
+                thinkingLevel: subDepth,
+              },
+              { isSubagent: true, maxTurns: 3, skipHistory: true },
+            );
+
+            addTokenUsage(tokenUsage, subRes.tokenUsage);
+            for (const c of subRes.citations) {
+              if (!citationsMap.has(c.uri)) citationsMap.set(c.uri, c);
+            }
+            for (const memId of subRes.mutations.recalledMemoryIds) {
+              if (!mutations.recalledMemoryIds.includes(memId)) {
+                mutations.recalledMemoryIds.push(memId);
+              }
+            }
+            mutations.newMemories.push(...subRes.mutations.newMemories);
+
+            const subTok = subRes.tokenUsage?.totalTokens ?? 0;
+            label = `Subagent #${subagentCalls} (${subDepth.toLowerCase()}): ${goal.slice(0, 44)}`;
+            inputSummary = `Isolated context · ${subDepth} depth`;
+            outputSummary = `${subRes.reply.replace(/\s+/g, ' ').slice(0, 160)} (${subTok.toLocaleString('en-US')} tok)`;
+            resultPayload = {
+              subagentId: `sub_${subagentCalls}`,
+              depth: subDepth,
+              modelUsed: subRes.modelUsed,
+              tokensUsed: subTok,
+              findings: subRes.reply,
+              toolStepsCount: subRes.toolTraces.length,
+            };
+            break;
+          }
+
+          case 'web_research': {
+            if (webResearchCalls >= MAX_WEB_RESEARCH_CALLS) {
+              throw new Error(`Maximum of ${MAX_WEB_RESEARCH_CALLS} web_research calls per mission reached.`);
+            }
+            webResearchCalls += 1;
+            const query = String(args.query ?? '').trim();
+            if (!query) {
+              throw new Error('web_research requires a non-empty query');
+            }
+            const focus = typeof args.focus === 'string' ? args.focus.trim() : undefined;
+            const urls = Array.isArray(args.urls)
+              ? args.urls.filter((u): u is string => typeof u === 'string')
+              : [];
+
+            const research = await runWebResearchSubquery({ query, urls, focus });
+            addTokenUsage(tokenUsage, research.tokenUsage);
+            for (const c of research.citations) {
+              if (!citationsMap.has(c.uri)) citationsMap.set(c.uri, c);
+            }
+            for (const q of research.searchQueries) {
+              searchQueriesSet.add(q);
+            }
+            for (const u of research.fetchedUrls) {
+              fetchedUrlsSet.add(u);
+            }
+
+            label = `Web Research #${webResearchCalls}: ${query.slice(0, 56)}`;
+            inputSummary = `${focus ? `[${focus}] ` : ''}${query.slice(0, 100)}`;
+            outputSummary = `${research.citations.length} source(s) · ${research.summary.replace(/\s+/g, ' ').slice(0, 140)}`;
+            resultPayload = {
+              summary: research.summary,
+              citations: research.citations.slice(0, 8),
+              searchQueries: research.searchQueries,
+              fetchedUrls: research.fetchedUrls,
+            };
+            break;
+          }
+
           default: {
             status = 'error';
             label = `Unsupported tool: ${callName}`;
@@ -773,8 +1168,11 @@ export async function runKovaAgent(
           }
         }
       } catch (err) {
-        status = 'error';
         const message = err instanceof Error ? err.message : String(err);
+        if (message.includes('BUDGET_LIMIT_REACHED')) {
+          throw err;
+        }
+        status = 'error';
         label = `Tool error (${callName})`;
         inputSummary = JSON.stringify(args).slice(0, 120);
         outputSummary = message.slice(0, 200);
@@ -811,13 +1209,19 @@ export async function runKovaAgent(
       'Execution completed across the requested tools. Review the Execution Trace and Artifact Studio for the generated outputs.';
   }
 
-  const citations = Array.from(citationsMap.values()).slice(0, 12);
-  if (citations.length > 0) {
+  const citations = Array.from(citationsMap.values()).slice(0, 16);
+  const searchQueries = Array.from(searchQueriesSet).slice(0, 12);
+  const fetchedUrls = Array.from(fetchedUrlsSet).slice(0, 10);
+
+  if ((citations.length > 0 || searchQueries.length > 0) && !isSubagent) {
     toolTraces.unshift({
       id: generateEntityId('trace'),
-      toolName: 'web_search',
-      label: `Grounded with ${citations.length} live web ${citations.length === 1 ? 'source' : 'sources'}`,
-      inputSummary: 'Google Search & URL Context grounding',
+      toolName: webSearchMode === 'deep' ? 'deep_web_search' : 'web_search',
+      label: `${webSearchMode === 'deep' ? 'Deep Research' : 'Grounded'} with ${citations.length} live web ${citations.length === 1 ? 'source' : 'sources'}${searchQueries.length > 0 ? ` (${searchQueries.length} queries)` : ''}`,
+      inputSummary:
+        searchQueries.length > 0
+          ? searchQueries.slice(0, 3).join(' · ').slice(0, 180)
+          : 'Google Search & URL Context grounding',
       outputSummary: citations
         .slice(0, 3)
         .map((c) => c.title)
@@ -832,9 +1236,14 @@ export async function runKovaAgent(
     reply: finalText,
     modelUsed: activeModel,
     thinkingLevel: thinkingDepth,
+    executionMode: req.executionMode ?? 'standard',
+    webSearchMode,
     durationMs: Math.max(1, Date.now() - startedAt),
     toolTraces,
     citations,
+    searchQueries,
+    fetchedUrls,
     mutations,
+    tokenUsage,
   };
 }

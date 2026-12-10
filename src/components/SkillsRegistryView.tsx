@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Download, FileUp, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
+import { parseSkillMarkdown, serializeSkillMarkdown } from '../lib/agentEngine';
+import { HERMES_STARTER_SKILLS } from '../lib/starterSkills';
 import type { AgentSkill, SkillCategory } from '../lib/types';
 
 const SKILL_TABS: Array<{ value: 'all' | SkillCategory; label: string }> = [
@@ -50,6 +52,10 @@ export function SkillsRegistryView({
   const [categoryFilter, setCategoryFilter] = useState<'all' | SkillCategory>('all');
   const [editingSkill, setEditingSkill] = useState<AgentSkill | null>(null);
   const [localModalOpen, setLocalModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importMarkdown, setImportMarkdown] = useState('');
+  const [importError, setImportError] = useState<string | null>(null);
+  const [starterHubOpen, setStarterHubOpen] = useState(false);
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -60,6 +66,7 @@ export function SkillsRegistryView({
   const [formError, setFormError] = useState<string | null>(null);
 
   const isModalVisible = externalModalOpen || localModalOpen;
+  const installedSlugs = useMemo(() => new Set(skills.map((s) => s.slug.toLowerCase())), [skills]);
 
   const openCreateModal = () => {
     setEditingSkill(null);
@@ -122,6 +129,53 @@ export function SkillsRegistryView({
     closeModal();
   };
 
+  const handleExportSkillMd = (skill: AgentSkill) => {
+    const md = serializeSkillMarkdown(skill);
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${skill.slug}.SKILL.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportSkillMd = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = parseSkillMarkdown(importMarkdown);
+    if (!parsed.ok || !parsed.data) {
+      setImportError(parsed.error || 'Unable to parse SKILL.md frontmatter.');
+      return;
+    }
+    const res = onAddSkill({
+      name: parsed.data.name,
+      description: parsed.data.description,
+      instructions: parsed.data.instructions,
+      category: parsed.data.category,
+      triggers: parsed.data.triggers,
+    });
+    if (!res.ok) {
+      setImportError(res.error || 'Unable to save imported skill.');
+      return;
+    }
+    setImportMarkdown('');
+    setImportError(null);
+    setImportModalOpen(false);
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setImportMarkdown(reader.result);
+        setImportError(null);
+      }
+    };
+    reader.readAsText(file);
+  };
+
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return skills.filter((s) => {
@@ -145,13 +199,94 @@ export function SkillsRegistryView({
               Skills Registry
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-              Modular operational playbooks injected dynamically when trigger phrases match your mission.
+              Open <span className="font-mono">SKILL.md</span> playbooks disclosed progressively on demand to save prompt tokens.
             </p>
           </div>
-          <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-            {skills.filter((s) => s.enabled).length} of {skills.length} skills active
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setStarterHubOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
+              Starter Hub
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setImportError(null);
+                setImportModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+            >
+              <FileUp className="w-3.5 h-3.5" aria-hidden="true" />
+              Import SKILL.md
+            </button>
+            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums pl-1">
+              {skills.filter((s) => s.enabled).length}/{skills.length} active
+            </span>
           </div>
         </div>
+
+        {/* Starter Hermes & Harness² Skills Hub */}
+        {starterHubOpen && (
+          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Hermes & Harness² Starter Pack
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Install battle-tested agent playbooks with 1 click. Loaded on demand via progressive disclosure.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStarterHubOpen(false)}
+                aria-label="Close starter hub"
+                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {HERMES_STARTER_SKILLS.map((tpl) => {
+                const alreadyInstalled = installedSlugs.has(tpl.slug.toLowerCase());
+                return (
+                  <div
+                    key={tpl.slug}
+                    className="p-3.5 rounded-lg bg-[#F8F9FA] dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        {tpl.name}
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                        {tpl.description}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={alreadyInstalled}
+                      onClick={() =>
+                        onAddSkill({
+                          name: tpl.name,
+                          description: tpl.description,
+                          instructions: tpl.instructions,
+                          category: tpl.category,
+                          triggers: tpl.triggers,
+                        })
+                      }
+                      className="px-2.5 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white"
+                    >
+                      {alreadyInstalled ? 'Installed' : 'Install'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Search & Filter */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -199,7 +334,7 @@ export function SkillsRegistryView({
               No matching skills found
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-              Create a custom skill playbook or adjust your category filter.
+              Create a custom skill playbook, import a SKILL.md file, or browse the Starter Hub.
             </p>
             <button
               type="button"
@@ -263,7 +398,16 @@ export function SkillsRegistryView({
                   <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                     {skill.instructions.length.toLocaleString('en-US')} chars SOP
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleExportSkillMd(skill)}
+                      aria-label={`Export ${skill.name} as SKILL.md`}
+                      className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      .md
+                    </button>
                     <button
                       type="button"
                       onClick={() => openEditModal(skill)}
@@ -428,6 +572,82 @@ export function SkillsRegistryView({
                   className="px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors cursor-pointer"
                 >
                   {editingSkill ? 'Update Skill' : 'Register Skill'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Import SKILL.md Modal */}
+      {importModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="import-skill-title"
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800">
+              <h2
+                id="import-skill-title"
+                className="text-base font-semibold text-slate-900 dark:text-slate-100"
+              >
+                Import Open SKILL.md
+              </h2>
+              <button
+                type="button"
+                onClick={() => setImportModalOpen(false)}
+                aria-label="Close import modal"
+                className="p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <form onSubmit={handleImportSkillMd} className="p-6 space-y-4">
+              {importError && (
+                <p
+                  role="alert"
+                  className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg px-3 py-2"
+                >
+                  {importError}
+                </p>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  Upload `.md` file or paste SKILL.md below
+                </label>
+                <input
+                  type="file"
+                  accept=".md,.txt,text/markdown"
+                  onChange={handleFileUpload}
+                  className="block w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border file:border-slate-300 dark:file:border-slate-700 file:text-xs file:font-medium file:bg-slate-50 dark:file:bg-slate-800 file:text-slate-700 dark:file:text-slate-200 cursor-pointer"
+                />
+              </div>
+
+              <textarea
+                rows={9}
+                value={importMarkdown}
+                onChange={(e) => setImportMarkdown(e.target.value)}
+                placeholder={`---\nname: "Architecture Reviewer"\ndescription: "Reviews API boundaries and latency budgets."\ncategory: "engineering"\ntriggers: ["architecture", "api", "review"]\n---\n\n1. Inspect boundaries...\n2. Identify risks...`}
+                className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+              />
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setImportModalOpen(false)}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer"
+                >
+                  Import Skill
                 </button>
               </div>
             </form>

@@ -3,13 +3,15 @@ import {
   MAX_MINI_HTML_BYTES,
   VALID_MINI_CATEGORIES,
   type MiniCategory,
-} from '../src/lib/miniSandbox';
+} from '../src/lib/miniSandbox.ts';
 import {
+  extractUsageMetadata,
   FALLBACK_FREE_MODEL,
   getGeminiClient,
   isQuotaExceededError,
   PRIMARY_FREE_MODEL,
-} from './agentRunner';
+} from './agentRunner.ts';
+import { assertWithinBudget, recordGeminiUsage } from './budgetGuard.ts';
 
 export interface MiniGenerateRequest {
   prompt: string;
@@ -80,6 +82,7 @@ export async function generateMiniApp(
     ? `Modify and upgrade the existing Mini app "${req.existingName || 'Current Mini'}" according to this request:\n${prompt}\n\nExisting HTML:\n${existingHtml}`
     : `Build an interactive, self-contained Mini app for:\n${prompt}`;
 
+  assertWithinBudget();
   const ai = getGeminiClient();
 
   const runWithModel = async (modelName: string) =>
@@ -105,6 +108,14 @@ export async function generateMiniApp(
       throw err;
     }
   }
+
+  const tokenUsage = extractUsageMetadata(response);
+  recordGeminiUsage({
+    model: usedModel,
+    promptTokens: tokenUsage.promptTokens,
+    outputTokens: tokenUsage.outputTokens,
+    thoughtTokens: tokenUsage.thoughtTokens,
+  });
 
   const rawText = (response.text ?? '{}').trim();
   let parsed: Record<string, unknown> = {};
