@@ -19,6 +19,10 @@ import {
   defaultScheduleLabel,
 } from '../src/lib/agentEngine';
 import { evaluateExpression } from '../src/lib/safeMath';
+import { compactHistory, createBudgetState, recordTurnAndCheckLoop } from './harness/compaction';
+import { callMcpTool, listMcpServers } from './harness/mcpBridge';
+import { evaluateToolPolicy, redactSecrets, type ApprovalMode } from './harness/policy';
+import { runSandboxedJs } from './harness/sandbox';
 import type {
   AgentRunMutations,
   AgentRunRequest,
@@ -71,6 +75,42 @@ export function isQuotaExceededError(err: unknown): boolean {
 }
 
 const KOVA_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
+  {
+    name: 'sandbox_eval',
+    description:
+      'Execute pure JavaScript code in an isolated, timeout-protected VM sandbox to verify algorithms, parse data, or run calculations.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        code: {
+          type: Type.STRING,
+          description: 'JavaScript code to execute. Return or console.log the result.',
+        },
+      },
+      required: ['code'],
+    },
+  },
+  {
+    name: 'mcp_list_tools',
+    description: 'List all registered external MCP (Model Context Protocol) servers available to Kova.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {},
+    },
+  },
+  {
+    name: 'mcp_call',
+    description: 'Invoke a tool on a registered external MCP server.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        serverName: { type: Type.STRING, description: 'Registered MCP server name.' },
+        toolName: { type: Type.STRING, description: 'Tool name on that MCP server.' },
+        argumentsJson: { type: Type.STRING, description: 'JSON-encoded arguments object.' },
+      },
+      required: ['serverName', 'toolName'],
+    },
+  },
   {
     name: 'memory_recall',
     description:

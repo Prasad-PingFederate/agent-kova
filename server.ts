@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import { runKovaAgent } from './server/agentRunner';
+import { listMcpServers, registerMcpServer } from './server/harness/mcpBridge';
 import { generateMiniApp } from './server/miniGenerator';
 import { analyzeDeviceFrame } from './server/visionAnalyzer';
 import { formatAgentApiError } from './src/lib/agentEngine';
@@ -84,6 +85,67 @@ async function startServer() {
       console.error('[Kova Agent API Error]', err instanceof Error ? err.message : String(err));
       res.status(formatted.status).json({ error: formatted.message });
     }
+  });
+
+  app.post('/api/agent/stream', async (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const sendEvent = (event: string, data: unknown) => {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    try {
+      const body = req.body as Partial<AgentRunRequest>;
+      if (!body || typeof body.prompt !== 'string' || !body.prompt.trim() || !body.soul) {
+        sendEvent('error', { error: 'Valid prompt and soul configuration are required.' });
+        res.end();
+        return;
+      }
+
+      sendEvent('status', { phase: 'running', message: 'Kova harness started' });
+      const result = await runKovaAgent({
+        sessionId: typeof body.sessionId === 'string' ? body.sessionId.slice(0, 128) : 'default',
+        prompt: body.prompt.trim(),
+        history: Array.isArray(body.history) ? body.history.slice(-12) : [],
+        soul: body.soul,
+        memories: Array.isArray(body.memories) ? body.memories.slice(0, 100) : [],
+        skills: Array.isArray(body.skills) ? body.skills.slice(0, 50) : [],
+        thinkingLevel: body.thinkingLevel ?? 'HIGH',
+        enableWebSearch: Boolean(body.enableWebSearch),
+        contextBrief: body.contextBrief,
+      });
+
+      for (const step of result.toolTrace ?? []) {
+        sendEvent('tool', step);
+      }
+      sendEvent('final', result);
+      res.end();
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      sendEvent('error', { error: formatted.message, status: formatted.status });
+      res.end();
+    }
+  });
+
+  app.get('/api/mcp/servers', (_req, res) => {
+    res.json({ servers: listMcpServers() });
+  });
+
+  app.post('/api/mcp/servers', (req, res) => {
+    const { name, url, headers } = req.body ?? {};
+    if (typeof name !== 'string' || !name.trim() || typeof url !== 'string' || !url.trim()) {
+      res.status(400).json({ error: 'Both name and url are required.' });
+      return;
+    }
+    registerMcpServer({
+      name: name.trim(),
+      url: url.trim(),
+      headers: typeof headers === 'object' && headers ? headers : undefined,
+    });
+    res.json({ ok: true, servers: listMcpServers() });
   });
 
   app.post('/api/agent/monitor', async (req, res) => {
