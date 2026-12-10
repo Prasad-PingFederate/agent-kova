@@ -13,6 +13,7 @@ export type ArtifactKind = 'markdown' | 'code' | 'table' | 'plan';
 export type WorkspaceView =
   | 'workspace'
   | 'code'
+  | 'sales'
   | 'minis'
   | 'monitor'
   | 'decisions'
@@ -601,4 +602,91 @@ export interface CompactionResponse {
   durationMs: number;
   tokenUsage?: TokenUsageSummary;
 }
+
+export type SalesStage =
+  | 'new'
+  | 'researched'
+  | 'contacted'
+  | 'followup'
+  | 'meeting'
+  | 'won'
+  | 'lost';
+
+export type SalesOutreachChannel = 'email' | 'followup_1' | 'followup_2' | 'linkedin' | 'call_script';
+
+export type SalesRunAction = 'prospect' | 'research' | 'outreach' | 'objections';
+
+export interface SalesOfferProfile {
+  productName: string;
+  valueProposition: string;
+  targetIcp: string;
+  geography: string;
+  pricePoint: string;
+  senderName: string;
+  senderRole: string;
+  bookingLink: string;
+}
+
+export interface SalesObjectionCounter {
+  objection: string;
+  rebuttal: string;
+}
+
+export interface SalesResearchDossier {
+  summary: string;
+  goodPoints: string[];
+  gapsAndCons: string[];
+  buyingSignals: string[];
+  techAndPricingNotes: string[];
+  recommendedHook: string;
+  objections: SalesObjectionCounter[];
+  sources: CitationLink[];
+  researchedAt: string;
+}
+
+export interface SalesOutreachTouch {
+  id: string;
+  channel: SalesOutreachChannel;
+  label: string;
+  dayOffset: number;
+  subject: string;
+  body: string;
+  sentAt?: string;
+}
+
+export interface SalesLead {
+  id: string;
+  companyName: string;
+  websiteUrl: string;
+  industry: string;
+  location: string;
+  stage: SalesStage;
+  fitScore: number;
+  estimatedValueInr?: number;
+  contactName?: string;
+  contactRole?: string;
+  contactEmail?: string;
+  contactPageUrl?: string;
+  buyingSignalSummary: string;
+  notes: string;
+  nextFollowUpDate?: string;
+  dossier?: SalesResearchDossier;
+  outreachSequence: SalesOutreachTouch[];
+  sources: CitationLink[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SalesRunResponse {
+  action: SalesRunAction;
+  leads?: Array<Omit<SalesLead, 'id' | 'stage' | 'notes' | 'outreachSequence' | 'createdAt' | 'updatedAt'>>;
+  dossier?: SalesResearchDossier;
+  outreachSequence?: SalesOutreachTouch[];
+  objections?: SalesObjectionCounter[];
+  sources: CitationLink[];
+  modelUsed: string;
+  durationMs: number;
+  tokenUsage?: TokenUsageSummary;
+}
+
 

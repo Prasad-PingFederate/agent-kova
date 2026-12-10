@@ -23,9 +23,11 @@ import {
 } from './decisionEngine.ts';
 import { runHarnessLoop } from './harnessRunner.ts';
 import { generateMiniApp } from './miniGenerator.ts';
+import { runSalesAgentAction } from './salesRunner.ts';
 import { analyzeDeviceFrame } from './visionAnalyzer.ts';
 import { formatAgentApiError, generateEntityId } from '../src/lib/agentEngine.ts';
 import { auditProjectDefects } from '../src/lib/codeAnalyzer.ts';
+import { validatePublicWebsiteUrl } from '../src/lib/salesEngine.ts';
 import {
   buildCompactRepoMap,
   buildDeterministicCompactionSummary,
@@ -659,5 +661,65 @@ export function createApiApp(): express.Express {
     }
   });
 
+  // Grounded Autonomous Sales Agent (Live Prospecting, Website Pros/Cons Research, Outreach & Objections)
+  app.post('/api/sales/run', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const validActions = new Set(['prospect', 'research', 'outreach', 'objections']);
+      const action = String(body.action ?? '').trim();
+      if (!validActions.has(action)) {
+        res.status(400).json({ error: 'Invalid sales action. Use prospect, research, outreach, or objections.' });
+        return;
+      }
+
+      const rawOffer = (body.offer && typeof body.offer === 'object'
+        ? (body.offer as Record<string, unknown>)
+        : {}) as Record<string, unknown>;
+
+      const offer = {
+        productName: String(rawOffer.productName ?? 'Our Product').trim().slice(0, 160),
+        valueProposition: String(rawOffer.valueProposition ?? '').trim().slice(0, 500),
+        targetIcp: String(rawOffer.targetIcp ?? '').trim().slice(0, 300),
+        geography: String(rawOffer.geography ?? 'Global').trim().slice(0, 120),
+        pricePoint: String(rawOffer.pricePoint ?? '').trim().slice(0, 120),
+        senderName: String(rawOffer.senderName ?? '').trim().slice(0, 80),
+        senderRole: String(rawOffer.senderRole ?? '').trim().slice(0, 80),
+        bookingLink: String(rawOffer.bookingLink ?? '').trim().slice(0, 200),
+      };
+
+      const rawTone = String(body.tone ?? 'consultative').trim();
+      const tone = (['consultative', 'direct', 'executive', 'friendly'].includes(rawTone)
+        ? rawTone
+        : 'consultative') as 'consultative' | 'direct' | 'executive' | 'friendly';
+
+      const rawWebsiteUrl = typeof body.websiteUrl === 'string' ? body.websiteUrl.slice(0, 400) : undefined;
+      if (action === 'research') {
+        const candidateUrl = rawWebsiteUrl || String((body.lead as Record<string, unknown> | undefined)?.websiteUrl ?? '');
+        const urlCheck = validatePublicWebsiteUrl(candidateUrl);
+        if (!urlCheck.ok) {
+          res.status(400).json({ error: urlCheck.error });
+          return;
+        }
+      }
+
+      const result = await runSalesAgentAction({
+        action: action as 'prospect' | 'research' | 'outreach' | 'objections',
+        offer,
+        query: typeof body.query === 'string' ? body.query.slice(0, 500) : undefined,
+        websiteUrl: rawWebsiteUrl,
+        lead: body.lead && typeof body.lead === 'object' ? (body.lead as Record<string, unknown>) : undefined,
+        tone,
+        maxLeads: typeof body.maxLeads === 'number' ? body.maxLeads : undefined,
+      });
+
+      res.json(result);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      console.error('[Kova Sales Agent Error]', err instanceof Error ? err.message : String(err));
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
   return app;
 }
+

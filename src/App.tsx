@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Brain,
+  Briefcase,
   CheckSquare,
   Clock,
   Cloud,
@@ -32,6 +33,7 @@ import { LocalLlmModal } from './components/LocalLlmModal';
 import { MemoryVaultView } from './components/MemoryVaultView';
 import { MinisView } from './components/MinisView';
 import { MonitorView } from './components/MonitorView';
+import { SalesAgentView } from './components/SalesAgentView';
 import { SkillsRegistryView } from './components/SkillsRegistryView';
 import { SoulConfigView } from './components/SoulConfigView';
 import { OfflineBanner, WindowsDesktopModal } from './components/WindowsDesktopModal';
@@ -108,6 +110,7 @@ function KovaAppShell() {
   const [tasksCreateTrigger, setTasksCreateTrigger] = useState(0);
   const [sparksCreateTrigger, setSparksCreateTrigger] = useState(0);
   const [codeCreateTrigger, setCodeCreateTrigger] = useState(0);
+  const [salesCreateTrigger, setSalesCreateTrigger] = useState(0);
   const [codeImportedArtifact, setCodeImportedArtifact] = useState<AgentArtifact | null>(null);
   const [selectedCodeProjectId, setSelectedCodeProjectId] = useState<string | null>(null);
 
@@ -163,6 +166,7 @@ function KovaAppShell() {
   }> = [
     { id: 'workspace', label: 'Workspace', icon: MessageSquare, count: workspace.sessions.length },
     { id: 'code', label: 'Code Studio', icon: Code2 },
+    { id: 'sales', label: 'Sales Agent', icon: Briefcase },
     { id: 'minis', label: 'Sparks', icon: Sparkles, count: workspace.minis.length },
     { id: 'monitor', label: 'Device Monitor', icon: Monitor },
     { id: 'decisions', label: 'Decision Model', icon: Scale },
@@ -176,6 +180,7 @@ function KovaAppShell() {
   const breadcrumbLabel: Record<ActiveView, string> = {
     workspace: 'Workspace',
     code: 'Code Studio',
+    sales: 'Sales Agent',
     minis: 'Sparks Studio',
     monitor: 'Device Monitor',
     decisions: 'Decision Model',
@@ -197,6 +202,9 @@ function KovaAppShell() {
         break;
       case 'code':
         setCodeCreateTrigger((n) => n + 1);
+        break;
+      case 'sales':
+        setSalesCreateTrigger((n) => n + 1);
         break;
       case 'minis':
         setSparksCreateTrigger((n) => n + 1);
@@ -226,6 +234,7 @@ function KovaAppShell() {
   const primaryActionLabel: Record<ActiveView, string> = {
     workspace: 'New Mission',
     code: 'New Project',
+    sales: 'Add Website Lead',
     minis: 'New Spark',
     monitor: 'New Mission',
     decisions: 'New Mission',
@@ -564,6 +573,14 @@ function KovaAppShell() {
               onClearImportedArtifact={() => setCodeImportedArtifact(null)}
               selectedProjectId={selectedCodeProjectId}
               onClearSelectedProject={() => setSelectedCodeProjectId(null)}
+            />
+          )}
+
+          {activeView === 'sales' && (
+            <SalesAgentView
+              externalNewLeadTrigger={salesCreateTrigger}
+              onAddFollowUpAutomation={addAutomation}
+              onSendToWorkspace={handleLaunchContextMission}
             />
           )}
 
