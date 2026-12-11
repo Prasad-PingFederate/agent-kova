@@ -29,17 +29,19 @@ test('buildWindowsQuickLauncherCmd and buildWindowsSelfHostCmd generate working 
   const cmd = buildWindowsQuickLauncherCmd({ appUrl: 'https://www.agentkova.com' });
   assert.ok(cmd.includes('msedge.exe'));
   assert.ok(cmd.includes('--app="%KOVA_URL%"'));
+  assert.ok(cmd.includes('--disable-features=LocalNetworkAccessChecks'));
 
   const selfHost = buildWindowsSelfHostCmd();
   assert.ok(selfHost.includes('npm run build'));
   assert.ok(selfHost.includes('http://localhost:3000'));
 });
 
-test('buildWindowsFixOllamaCorsCmd stops tray app, sets OLLAMA_ORIGINS, restarts, and verifies 127.0.0.1:11434', () => {
+test('buildWindowsFixOllamaCorsCmd stops tray app, sets OLLAMA_ORIGINS, restarts, verifies CORS, and auto-pulls starter model if empty', () => {
   const fixCmd = buildWindowsFixOllamaCorsCmd();
   assert.ok(fixCmd.includes('taskkill /IM "ollama app.exe" /F'));
   assert.ok(fixCmd.includes('taskkill /IM ollama.exe /F'));
   assert.ok(fixCmd.includes('setx OLLAMA_ORIGINS "*"'));
-  assert.ok(fixCmd.includes('http://127.0.0.1:11434/api/tags'));
+  assert.ok(!fixCmd.includes('setx OLLAMA_HOST "127.0.0.1:11434"'));
+  assert.ok(fixCmd.includes('Access-Control-Allow-Origin'));
+  assert.ok(fixCmd.includes('ollama pull qwen2.5-coder:3b'));
 });
-

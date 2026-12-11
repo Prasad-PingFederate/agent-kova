@@ -58,7 +58,7 @@ if (-not $BrowserExe) {
   exit 1
 }
 
-$LaunchArgs = "--app=$AppUrl --user-data-dir=\`"$ProfileDir\`" --window-size=1440,900"
+$LaunchArgs = "--app=$AppUrl --user-data-dir=\`"$ProfileDir\`" --window-size=1440,900 --disable-features=LocalNetworkAccessChecks"
 
 $WshShell = New-Object -ComObject WScript.Shell
 $DesktopDir = [Environment]::GetFolderPath("Desktop")
@@ -111,15 +111,15 @@ setx OLLAMA_ORIGINS "*" >nul 2>&1
     : ''
 }
 if exist "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" (
-  start "" "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" --app="%KOVA_URL%" --user-data-dir="%KOVA_PROFILE%" --window-size=1440,900
+  start "" "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" --app="%KOVA_URL%" --user-data-dir="%KOVA_PROFILE%" --window-size=1440,900 --disable-features=LocalNetworkAccessChecks
   exit /b 0
 )
 if exist "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" (
-  start "" "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" --app="%KOVA_URL%" --user-data-dir="%KOVA_PROFILE%" --window-size=1440,900
+  start "" "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" --app="%KOVA_URL%" --user-data-dir="%KOVA_PROFILE%" --window-size=1440,900 --disable-features=LocalNetworkAccessChecks
   exit /b 0
 )
 if exist "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" (
-  start "" "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" --app="%KOVA_URL%" --user-data-dir="%KOVA_PROFILE%" --window-size=1440,900
+  start "" "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" --app="%KOVA_URL%" --user-data-dir="%KOVA_PROFILE%" --window-size=1440,900 --disable-features=LocalNetworkAccessChecks
   exit /b 0
 )
 
@@ -167,21 +167,20 @@ export function buildWindowsFixOllamaCorsCmd(): string {
   return `@echo off
 title Fix Ollama Local LLM Access for Kova (Windows)
 echo ============================================================
-echo   Kova — Fix Ollama Browser Access (CORS) on Windows
+echo   Kova — Fix Ollama Browser Access (CORS + Model Check)
 echo ============================================================
 echo.
-echo [1/4] Stopping any existing Ollama tray / background process...
+echo [1/5] Stopping any existing Ollama tray / background process...
 taskkill /IM "ollama app.exe" /F >nul 2>&1
+taskkill /IM "Ollama.exe" /F >nul 2>&1
 taskkill /IM ollama.exe /F >nul 2>&1
 timeout /t 2 /nobreak >nul
 
-echo [2/4] Setting OLLAMA_ORIGINS=* and OLLAMA_HOST=127.0.0.1:11434...
+echo [2/5] Setting OLLAMA_ORIGINS=* for all browsers...
 setx OLLAMA_ORIGINS "*" >nul
-setx OLLAMA_HOST "127.0.0.1:11434" >nul
 set "OLLAMA_ORIGINS=*"
-set "OLLAMA_HOST=127.0.0.1:11434"
 
-echo [3/4] Starting Ollama with CORS enabled...
+echo [3/5] Starting Ollama with CORS enabled...
 where ollama >nul 2>&1
 if errorlevel 1 (
   echo.
@@ -190,17 +189,29 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-start "Ollama Server (CORS Enabled)" cmd /k "set OLLAMA_ORIGINS=*&& set OLLAMA_HOST=127.0.0.1:11434&& ollama serve"
+start "Ollama Server (CORS Enabled)" cmd /k "set OLLAMA_ORIGINS=*&& ollama serve"
 timeout /t 3 /nobreak >nul
 
-echo [4/4] Verifying http://127.0.0.1:11434/api/tags ...
-curl -s http://127.0.0.1:11434/api/tags
+echo [4/5] Verifying CORS headers on localhost & 127.0.0.1:11434 ...
+curl -si -X OPTIONS http://127.0.0.1:11434/api/tags -H "Origin: https://www.agentkova.com" -H "Access-Control-Request-Method: GET" | findstr /I "HTTP/ Access-Control-Allow-Origin"
 echo.
+echo [5/5] Checking installed Ollama models...
+ollama list | findstr /R /C:":" >nul 2>&1
+if errorlevel 1 (
+  echo No models found yet! Pulling fast starter model qwen2.5-coder:3b (1.9 GB)...
+  ollama pull qwen2.5-coder:3b
+) else (
+  ollama list
+)
 echo.
 echo ============================================================
-echo   DONE! Keep the Ollama window open (or restart Ollama App).
-echo   Now return to Kova and click "Scan Models".
-echo   Tip: Use Edge, Chrome, or Kova Desktop App if Firefox blocks HTTPS->HTTP.
+echo   DONE! Keep the Ollama Server window open.
+echo   1) Return to Kova and click "Scan Models".
+echo   2) In Chrome/Edge on https://www.agentkova.com:
+echo      Click the tune/lock icon left of the URL bar and turn ON
+echo      "Local network access", then reload!
+echo   3) In Firefox: use http://localhost:11434 and turn off
+echo      HTTPS-Only Mode / Tracking Protection for www.agentkova.com.
 echo ============================================================
 pause
 `;

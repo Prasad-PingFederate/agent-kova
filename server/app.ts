@@ -720,6 +720,88 @@ export function createApiApp(): express.Express {
     }
   });
 
+  // Loopback-only local LLM proxy for self-hosted/local Kova instances (eliminates CORS friction locally).
+  // Strictly disabled on non-loopback hosts to prevent any cloud SSRF surface.
+  app.post('/api/local-llm/proxy', async (req, res) => {
+    const reqHost = (req.hostname || '').toLowerCase();
+    if (reqHost !== 'localhost' && reqHost !== '127.0.0.1' && reqHost !== '::1') {
+      res.status(403).json({
+        error: 'Local LLM server proxy is only available when running Kova on localhost.',
+      });
+      return;
+    }
+
+    const body = req.body as {
+      targetUrl?: unknown;
+      method?: unknown;
+      payload?: unknown;
+      authToken?: unknown;
+    };
+
+    const rawTarget = typeof body?.targetUrl === 'string' ? body.targetUrl.trim() : '';
+    const method = body?.method === 'POST' ? 'POST' : 'GET';
+
+    let parsedTarget: URL;
+    try {
+      parsedTarget = new URL(rawTarget);
+    } catch {
+      res.status(400).json({ error: 'Invalid local targetUrl.' });
+      return;
+    }
+
+    const targetHost = parsedTarget.hostname.toLowerCase();
+    const targetPort = Number(parsedTarget.port || (parsedTarget.protocol === 'https:' ? 443 : 80));
+    const allowedPaths = new Set([
+      '/api/tags',
+      '/api/chat',
+      '/v1/models',
+      '/v1/chat/completions',
+    ]);
+
+    if (
+      parsedTarget.protocol !== 'http:' ||
+      (targetHost !== 'localhost' && targetHost !== '127.0.0.1') ||
+      !Number.isFinite(targetPort) ||
+      targetPort < 1024 ||
+      !allowedPaths.has(parsedTarget.pathname)
+    ) {
+      res.status(400).json({
+        error: 'Proxy target must be a loopback http://localhost or http://127.0.0.1 LLM API endpoint.',
+      });
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 90_000);
+    try {
+      const headers: Record<string, string> = {};
+      if (method === 'POST') {
+        headers['Content-Type'] = 'application/json';
+      }
+      if (typeof body?.authToken === 'string' && body.authToken.trim()) {
+        headers.Authorization = `Bearer ${body.authToken.trim()}`;
+      }
+
+      const upstream = await fetch(parsedTarget.toString(), {
+        method,
+        headers,
+        body: method === 'POST' ? JSON.stringify(body?.payload ?? {}) : undefined,
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+
+      const text = await upstream.text();
+      res.status(upstream.status);
+      const contentType = upstream.headers.get('content-type') || 'application/json';
+      res.setHeader('Content-Type', contentType);
+      res.send(text);
+    } catch (err) {
+      clearTimeout(timer);
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(502).json({ error: `Could not reach local endpoint ${parsedTarget.origin}: ${msg}` });
+    }
+  });
+
   return app;
 }
 

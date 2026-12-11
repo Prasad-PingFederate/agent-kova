@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Brain,
   Briefcase,
@@ -41,8 +41,9 @@ import { WorkspaceView } from './components/WorkspaceView';
 import { useKovaWorkspace } from './hooks/useKovaWorkspace';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { buildWorkspaceExportBundle } from './lib/agentEngine';
-import { loadLlmRuntimeConfig } from './lib/llmConfigStore';
-import { formatActiveModelBadge } from './lib/localLlm';
+import { getLocalAuthToken, loadLlmRuntimeConfig, saveLlmRuntimeConfig } from './lib/llmConfigStore';
+import { formatActiveModelBadge, selectBestInstalledModel } from './lib/localLlm';
+import { discoverLocalModels } from './lib/localLlmClient';
 import type { AgentArtifact, LlmRuntimeConfig, WorkspaceView as ActiveView } from './lib/types';
 
 const EMBLEM_SRC = '/src/assets/images/kova_agent_emblem_1796844536616.jpg';
@@ -100,6 +101,7 @@ function KovaAppShell() {
     return window.localStorage.getItem(THEME_STORAGE_KEY) === 'dark';
   });
   const [llmConfig, setLlmConfig] = useState<LlmRuntimeConfig>(() => loadLlmRuntimeConfig());
+  const [localLlmStatus, setLocalLlmStatus] = useState<'idle' | 'checking' | 'connected' | 'no_models' | 'offline'>('idle');
   const [modelHubOpen, setModelHubOpen] = useState(false);
   const [windowsDesktopOpen, setWindowsDesktopOpen] = useState(false);
 
@@ -124,6 +126,105 @@ function KovaAppShell() {
       window.localStorage.setItem(THEME_STORAGE_KEY, 'light');
     }
   }, [darkMode]);
+
+  // Keep llmConfig synced if localLlmClient auto-switches to an installed Ollama model
+  useEffect(() => {
+    const handleConfigChange = (evt: Event) => {
+      const detail = (evt as CustomEvent<LlmRuntimeConfig>).detail;
+      if (detail) {
+        setLlmConfig(detail);
+      } else {
+        setLlmConfig(loadLlmRuntimeConfig());
+      }
+    };
+    window.addEventListener('kova:llm-config-changed', handleConfigChange);
+    return () => window.removeEventListener('kova:llm-config-changed', handleConfigChange);
+  }, []);
+
+  const agentErrorRef = useRef<string | null>(agentError);
+  agentErrorRef.current = agentError;
+
+  // Live Local LLM reachability check on mount, config change, and when returning to this tab
+  useEffect(() => {
+    if (llmConfig.engine !== 'local_llm') {
+      setLocalLlmStatus('idle');
+      return;
+    }
+
+    let cancelled = false;
+    const probeLocal = async () => {
+      setLocalLlmStatus((prev) =>
+        prev === 'connected' || prev === 'no_models' ? prev : 'checking',
+      );
+      const res = await discoverLocalModels({
+        provider: llmConfig.provider,
+        baseUrl: llmConfig.baseUrl,
+        authToken: getLocalAuthToken(),
+        timeoutMs: 2200,
+      });
+      if (cancelled) return;
+
+      if (res.ok) {
+        setLocalLlmStatus(res.models.length === 0 ? 'no_models' : 'connected');
+        const nextModel =
+          res.models.length > 0
+            ? selectBestInstalledModel(llmConfig.model, res.models)
+            : llmConfig.model;
+        const needsUpdate =
+          res.baseUrl !== llmConfig.baseUrl ||
+          nextModel !== llmConfig.model ||
+          res.models.length !== llmConfig.discoveredModels.length;
+        if (needsUpdate) {
+          const updated: LlmRuntimeConfig = {
+            ...llmConfig,
+            baseUrl: res.baseUrl,
+            model: nextModel,
+            discoveredModels: res.models,
+            lastConnectedAt: new Date().toISOString(),
+          };
+          saveLlmRuntimeConfig(updated);
+          setLlmConfig(updated);
+        }
+        // Only clear a stale local connection/model error once the local server is online AND has a runnable model installed
+        const currentErr = agentErrorRef.current;
+        if (
+          res.models.length > 0 &&
+          currentErr &&
+          /could not reach|ollama|cors|localhost|127\.0\.0\.1|404|not downloaded/i.test(currentErr)
+        ) {
+          setAgentError(null);
+        }
+      } else {
+        setLocalLlmStatus('offline');
+      }
+    };
+
+    void probeLocal();
+
+    const handleFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void probeLocal();
+      }
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleFocus);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleFocus);
+    };
+  }, [llmConfig.engine, llmConfig.provider, llmConfig.baseUrl, llmConfig.model, setAgentError]);
+
+  const handleSwitchToCloud = () => {
+    const cloudConfig: LlmRuntimeConfig = {
+      ...llmConfig,
+      engine: 'cloud_gemini',
+    };
+    saveLlmRuntimeConfig(cloudConfig);
+    setLlmConfig(cloudConfig);
+    setLocalLlmStatus('idle');
+    setAgentError(null);
+  };
 
   const activeSession =
     workspace.sessions.find((s) => s.id === activeSessionId) ?? workspace.sessions[0];
@@ -421,11 +522,18 @@ function KovaAppShell() {
           }}
           className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
             llmConfig.engine === 'local_llm'
-              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/80'
+              ? localLlmStatus === 'offline' || localLlmStatus === 'no_models'
+                ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800'
+                : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/80'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <span className="truncate">{formatActiveModelBadge(llmConfig)}</span>
+          <span className="truncate">
+            {llmConfig.engine === 'local_llm' && localLlmStatus === 'no_models'
+              ? `${llmConfig.provider === 'ollama' ? 'Ollama' : 'Local'} · Pull a model`
+              : formatActiveModelBadge(llmConfig)}
+            {llmConfig.engine === 'local_llm' && localLlmStatus === 'offline' ? ' · Offline' : ''}
+          </span>
           <Cpu className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         </button>
 
@@ -540,7 +648,9 @@ function KovaAppShell() {
               onClearError={() => setAgentError(null)}
               onApplyHarnessEvolution={applyHarnessEvolution}
               llmConfig={llmConfig}
+              localLlmStatus={localLlmStatus}
               onOpenModelHub={() => setModelHubOpen(true)}
+              onSwitchToCloud={handleSwitchToCloud}
               onCompactSession={(focus) => compactSessionHistory(activeSession.id, focus)}
               onSendPrompt={({
                 prompt,
@@ -567,7 +677,9 @@ function KovaAppShell() {
             <CodeStudioView
               defaultThinkingLevel={workspace.soul.defaultThinkingLevel}
               llmConfig={llmConfig}
+              localLlmStatus={localLlmStatus}
               onOpenModelHub={() => setModelHubOpen(true)}
+              onSwitchToCloud={handleSwitchToCloud}
               externalCreateTrigger={codeCreateTrigger}
               importedArtifact={codeImportedArtifact}
               onClearImportedArtifact={() => setCodeImportedArtifact(null)}

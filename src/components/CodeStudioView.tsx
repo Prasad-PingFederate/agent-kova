@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Cloud,
   Code2,
   Cpu,
   Download,
@@ -77,6 +78,7 @@ import {
 import { getLocalAuthToken } from '../lib/llmConfigStore';
 import { formatActiveModelBadge } from '../lib/localLlm';
 import { runLocalCodeAgent, runLocalCompaction } from '../lib/localLlmClient';
+import { buildWindowsFixOllamaCorsCmd } from '../lib/windowsDesktopKit';
 import type {
   AgentArtifact,
   CodeAgentMode,
@@ -216,7 +218,9 @@ type CenterTab = 'code' | 'diff' | 'preview' | 'terminal' | 'defects';
 interface CodeStudioViewProps {
   defaultThinkingLevel: ThinkingDepth;
   llmConfig: LlmRuntimeConfig;
+  localLlmStatus?: 'idle' | 'checking' | 'connected' | 'no_models' | 'offline';
   onOpenModelHub: () => void;
+  onSwitchToCloud?: () => void;
   externalCreateTrigger?: number;
   importedArtifact?: AgentArtifact | null;
   onClearImportedArtifact?: () => void;
@@ -227,7 +231,9 @@ interface CodeStudioViewProps {
 export function CodeStudioView({
   defaultThinkingLevel,
   llmConfig,
+  localLlmStatus = 'idle',
   onOpenModelHub,
+  onSwitchToCloud,
   externalCreateTrigger = 0,
   importedArtifact,
   onClearImportedArtifact,
@@ -2524,12 +2530,19 @@ export function CodeStudioView({
               aria-label="Switch model engine or configure local LLM"
               className={`inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium rounded-md border transition-colors truncate cursor-pointer ${
                 llmConfig.engine === 'local_llm'
-                  ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                  ? localLlmStatus === 'offline' || localLlmStatus === 'no_models'
+                    ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
+                    : 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
                   : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F19] text-slate-700 dark:text-slate-300 hover:border-[#1D4ED8]/50'
               }`}
             >
               <Cpu className="w-3 h-3 shrink-0" aria-hidden="true" />
-              <span className="truncate">{formatActiveModelBadge(llmConfig)}</span>
+              <span className="truncate">
+                {llmConfig.engine === 'local_llm' && localLlmStatus === 'no_models'
+                  ? `${llmConfig.provider === 'ollama' ? 'Ollama' : 'Local'} · Pull a model`
+                  : formatActiveModelBadge(llmConfig)}
+                {llmConfig.engine === 'local_llm' && localLlmStatus === 'offline' ? ' · Offline' : ''}
+              </span>
             </button>
 
             <div className="flex items-center gap-1.5 shrink-0">
@@ -2773,19 +2786,72 @@ export function CodeStudioView({
           )}
 
           {agentError && (
-            <div role="alert" className="flex items-start justify-between gap-2 p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-800 dark:text-red-200">
-              <div className="flex items-start gap-2 min-w-0">
-                <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
-                <p className="break-words">{agentError}</p>
+            <div role="alert" className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-800 dark:text-red-200 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2 min-w-0">
+                  <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
+                  <p className="break-words leading-relaxed">{agentError}</p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Dismiss coding agent error"
+                  onClick={() => setAgentError(null)}
+                  className="p-0.5 hover:bg-red-100 dark:hover:bg-red-900/50 rounded cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
               </div>
-              <button
-                type="button"
-                aria-label="Dismiss coding agent error"
-                onClick={() => setAgentError(null)}
-                className="p-0.5 hover:bg-red-100 dark:hover:bg-red-900/50 rounded cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
+              {(llmConfig.engine === 'local_llm' ||
+                /ollama|127\.0\.0\.1|localhost|could not reach|cors|404/i.test(agentError)) && (() => {
+                const isMissingModelError =
+                  /404|not downloaded|not installed|no models|model.*not found/i.test(agentError);
+                return (
+                  <div className="flex flex-wrap items-center gap-1.5 pl-5">
+                    {onSwitchToCloud && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSwitchToCloud();
+                          setAgentError(null);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-[#1D4ED8] hover:bg-[#1E40AF] text-white cursor-pointer"
+                      >
+                        <Cloud className="w-3 h-3" aria-hidden="true" />
+                        Switch to Gemini 4 Cloud
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onOpenModelHub}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-red-300 dark:border-red-800 bg-white dark:bg-[#0B0F19] text-red-900 dark:text-red-200 hover:bg-red-100/70 dark:hover:bg-red-950/60 cursor-pointer"
+                    >
+                      <Cpu className="w-3 h-3" aria-hidden="true" />
+                      {isMissingModelError ? 'Pull Model in Model Engine' : 'Model Engine'}
+                    </button>
+                    {!isMissingModelError && llmConfig.provider === 'ollama' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const content = buildWindowsFixOllamaCorsCmd();
+                          const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+                          const url = URL.createObjectURL(blob);
+                          const link = document.createElement('a');
+                          link.href = url;
+                          link.download = 'Fix-Ollama-For-Kova.cmd';
+                          document.body.appendChild(link);
+                          link.click();
+                          link.remove();
+                          setTimeout(() => URL.revokeObjectURL(url), 1000);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md border border-red-300 dark:border-red-800 bg-white dark:bg-[#0B0F19] text-red-900 dark:text-red-200 hover:bg-red-100/70 dark:hover:bg-red-950/60 cursor-pointer"
+                      >
+                        <Wrench className="w-3 h-3" aria-hidden="true" />
+                        Fix-Ollama-For-Kova.cmd
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
           <div ref={threadEndRef} />

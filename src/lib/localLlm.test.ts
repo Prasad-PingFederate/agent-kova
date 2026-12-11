@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildConnectionTroubleshootingGuide,
   buildProviderEndpoints,
+  classifyLocalNetworkPermission,
   extractThinkBlocks,
   formatLocalLlmConnectionHint,
   getAlternateLoopbackUrl,
@@ -10,6 +11,9 @@ import {
   LOCAL_LLM_PROVIDERS,
   normalizeDiscoveredModels,
   parseFallbackToolCalls,
+  parseOllamaNativeChatResponse,
+  selectBestInstalledModel,
+  shouldUseLocalServerProxy,
   validateLocalLlmBaseUrl,
 } from './localLlm.ts';
 
@@ -138,6 +142,91 @@ test('buildConnectionTroubleshootingGuide returns tailored instructions for CORS
     env: { isInIframe: false, isHttpsOrigin: true, origin: 'https://www.agentkova.com', browserName: 'firefox' },
   });
   assert.ok(ffGuide.headline.includes('Firefox'));
+  assert.ok(ffGuide.summary.includes('HTTPS-Only'));
 });
 
+test('shouldUseLocalServerProxy allows loopback-to-loopback only and blocks cloud origins or remote targets', () => {
+  assert.equal(shouldUseLocalServerProxy('localhost', 'http://127.0.0.1:11434'), true);
+  assert.equal(shouldUseLocalServerProxy('127.0.0.1', 'http://localhost:1234/v1'), true);
+  assert.equal(shouldUseLocalServerProxy('www.agentkova.com', 'http://127.0.0.1:11434'), false);
+  assert.equal(shouldUseLocalServerProxy('localhost', 'https://api.example.com/v1'), false);
+  assert.equal(shouldUseLocalServerProxy('localhost', 'http://169.254.169.254/latest'), false);
+});
+
+test('selectBestInstalledModel keeps exact match or auto-selects best installed local model', () => {
+  const models = [
+    { id: 'nomic-embed-text:latest', name: 'nomic-embed-text:latest', provider: 'ollama' as const },
+    { id: 'qwen2.5-coder:7b', name: 'qwen2.5-coder:7b', provider: 'ollama' as const },
+  ];
+  assert.equal(selectBestInstalledModel('qwen2.5-coder:14b', models), 'qwen2.5-coder:7b');
+  assert.equal(selectBestInstalledModel('nomic-embed-text:latest', models), 'nomic-embed-text:latest');
+  assert.equal(selectBestInstalledModel('custom:latest', []), 'custom:latest');
+});
+
+test('parseOllamaNativeChatResponse extracts content, thinking, tool calls, and token counts', () => {
+  const parsed = parseOllamaNativeChatResponse({
+    message: {
+      content: 'Hello from Ollama!',
+      thinking: 'Quick check',
+      tool_calls: [{ function: { name: 'code_list_files', arguments: {} } }],
+    },
+    prompt_eval_count: 42,
+    eval_count: 15,
+  });
+  assert.equal(parsed.content, 'Hello from Ollama!');
+  assert.equal(parsed.thinking, 'Quick check');
+  assert.equal(parsed.toolCalls.length, 1);
+  assert.equal(parsed.toolCalls[0].name, 'code_list_files');
+  assert.equal(parsed.promptTokens, 42);
+  assert.equal(parsed.outputTokens, 15);
+});
+
+test('formatLocalLlmConnectionHint tailors CORS and Firefox hints without contradicting 127.0.0.1', () => {
+  const corsMsg = formatLocalLlmConnectionHint('ollama', 'http://127.0.0.1:11434', 'Failed to fetch', {
+    diagnosisKind: 'cors_blocked',
+  });
+  assert.ok(corsMsg.includes('Ollama IS running'));
+  assert.ok(corsMsg.includes('OLLAMA_ORIGINS'));
+
+  const ffMsg = formatLocalLlmConnectionHint('ollama', 'http://127.0.0.1:11434', 'NetworkError', {
+    diagnosisKind: 'firefox_https_blocked',
+  });
+  assert.ok(ffMsg.includes('Firefox'));
+  assert.ok(ffMsg.includes('HTTPS-Only'));
+});
+
+test('formatLocalLlmConnectionHint clearly guides users when Ollama is connected with 0 models downloaded', () => {
+  const emptyMsg = formatLocalLlmConnectionHint('ollama', 'http://localhost:11434', 'HTTP 404', {
+    diagnosisKind: 'model_not_found',
+    installedModels: [],
+  });
+  assert.ok(emptyMsg.includes('connected'));
+  assert.ok(emptyMsg.includes('qwen2.5-coder:3b'));
+  assert.ok(emptyMsg.includes('ollama pull qwen2.5-coder:3b'));
+
+  const ollamaProvider = LOCAL_LLM_PROVIDERS.find((p) => p.id === 'ollama');
+  assert.ok(ollamaProvider?.modelDownloadCatalog.some((m) => m.id === 'qwen2.5-coder:3b'));
+});
+
+test('classifyLocalNetworkPermission and local_network_permission_blocked guide handle Chrome/Edge loopback permission', () => {
+  assert.equal(classifyLocalNetworkPermission(['granted', 'granted']), 'granted');
+  assert.equal(classifyLocalNetworkPermission(['prompt', 'granted']), 'prompt');
+  assert.equal(classifyLocalNetworkPermission(['denied', 'prompt']), 'denied');
+  assert.equal(classifyLocalNetworkPermission([null, undefined]), 'unsupported');
+
+  const hint = formatLocalLlmConnectionHint('ollama', 'http://127.0.0.1:11434', 'Failed to fetch', {
+    diagnosisKind: 'local_network_permission_blocked',
+  });
+  assert.ok(hint.includes('Local Network Access'));
+  assert.ok(hint.includes('Local network access'));
+
+  const guide = buildConnectionTroubleshootingGuide({
+    provider: 'ollama',
+    baseUrl: 'http://127.0.0.1:11434',
+    kind: 'local_network_permission_blocked',
+    env: { isInIframe: false, isHttpsOrigin: true, origin: 'https://www.agentkova.com', browserName: 'chrome' },
+  });
+  assert.ok(guide.headline.includes('Local Network Access'));
+  assert.ok(guide.steps[0].detail.includes('Local network access'));
+});
 

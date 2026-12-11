@@ -5,7 +5,9 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Cloud,
   Cpu,
+  Download,
   ExternalLink,
   FileText,
   Globe,
@@ -14,9 +16,11 @@ import {
   Loader2,
   Minimize2,
   PanelRightOpen,
+  RefreshCw,
   Scale,
   Search,
   Terminal,
+  Wrench,
   X,
 } from 'lucide-react';
 import type {
@@ -32,6 +36,9 @@ import type {
   WebSearchMode,
 } from '../lib/types';
 import { formatActiveModelBadge } from '../lib/localLlm';
+import { getLocalAuthToken, saveLlmRuntimeConfig } from '../lib/llmConfigStore';
+import { pullOllamaModel, type OllamaPullProgress } from '../lib/localLlmClient';
+import { buildWindowsFixOllamaCorsCmd } from '../lib/windowsDesktopKit';
 import { STARTER_MISSIONS } from '../lib/seedData';
 import { formatRelativeDate, sanitizeExternalUrl } from '../lib/agentEngine';
 import { estimateInrCost, formatInrAmount } from '../lib/budgetMath';
@@ -83,7 +90,9 @@ interface WorkspaceViewProps {
   onClearError: () => void;
   onApplyHarnessEvolution: (proposal: HarnessEvolutionProposal) => unknown;
   llmConfig: LlmRuntimeConfig;
+  localLlmStatus?: 'idle' | 'checking' | 'connected' | 'no_models' | 'offline';
   onOpenModelHub: () => void;
+  onSwitchToCloud?: () => void;
   onCompactSession: (focus?: string) => Promise<{ ok: boolean; savedTokens: number }>;
   onSendPrompt: (params: {
     prompt: string;
@@ -111,7 +120,9 @@ export function WorkspaceView({
   onClearError,
   onApplyHarnessEvolution,
   llmConfig,
+  localLlmStatus = 'idle',
   onOpenModelHub,
+  onSwitchToCloud,
   onCompactSession,
   onSendPrompt,
 }: WorkspaceViewProps) {
@@ -130,6 +141,9 @@ export function WorkspaceView({
   const [appliedProposals, setAppliedProposals] = useState<Record<string, boolean>>({});
   const [emblemFailed, setEmblemFailed] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [inlinePulling, setInlinePulling] = useState(false);
+  const [inlinePullProgress, setInlinePullProgress] = useState<OllamaPullProgress | null>(null);
+  const [inlinePullError, setInlinePullError] = useState<string | null>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
   const prevMessageCountRef = useRef<number>(messages.length);
   const prevSessionIdRef = useRef<string>(session.id);
@@ -148,11 +162,11 @@ export function WorkspaceView({
       prevMessageCountRef.current = messages.length;
       return;
     }
-    if (messages.length > prevMessageCountRef.current || isRunning) {
+    if (messages.length > prevMessageCountRef.current || isRunning || error) {
       threadEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
     prevMessageCountRef.current = messages.length;
-  }, [messages.length, isRunning, session.id]);
+  }, [messages.length, isRunning, error, session.id]);
 
   const enabledSkillsCount = skills.filter((s) => s.enabled).length;
   const sessionArtifacts = artifacts.filter(
@@ -690,20 +704,215 @@ export function WorkspaceView({
             {error && (
               <div
                 role="alert"
-                className="flex items-start justify-between gap-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl px-4 py-3 text-sm text-red-800 dark:text-red-200 overflow-hidden"
+                className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl px-4 py-3.5 text-sm text-red-800 dark:text-red-200 overflow-hidden space-y-3"
               >
-                <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                  <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
-                  <p className="min-w-0 break-words leading-relaxed">{error}</p>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+                    <p className="min-w-0 break-words leading-relaxed">{error}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onClearError}
+                    aria-label="Dismiss error"
+                    className="p-1 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 rounded cursor-pointer shrink-0"
+                  >
+                    <X className="w-4 h-4" aria-hidden="true" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={onClearError}
-                  aria-label="Dismiss error"
-                  className="p-1 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 rounded cursor-pointer shrink-0"
-                >
-                  <X className="w-4 h-4" aria-hidden="true" />
-                </button>
+
+                {(llmConfig.engine === 'local_llm' ||
+                  /ollama|127\.0\.0\.1|localhost|could not reach|cors|404/i.test(error)) && (() => {
+                  const isMissingModelError =
+                    /404|not downloaded|not installed|no models|model.*not found/i.test(error);
+                  const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user');
+                  const quickPullModel = 'qwen2.5-coder:3b';
+
+                  const handleInlinePullStarterModel = async () => {
+                    if (inlinePulling) return;
+                    setInlinePulling(true);
+                    setInlinePullError(null);
+                    setInlinePullProgress({ status: `Downloading ${quickPullModel} into Ollama…` });
+                    const res = await pullOllamaModel({
+                      baseUrl: llmConfig.baseUrl,
+                      model: quickPullModel,
+                      authToken: getLocalAuthToken(),
+                      onProgress: (p) => setInlinePullProgress(p),
+                    });
+                    setInlinePulling(false);
+                    if (res.ok) {
+                      setInlinePullProgress({ status: `Ready: ${quickPullModel}`, percent: 100 });
+                      saveLlmRuntimeConfig({
+                        ...llmConfig,
+                        model: quickPullModel,
+                        lastConnectedAt: new Date().toISOString(),
+                      });
+                      onClearError();
+                      if (lastUserMsg) {
+                        void onSendPrompt({
+                          prompt: lastUserMsg.content,
+                          thinkingLevel,
+                          enableWebSearch: webSearchMode !== 'off',
+                          webSearchMode,
+                          executionMode,
+                        });
+                      }
+                    } else {
+                      setInlinePullProgress(null);
+                      setInlinePullError(res.message);
+                    }
+                  };
+
+                  return (
+                    <div className="space-y-2.5 pl-6">
+                      {inlinePullProgress && (
+                        <div className="rounded-lg bg-white/80 dark:bg-[#0B0F19] border border-red-200 dark:border-red-900/70 px-3 py-2 space-y-1.5 text-xs text-slate-800 dark:text-slate-200">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-medium truncate">
+                              {inlinePulling && (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1D4ED8]" aria-hidden="true" />
+                              )}
+                              {inlinePullProgress.status}
+                            </span>
+                            {typeof inlinePullProgress.percent === 'number' && (
+                              <span className="font-mono font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
+                                {inlinePullProgress.percent}%
+                              </span>
+                            )}
+                          </div>
+                          {typeof inlinePullProgress.percent === 'number' && (
+                            <progress
+                              max={100}
+                              value={inlinePullProgress.percent}
+                              aria-label="Model download progress"
+                              className="block h-1.5 w-full overflow-hidden rounded-full accent-[#1D4ED8] [&::-webkit-progress-bar]:bg-slate-200 dark:[&::-webkit-progress-bar]:bg-slate-800 [&::-webkit-progress-value]:bg-[#1D4ED8] [&::-moz-progress-bar]:bg-[#1D4ED8]"
+                            />
+                          )}
+                        </div>
+                      )}
+
+                      {inlinePullError && (
+                        <p className="text-xs text-red-700 dark:text-red-300">{inlinePullError}</p>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {/local network access|loopback/i.test(error) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClearError();
+                              if (lastUserMsg) {
+                                void onSendPrompt({
+                                  prompt: lastUserMsg.content,
+                                  thinkingLevel,
+                                  enableWebSearch: webSearchMode !== 'off',
+                                  webSearchMode,
+                                  executionMode,
+                                });
+                              } else {
+                                onOpenModelHub();
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                            Allow Local Network &amp; Retry
+                          </button>
+                        )}
+                        {isMissingModelError && llmConfig.provider === 'ollama' && (
+                          <button
+                            type="button"
+                            disabled={inlinePulling}
+                            onClick={() => void handleInlinePullStarterModel()}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white cursor-pointer"
+                          >
+                            {inlinePulling ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                            )}
+                            {inlinePulling
+                              ? `Pulling ${quickPullModel}…`
+                              : `Pull ${quickPullModel} (1.9 GB) & Retry`}
+                          </button>
+                        )}
+
+                        {onSwitchToCloud && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSwitchToCloud();
+                              if (lastUserMsg) {
+                                void onSendPrompt({
+                                  prompt: lastUserMsg.content,
+                                  thinkingLevel,
+                                  enableWebSearch: webSearchMode !== 'off',
+                                  webSearchMode,
+                                  executionMode,
+                                });
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white cursor-pointer"
+                          >
+                            <Cloud className="w-3.5 h-3.5" aria-hidden="true" />
+                            Switch to Gemini 4 Cloud &amp; Retry
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={onOpenModelHub}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-[#0B0F19] text-red-900 dark:text-red-200 hover:bg-red-100/70 dark:hover:bg-red-950/60 cursor-pointer"
+                        >
+                          <Cpu className="w-3.5 h-3.5" aria-hidden="true" />
+                          Open Model Engine
+                        </button>
+
+                        {!isMissingModelError && llmConfig.provider === 'ollama' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const content = buildWindowsFixOllamaCorsCmd();
+                              const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+                              const url = URL.createObjectURL(blob);
+                              const link = document.createElement('a');
+                              link.href = url;
+                              link.download = 'Fix-Ollama-For-Kova.cmd';
+                              document.body.appendChild(link);
+                              link.click();
+                              link.remove();
+                              setTimeout(() => URL.revokeObjectURL(url), 1000);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-[#0B0F19] text-red-900 dark:text-red-200 hover:bg-red-100/70 dark:hover:bg-red-950/60 cursor-pointer"
+                          >
+                            <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
+                            Download Fix-Ollama-For-Kova.cmd
+                          </button>
+                        )}
+
+                        {lastUserMsg && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClearError();
+                              void onSendPrompt({
+                                prompt: lastUserMsg.content,
+                                thinkingLevel,
+                                enableWebSearch: webSearchMode !== 'off',
+                                webSearchMode,
+                                executionMode,
+                              });
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg text-red-800 dark:text-red-200 hover:bg-red-100 dark:hover:bg-red-900/50 cursor-pointer"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                            Retry Local LLM
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
@@ -883,12 +1092,17 @@ export function WorkspaceView({
                     title="Switch between Gemini Cloud and Local LLMs (Ollama, LM Studio, vLLM, llama.cpp)"
                     className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       llmConfig.engine === 'local_llm'
-                        ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                        ? localLlmStatus === 'offline' || localLlmStatus === 'no_models'
+                          ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
+                          : 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
                         : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                     }`}
                   >
                     <Cpu className="w-3.5 h-3.5" aria-hidden="true" />
-                    {formatActiveModelBadge(llmConfig)}
+                    {llmConfig.engine === 'local_llm' && localLlmStatus === 'no_models'
+                      ? `${llmConfig.provider === 'ollama' ? 'Ollama' : 'Local'} · Pull a model`
+                      : formatActiveModelBadge(llmConfig)}
+                    {llmConfig.engine === 'local_llm' && localLlmStatus === 'offline' ? ' · Offline' : ''}
                   </button>
 
                   {/* /compact Context Compaction Button */}

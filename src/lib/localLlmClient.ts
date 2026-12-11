@@ -16,6 +16,7 @@ import {
 } from './contextCompactor.ts';
 import {
   buildProviderEndpoints,
+  classifyLocalNetworkPermission,
   detectBrowserEnvironment,
   extractThinkBlocks,
   formatLocalLlmConnectionHint,
@@ -23,10 +24,15 @@ import {
   LOCAL_LLM_PROVIDERS,
   normalizeDiscoveredModels,
   parseFallbackToolCalls,
+  parseOllamaNativeChatResponse,
+  selectBestInstalledModel,
+  shouldUseLocalServerProxy,
   validateLocalLlmBaseUrl,
   type LocalConnectionDiagnosisKind,
+  type LocalNetworkPermissionState,
   type ParsedToolCall,
 } from './localLlm.ts';
+import { saveLlmRuntimeConfig } from './llmConfigStore.ts';
 import type {
   CodeAgentMode,
   CodeAgentResponse,
@@ -169,6 +175,101 @@ function buildAuthHeaders(authToken?: string): Record<string, string> {
   return headers;
 }
 
+function canUseLoopbackProxy(targetBaseUrl: string): boolean {
+  if (typeof window === 'undefined') return false;
+  return shouldUseLocalServerProxy(window.location.hostname, targetBaseUrl);
+}
+
+/**
+ * Checks Chrome/Edge's Local Network Access / Loopback permission state when available.
+ */
+export async function queryLocalNetworkPermissionState(): Promise<LocalNetworkPermissionState> {
+  if (typeof navigator === 'undefined' || !navigator.permissions?.query) {
+    return 'unsupported';
+  }
+  const states: Array<string | null> = [];
+  for (const name of ['loopback-network', 'local-network-access']) {
+    try {
+      const status = await navigator.permissions.query({
+        name: name as PermissionName,
+      });
+      states.push(status?.state ?? null);
+    } catch {
+      // Permission descriptor unsupported in this browser (e.g., Firefox/Safari)
+    }
+  }
+  return classifyLocalNetworkPermission(states);
+}
+
+/**
+ * Attaches Chromium's `targetAddressSpace: 'loopback'` fetch hint when calling http://localhost
+ * or http://127.0.0.1 from an https:// page so Chrome/Edge properly surfaces the native
+ * Local Network Access permission prompt on user clicks.
+ */
+function withLoopbackTargetSpace(url: string, init: RequestInit): RequestInit {
+  if (typeof window === 'undefined' || window.location.protocol !== 'https:') {
+    return init;
+  }
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1') {
+      return {
+        ...init,
+        targetAddressSpace: 'loopback',
+      } as RequestInit;
+    }
+  } catch {
+    // Ignore invalid URL
+  }
+  return init;
+}
+
+async function fetchViaLocalProxy(params: {
+  targetUrl: string;
+  method: 'GET' | 'POST';
+  payload?: unknown;
+  authToken?: string;
+  signal?: AbortSignal;
+}): Promise<Response> {
+  return fetch('/api/local-llm/proxy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      targetUrl: params.targetUrl,
+      method: params.method,
+      payload: params.payload,
+      authToken: params.authToken,
+    }),
+    signal: params.signal,
+  });
+}
+
+export class LocalLlmConnectionError extends Error {
+  provider: LocalLlmProviderId;
+  baseUrl: string;
+  diagnosisKind: LocalConnectionDiagnosisKind;
+  serverReachableWithoutCors: boolean;
+  installedModels: string[];
+
+  constructor(params: {
+    message: string;
+    provider: LocalLlmProviderId;
+    baseUrl: string;
+    diagnosisKind: LocalConnectionDiagnosisKind;
+    serverReachableWithoutCors?: boolean;
+    installedModels?: string[];
+  }) {
+    super(params.message);
+    this.name = 'LocalLlmConnectionError';
+    this.provider = params.provider;
+    this.baseUrl = params.baseUrl;
+    this.diagnosisKind = params.diagnosisKind;
+    this.serverReachableWithoutCors = Boolean(params.serverReachableWithoutCors);
+    this.installedModels = params.installedModels ?? [];
+  }
+}
+
 export interface LocalDiscoveryResult {
   ok: boolean;
   provider: LocalLlmProviderId;
@@ -178,7 +279,9 @@ export interface LocalDiscoveryResult {
   error?: string;
   diagnosisKind?: LocalConnectionDiagnosisKind;
   serverReachableWithoutCors?: boolean;
+  localNetworkPermission?: LocalNetworkPermissionState;
   autoSwitchedFromUrl?: string;
+  usedLocalProxy?: boolean;
 }
 
 async function probeEndpointOnce(
@@ -186,7 +289,10 @@ async function probeEndpointOnce(
   baseUrl: string,
   authToken: string | undefined,
   timeoutMs: number,
-): Promise<{ ok: true; models: DiscoveredLocalModel[]; latencyMs: number } | { ok: false; errorMsg: string; latencyMs: number; httpStatus?: number }> {
+): Promise<
+  | { ok: true; models: DiscoveredLocalModel[]; latencyMs: number; usedLocalProxy?: boolean }
+  | { ok: false; errorMsg: string; latencyMs: number; httpStatus?: number }
+> {
   const endpoints = buildProviderEndpoints(provider, baseUrl);
   const startedAt = performance.now();
   const controller = new AbortController();
@@ -196,11 +302,14 @@ async function probeEndpointOnce(
     if (authToken?.trim()) {
       headers.Authorization = `Bearer ${authToken.trim()}`;
     }
-    const res = await fetch(endpoints.modelsUrl, {
-      method: 'GET',
-      headers,
-      signal: controller.signal,
-    });
+    const res = await fetch(
+      endpoints.modelsUrl,
+      withLoopbackTargetSpace(endpoints.modelsUrl, {
+        method: 'GET',
+        headers,
+        signal: controller.signal,
+      }),
+    );
     clearTimeout(timer);
     const latencyMs = Math.round(performance.now() - startedAt);
     if (!res.ok) {
@@ -216,6 +325,33 @@ async function probeEndpointOnce(
     return { ok: true, models, latencyMs };
   } catch (err) {
     clearTimeout(timer);
+    // When running Kova itself on localhost, automatically fall back to our loopback-only proxy
+    if (canUseLoopbackProxy(baseUrl)) {
+      const proxyController = new AbortController();
+      const proxyTimer = setTimeout(() => proxyController.abort(), timeoutMs);
+      try {
+        const proxyRes = await fetchViaLocalProxy({
+          targetUrl: endpoints.modelsUrl,
+          method: 'GET',
+          authToken,
+          signal: proxyController.signal,
+        });
+        clearTimeout(proxyTimer);
+        if (proxyRes.ok) {
+          const payload = (await proxyRes.json()) as unknown;
+          const models = normalizeDiscoveredModels(provider, payload);
+          return {
+            ok: true,
+            models,
+            latencyMs: Math.round(performance.now() - startedAt),
+            usedLocalProxy: true,
+          };
+        }
+      } catch {
+        clearTimeout(proxyTimer);
+      }
+    }
+
     return {
       ok: false,
       errorMsg: err instanceof Error ? err.message : String(err),
@@ -247,6 +383,76 @@ async function probeNoCorsReachability(baseUrl: string, timeoutMs = 1500): Promi
   }
 }
 
+async function diagnoseNetworkFailure(
+  baseUrl: string,
+  altUrl: string | null,
+  httpStatus?: number,
+): Promise<{
+  diagnosisKind: LocalConnectionDiagnosisKind;
+  serverReachableWithoutCors: boolean;
+  localNetworkPermission: LocalNetworkPermissionState;
+}> {
+  const env = detectBrowserEnvironment();
+  const localNetworkPermission = env.isHttpsOrigin
+    ? await queryLocalNetworkPermissionState()
+    : 'unsupported';
+
+  if (httpStatus === 404) {
+    return {
+      diagnosisKind: 'model_not_found',
+      serverReachableWithoutCors: false,
+      localNetworkPermission,
+    };
+  }
+  if (httpStatus === 403) {
+    return {
+      diagnosisKind: 'cors_blocked',
+      serverReachableWithoutCors: true,
+      localNetworkPermission,
+    };
+  }
+  const reachablePrimary = await probeNoCorsReachability(baseUrl);
+  const reachableAlt = !reachablePrimary && altUrl ? await probeNoCorsReachability(altUrl) : false;
+  const serverReachableWithoutCors = reachablePrimary || reachableAlt;
+
+  if (serverReachableWithoutCors) {
+    return {
+      diagnosisKind: 'cors_blocked',
+      serverReachableWithoutCors: true,
+      localNetworkPermission,
+    };
+  }
+  if (env.isInIframe) {
+    return {
+      diagnosisKind: 'iframe_blocked',
+      serverReachableWithoutCors: false,
+      localNetworkPermission,
+    };
+  }
+  if (
+    env.isHttpsOrigin &&
+    (localNetworkPermission === 'denied' || localNetworkPermission === 'prompt')
+  ) {
+    return {
+      diagnosisKind: 'local_network_permission_blocked',
+      serverReachableWithoutCors: false,
+      localNetworkPermission,
+    };
+  }
+  if (env.isHttpsOrigin && env.browserName === 'firefox') {
+    return {
+      diagnosisKind: 'firefox_https_blocked',
+      serverReachableWithoutCors: false,
+      localNetworkPermission,
+    };
+  }
+  return {
+    diagnosisKind: 'server_offline',
+    serverReachableWithoutCors: false,
+    localNetworkPermission,
+  };
+}
+
 export async function discoverLocalModels(params: {
   provider: LocalLlmProviderId;
   baseUrl: string;
@@ -275,13 +481,19 @@ export async function discoverLocalModels(params: {
       baseUrl: validated.url,
       latencyMs: primary.latencyMs,
       models: primary.models,
+      usedLocalProxy: primary.usedLocalProxy,
     };
   }
 
   // Automatic Windows 11 IPv6 (localhost -> ::1) vs IPv4 (127.0.0.1) fallback
   const altUrl = getAlternateLoopbackUrl(validated.url);
   if (altUrl && !primary.httpStatus) {
-    const fallback = await probeEndpointOnce(params.provider, altUrl, params.authToken, Math.min(timeoutMs, 2500));
+    const fallback = await probeEndpointOnce(
+      params.provider,
+      altUrl,
+      params.authToken,
+      Math.min(timeoutMs, 2500),
+    );
     if (fallback.ok) {
       return {
         ok: true,
@@ -290,35 +502,14 @@ export async function discoverLocalModels(params: {
         latencyMs: fallback.latencyMs,
         models: fallback.models,
         autoSwitchedFromUrl: validated.url,
+        usedLocalProxy: fallback.usedLocalProxy,
       };
     }
   }
 
-  // Diagnose the exact blocker so the user gets an instant, accurate fix
-  let diagnosisKind: LocalConnectionDiagnosisKind = 'server_offline';
-  let serverReachableWithoutCors = false;
   const env = detectBrowserEnvironment();
-
-  if (primary.httpStatus === 404) {
-    diagnosisKind = 'model_not_found';
-  } else if (primary.httpStatus === 403) {
-    diagnosisKind = 'cors_blocked';
-    serverReachableWithoutCors = true;
-  } else {
-    const reachablePrimary = await probeNoCorsReachability(validated.url);
-    const reachableAlt = !reachablePrimary && altUrl ? await probeNoCorsReachability(altUrl) : false;
-    serverReachableWithoutCors = reachablePrimary || reachableAlt;
-
-    if (serverReachableWithoutCors) {
-      diagnosisKind = 'cors_blocked';
-    } else if (env.isInIframe) {
-      diagnosisKind = 'iframe_blocked';
-    } else if (env.isHttpsOrigin && env.browserName === 'firefox') {
-      diagnosisKind = 'firefox_https_blocked';
-    } else {
-      diagnosisKind = 'server_offline';
-    }
-  }
+  const { diagnosisKind, serverReachableWithoutCors, localNetworkPermission } =
+    await diagnoseNetworkFailure(validated.url, altUrl, primary.httpStatus);
 
   return {
     ok: false,
@@ -326,9 +517,13 @@ export async function discoverLocalModels(params: {
     baseUrl: validated.url,
     latencyMs: primary.latencyMs,
     models: [],
-    error: formatLocalLlmConnectionHint(params.provider, validated.url, primary.errorMsg),
+    error: formatLocalLlmConnectionHint(params.provider, validated.url, primary.errorMsg, {
+      diagnosisKind,
+      env,
+    }),
     diagnosisKind,
     serverReachableWithoutCors,
+    localNetworkPermission,
   };
 }
 
@@ -355,6 +550,47 @@ interface RawLocalChatTurn {
   toolCalls: ParsedToolCall[];
   promptTokens: number;
   outputTokens: number;
+  resolvedModel?: string;
+}
+
+async function postLocalChatWithFallbacks(params: {
+  baseUrl: string;
+  targetUrl: string;
+  body: Record<string, unknown>;
+  authToken?: string;
+  simpleContentType?: boolean;
+}): Promise<{ res: Response; usedBaseUrl: string; usedProxy: boolean }> {
+  try {
+    const headers: Record<string, string> = params.simpleContentType && !params.authToken?.trim()
+      ? { 'Content-Type': 'text/plain;charset=UTF-8' }
+      : buildAuthHeaders(params.authToken);
+    const res = await fetch(
+      params.targetUrl,
+      withLoopbackTargetSpace(params.targetUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(params.body),
+      }),
+    );
+    return { res, usedBaseUrl: params.baseUrl, usedProxy: false };
+  } catch (directErr) {
+    if (canUseLoopbackProxy(params.baseUrl)) {
+      try {
+        const proxyRes = await fetchViaLocalProxy({
+          targetUrl: params.targetUrl,
+          method: 'POST',
+          payload: params.body,
+          authToken: params.authToken,
+        });
+        if (proxyRes.status !== 502 && proxyRes.status !== 403) {
+          return { res: proxyRes, usedBaseUrl: params.baseUrl, usedProxy: true };
+        }
+      } catch {
+        // Continue to alternate loopback
+      }
+    }
+    throw directErr;
+  }
 }
 
 async function callLocalChatCompletion(params: {
@@ -371,66 +607,253 @@ async function callLocalChatCompletion(params: {
   const useNativeTools =
     params.enableTools && params.config.toolCallingMode !== 'prompt_fallback';
 
-  const requestBody: Record<string, unknown> = {
-    model: params.config.model.trim(),
-    messages: params.messages,
-    temperature: params.config.temperature,
-    stream: false,
+  let activeModel = params.config.model.trim();
+  const buildBody = (modelId: string, includeTools: boolean): Record<string, unknown> => {
+    const body: Record<string, unknown> = {
+      model: modelId,
+      messages: params.messages,
+      temperature: params.config.temperature,
+      stream: false,
+    };
+    if (includeTools) {
+      body.tools = LOCAL_CODE_TOOLS_SCHEMA;
+      body.tool_choice = 'auto';
+    }
+    return body;
   };
-  if (useNativeTools) {
-    requestBody.tools = LOCAL_CODE_TOOLS_SCHEMA;
-    requestBody.tool_choice = 'auto';
-  }
 
-  let activeUrl = validated.url;
+  let activeBaseUrl = validated.url;
   let activeChatUrl = endpoints.openaiChatUrl;
-  let res: Response;
+  let res: Response | null = null;
+  let usedNativeOllamaEndpoint = false;
+  const altUrl = getAlternateLoopbackUrl(validated.url);
+
   try {
     try {
-      res = await fetch(activeChatUrl, {
-        method: 'POST',
-        headers: buildAuthHeaders(params.authToken),
-        body: JSON.stringify(requestBody),
+      const primaryAttempt = await postLocalChatWithFallbacks({
+        baseUrl: validated.url,
+        targetUrl: activeChatUrl,
+        body: buildBody(activeModel, useNativeTools),
+        authToken: params.authToken,
       });
+      res = primaryAttempt.res;
+      activeBaseUrl = primaryAttempt.usedBaseUrl;
     } catch (firstErr) {
-      const altUrl = getAlternateLoopbackUrl(validated.url);
-      if (!altUrl) throw firstErr;
-      const altEndpoints = buildProviderEndpoints(params.config.provider, altUrl);
-      activeUrl = altUrl;
-      activeChatUrl = altEndpoints.openaiChatUrl;
-      res = await fetch(activeChatUrl, {
-        method: 'POST',
-        headers: buildAuthHeaders(params.authToken),
-        body: JSON.stringify(requestBody),
-      });
+      if (altUrl) {
+        try {
+          const altEndpoints = buildProviderEndpoints(params.config.provider, altUrl);
+          const altAttempt = await postLocalChatWithFallbacks({
+            baseUrl: altUrl,
+            targetUrl: altEndpoints.openaiChatUrl,
+            body: buildBody(activeModel, useNativeTools),
+            authToken: params.authToken,
+          });
+          res = altAttempt.res;
+          activeBaseUrl = altAttempt.usedBaseUrl;
+          activeChatUrl = altEndpoints.openaiChatUrl;
+          // Persist the working loopback host (e.g. 127.0.0.1 -> localhost) so future runs succeed immediately
+          if (activeBaseUrl !== params.config.baseUrl) {
+            saveLlmRuntimeConfig({
+              ...params.config,
+              baseUrl: activeBaseUrl,
+              lastConnectedAt: new Date().toISOString(),
+            });
+          }
+        } catch {
+          // Continue to preflight-free Ollama native fallback below
+        }
+      }
+
+      // If JSON POST triggered a blocked CORS OPTIONS preflight on Ollama, retry native /api/chat as a
+      // preflight-free CORS simple request (Content-Type: text/plain) on both loopback hosts.
+      if (!res && params.config.provider === 'ollama' && !params.authToken?.trim()) {
+        const candidateBases = altUrl ? [validated.url, altUrl] : [validated.url];
+        for (const candidateBase of candidateBases) {
+          const candEndpoints = buildProviderEndpoints('ollama', candidateBase);
+          if (!candEndpoints.ollamaChatUrl) continue;
+          try {
+            const simpleAttempt = await postLocalChatWithFallbacks({
+              baseUrl: candidateBase,
+              targetUrl: candEndpoints.ollamaChatUrl,
+              body: {
+                model: activeModel,
+                messages: params.messages.map((m) => ({ role: m.role, content: m.content })),
+                stream: false,
+                options: { temperature: params.config.temperature },
+              },
+              simpleContentType: true,
+            });
+            res = simpleAttempt.res;
+            activeBaseUrl = candidateBase;
+            usedNativeOllamaEndpoint = true;
+            if (activeBaseUrl !== params.config.baseUrl) {
+              saveLlmRuntimeConfig({
+                ...params.config,
+                baseUrl: activeBaseUrl,
+                lastConnectedAt: new Date().toISOString(),
+              });
+            }
+            break;
+          } catch {
+            // Try next candidate
+          }
+        }
+      }
+
+      if (!res) {
+        throw firstErr;
+      }
     }
 
-    // If a local model rejects native tools with 400 (common for DeepSeek-R1-Distill or older GGUFs),
+    if (!res) {
+      throw new Error('No response received from local LLM server.');
+    }
+
+    // If a local model rejects native tools with 400/422 (common for DeepSeek-R1-Distill or older GGUFs),
     // automatically retry once without native tools so our prompt-based fallback tool parser works seamlessly!
     if (!res.ok && useNativeTools && (res.status === 400 || res.status === 422)) {
-      const retryBody = { ...requestBody };
-      delete retryBody.tools;
-      delete retryBody.tool_choice;
-      res = await fetch(activeChatUrl, {
-        method: 'POST',
-        headers: buildAuthHeaders(params.authToken),
-        body: JSON.stringify(retryBody),
+      const retryAttempt = await postLocalChatWithFallbacks({
+        baseUrl: activeBaseUrl,
+        targetUrl: activeChatUrl,
+        body: buildBody(activeModel, false),
+        authToken: params.authToken,
       });
+      res = retryAttempt.res;
+    }
+
+    // If Ollama returned 404/405: either the selected model isn't installed OR /v1/chat/completions isn't available.
+    if (!res.ok && params.config.provider === 'ollama' && (res.status === 404 || res.status === 405)) {
+      const errSnippet = await res.clone().text().catch(() => '');
+      const activeEndpoints = buildProviderEndpoints('ollama', activeBaseUrl);
+
+      // 1) Check if selected model is missing and auto-switch to an installed Ollama model if available
+      if (/model/i.test(errSnippet) || res.status === 404) {
+        const discovery = await discoverLocalModels({
+          provider: 'ollama',
+          baseUrl: activeBaseUrl,
+          authToken: params.authToken,
+          timeoutMs: 3000,
+        });
+        if (discovery.ok && discovery.models.length > 0) {
+          const picked = selectBestInstalledModel(activeModel, discovery.models);
+          if (picked && picked !== activeModel) {
+            activeModel = picked;
+            saveLlmRuntimeConfig({
+              ...params.config,
+              baseUrl: activeBaseUrl,
+              model: picked,
+              discoveredModels: discovery.models,
+              lastConnectedAt: new Date().toISOString(),
+            });
+            const switchedAttempt = await postLocalChatWithFallbacks({
+              baseUrl: activeBaseUrl,
+              targetUrl: activeEndpoints.openaiChatUrl,
+              body: buildBody(activeModel, useNativeTools),
+              authToken: params.authToken,
+            });
+            res = switchedAttempt.res;
+          }
+        } else if (discovery.ok && discovery.models.length === 0) {
+          throw new LocalLlmConnectionError({
+            message: formatLocalLlmConnectionHint('ollama', activeBaseUrl, '404 model not found', {
+              diagnosisKind: 'model_not_found',
+              installedModels: [],
+            }),
+            provider: 'ollama',
+            baseUrl: activeBaseUrl,
+            diagnosisKind: 'model_not_found',
+            installedModels: [],
+          });
+        }
+      }
+
+      // 2) Fallback to Ollama's native /api/chat endpoint if OpenAI-compatible route still returns 404/405
+      if (!res.ok && (res.status === 404 || res.status === 405) && activeEndpoints.ollamaChatUrl) {
+        const nativeBody: Record<string, unknown> = {
+          model: activeModel,
+          messages: params.messages.map((m) => ({ role: m.role, content: m.content })),
+          stream: false,
+          options: { temperature: params.config.temperature },
+        };
+        const nativeAttempt = await postLocalChatWithFallbacks({
+          baseUrl: activeBaseUrl,
+          targetUrl: activeEndpoints.ollamaChatUrl,
+          body: nativeBody,
+          authToken: params.authToken,
+        });
+        if (nativeAttempt.res.ok) {
+          res = nativeAttempt.res;
+          usedNativeOllamaEndpoint = true;
+        }
+      }
     }
   } catch (err) {
+    if (err instanceof LocalLlmConnectionError) {
+      throw err;
+    }
     const msg = err instanceof Error ? err.message : String(err);
-    throw new Error(formatLocalLlmConnectionHint(params.config.provider, activeUrl, msg));
+    const env = detectBrowserEnvironment();
+    const { diagnosisKind, serverReachableWithoutCors } = await diagnoseNetworkFailure(
+      validated.url,
+      altUrl,
+    );
+    throw new LocalLlmConnectionError({
+      message: formatLocalLlmConnectionHint(params.config.provider, validated.url, msg, {
+        diagnosisKind,
+        env,
+      }),
+      provider: params.config.provider,
+      baseUrl: validated.url,
+      diagnosisKind,
+      serverReachableWithoutCors,
+    });
   }
 
   if (!res.ok) {
     const errText = await res.text().catch(() => res.statusText);
-    throw new Error(
-      formatLocalLlmConnectionHint(
+    const diagnosisKind: LocalConnectionDiagnosisKind =
+      res.status === 404 ? 'model_not_found' : res.status === 403 ? 'cors_blocked' : 'unknown';
+    throw new LocalLlmConnectionError({
+      message: formatLocalLlmConnectionHint(
         params.config.provider,
-        validated.url,
+        activeBaseUrl,
         `HTTP ${res.status}: ${errText.slice(0, 220)}`,
+        { diagnosisKind },
       ),
+      provider: params.config.provider,
+      baseUrl: activeBaseUrl,
+      diagnosisKind,
+      serverReachableWithoutCors: res.status === 403,
+    });
+  }
+
+  if (usedNativeOllamaEndpoint) {
+    const rawNative = (await res.json()) as unknown;
+    const parsedNative = parseOllamaNativeChatResponse(rawNative);
+    const { cleanText, thinkingTrace: tagThink } = extractThinkBlocks(parsedNative.content);
+    const combinedThink = [parsedNative.thinking, tagThink].filter(Boolean).join('\n\n') || undefined;
+    const nativeCalls: ParsedToolCall[] = parsedNative.toolCalls.filter((tc) =>
+      ALLOWED_LOCAL_TOOL_NAMES.has(tc.name),
     );
+    let finalText = cleanText;
+    let finalCalls = nativeCalls;
+    if (params.enableTools && finalCalls.length === 0) {
+      const parsedFallback = parseFallbackToolCalls(cleanText, ALLOWED_LOCAL_TOOL_NAMES);
+      if (parsedFallback.toolCalls.length > 0) {
+        finalCalls = parsedFallback.toolCalls;
+        finalText = parsedFallback.remainingText;
+      }
+    }
+    return {
+      text: finalText,
+      thinkingTrace: combinedThink,
+      toolCalls: finalCalls,
+      promptTokens:
+        parsedNative.promptTokens ??
+        params.messages.reduce((s, m) => s + estimateTextTokens(m.content), 0),
+      outputTokens: parsedNative.outputTokens ?? estimateTextTokens(parsedNative.content),
+      resolvedModel: activeModel,
+    };
   }
 
   const data = (await res.json()) as {
@@ -505,6 +928,7 @@ async function callLocalChatCompletion(params: {
     toolCalls: finalCalls,
     promptTokens,
     outputTokens,
+    resolvedModel: activeModel,
   };
 }
 
@@ -1015,7 +1439,7 @@ export async function runLocalWorkspaceChat(params: {
 
   return {
     reply: reply || 'Local model returned an empty response.',
-    modelUsed: `local:${params.config.provider}/${params.config.model}`,
+    modelUsed: `local:${params.config.provider}/${turn.resolvedModel ?? params.config.model}`,
     durationMs: Math.round(performance.now() - startedAt),
     tokenUsage: {
       promptTokens: turn.promptTokens,
@@ -1060,17 +1484,22 @@ export async function pullOllamaModel(params: {
   }
 
   try {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (params.authToken?.trim()) {
-      headers.Authorization = `Bearer ${params.authToken.trim()}`;
-    }
+    const headers: Record<string, string> = params.authToken?.trim()
+      ? {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${params.authToken.trim()}`,
+        }
+      : { 'Content-Type': 'text/plain;charset=UTF-8' };
 
-    const res = await fetch(endpoints.ollamaPullUrl, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ name: modelName, stream: true }),
-      signal: params.signal,
-    });
+    const res = await fetch(
+      endpoints.ollamaPullUrl,
+      withLoopbackTargetSpace(endpoints.ollamaPullUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: modelName, stream: true }),
+        signal: params.signal,
+      }),
+    );
 
     if (!res.ok) {
       const errText = await res.text().catch(() => `HTTP ${res.status}`);

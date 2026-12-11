@@ -41,8 +41,10 @@ export const LOCAL_LLM_PROVIDERS: LocalLlmProviderPreset[] = [
     corsHelpWin: 'Stop-Process -Name "ollama*" -Force -ErrorAction SilentlyContinue; [Environment]::SetEnvironmentVariable("OLLAMA_ORIGINS","*","User"); $env:OLLAMA_ORIGINS="*"; ollama serve',
     corsHelpUnix: 'pkill ollama; OLLAMA_ORIGINS="*" ollama serve',
     recommendedModels: [
-      'qwen2.5-coder:14b',
+      'qwen2.5-coder:3b',
       'qwen2.5-coder:7b',
+      'qwen2.5-coder:14b',
+      'llama3.2:3b',
       'deepseek-r1:14b',
       'devstral:24b',
       'llama3.3:latest',
@@ -52,16 +54,28 @@ export const LOCAL_LLM_PROVIDERS: LocalLlmProviderPreset[] = [
     ],
     modelDownloadCatalog: [
       {
-        id: 'qwen2.5-coder:14b',
-        sizeLabel: '9.0 GB',
-        downloadUrl: 'https://ollama.com/library/qwen2.5-coder:14b',
-        pullCommand: 'ollama pull qwen2.5-coder:14b',
+        id: 'qwen2.5-coder:3b',
+        sizeLabel: '1.9 GB · Fast laptop',
+        downloadUrl: 'https://ollama.com/library/qwen2.5-coder:3b',
+        pullCommand: 'ollama pull qwen2.5-coder:3b',
+      },
+      {
+        id: 'llama3.2:3b',
+        sizeLabel: '2.0 GB · Fast chat',
+        downloadUrl: 'https://ollama.com/library/llama3.2:3b',
+        pullCommand: 'ollama pull llama3.2:3b',
       },
       {
         id: 'qwen2.5-coder:7b',
         sizeLabel: '4.7 GB',
         downloadUrl: 'https://ollama.com/library/qwen2.5-coder:7b',
         pullCommand: 'ollama pull qwen2.5-coder:7b',
+      },
+      {
+        id: 'qwen2.5-coder:14b',
+        sizeLabel: '9.0 GB',
+        downloadUrl: 'https://ollama.com/library/qwen2.5-coder:14b',
+        pullCommand: 'ollama pull qwen2.5-coder:14b',
       },
       {
         id: 'deepseek-r1:14b',
@@ -403,8 +417,28 @@ export type LocalConnectionDiagnosisKind =
   | 'iframe_blocked'
   | 'firefox_https_blocked'
   | 'server_offline'
+  | 'local_network_permission_blocked'
   | 'model_not_found'
   | 'unknown';
+
+export type LocalNetworkPermissionState = 'granted' | 'prompt' | 'denied' | 'unsupported';
+
+/**
+ * Normalizes Chromium's local-network-access / loopback-network permission query states
+ * into a single actionable status.
+ */
+export function classifyLocalNetworkPermission(
+  states: Array<string | null | undefined>,
+): LocalNetworkPermissionState {
+  const valid = states.filter(
+    (s): s is 'granted' | 'prompt' | 'denied' =>
+      s === 'granted' || s === 'prompt' || s === 'denied',
+  );
+  if (valid.length === 0) return 'unsupported';
+  if (valid.includes('denied')) return 'denied';
+  if (valid.includes('prompt')) return 'prompt';
+  return 'granted';
+}
 
 export interface BrowserEnvInfo {
   isInIframe: boolean;
@@ -465,6 +499,34 @@ export function buildConnectionTroubleshootingGuide(params: {
   const env = params.env ?? detectBrowserEnvironment();
   const originLabel = env.origin || 'https://www.agentkova.com';
 
+  if (params.kind === 'local_network_permission_blocked') {
+    return {
+      kind: 'local_network_permission_blocked',
+      headline: 'Browser Blocked Local Network Access (Loopback Permission)',
+      summary: `Modern Chrome & Edge block public HTTPS sites (${originLabel}) from calling http://localhost or http://127.0.0.1 until you grant "Local network access" — even when ${preset.name} IS running with OLLAMA_ORIGINS="*".`,
+      steps: [
+        {
+          title: '1. Allow "Local network access" in your browser address bar',
+          detail:
+            'Click the tune / lock icon to the left of the URL bar → toggle ON "Local network access" (or click "Allow" if a browser prompt appears when you click Scan Models), then reload.',
+        },
+        {
+          title: '2. Confirm Ollama is running with CORS + a model pulled',
+          detail:
+            params.provider === 'ollama'
+              ? 'Run Fix-Ollama-For-Kova.cmd once — it restarts Ollama with OLLAMA_ORIGINS="*" and automatically pulls qwen2.5-coder:3b if no models are installed.'
+              : preset.corsHelpWin,
+          command: params.provider === 'ollama' ? preset.corsHelpWin : undefined,
+        },
+        {
+          title: '3. Zero-friction alternative: Launch Kova Desktop App on Windows',
+          detail:
+            'Click "Get Windows Desktop App" in the sidebar and run Launch-Kova-Desktop.cmd — it opens Kova in an isolated desktop window configured for direct localhost LLM access.',
+        },
+      ],
+    };
+  }
+
   if (params.kind === 'cors_blocked') {
     return {
       kind: 'cors_blocked',
@@ -522,24 +584,25 @@ export function buildConnectionTroubleshootingGuide(params: {
   if (params.kind === 'firefox_https_blocked') {
     return {
       kind: 'firefox_https_blocked',
-      headline: 'Firefox Blocked HTTPS → Localhost Connection (or CORS Not Restarted)',
+      headline: 'Firefox Blocked HTTPS → Localhost Connection (or CORS Not Active)',
       summary:
-        'When opening an HTTPS site in Firefox, Firefox frequently blocks http://localhost requests or strict privacy shields reject local ports even while Ollama is running.',
+        'Firefox often blocks http://127.0.0.1 / http://localhost requests from HTTPS pages when HTTPS-Only Mode or Enhanced Tracking Protection is enabled, OR when Ollama was not restarted with OLLAMA_ORIGINS="*".',
       steps: [
         {
-          title: '1. Run Fix-Ollama-For-Kova.cmd (sets OLLAMA_ORIGINS="*" & restarts tray app)',
-          detail: 'First make sure Ollama itself allows requests from https://www.agentkova.com.',
+          title: '1. Run Fix-Ollama-For-Kova.cmd (stops Ollama tray app & enables CORS)',
+          detail:
+            'Even if 127.0.0.1:11434 opens in a browser tab, Ollama still blocks fetch() from https://www.agentkova.com until restarted with OLLAMA_ORIGINS="*".',
           command: preset.corsHelpWin,
         },
         {
-          title: '2. Best Fix for Windows: Use Microsoft Edge, Chrome, or Kova Desktop App',
+          title: '2. In Firefox: turn off Enhanced Tracking Protection & HTTPS-Only for this site',
           detail:
-            'Edge, Chrome, and Kova Desktop treat http://127.0.0.1 and http://localhost as trusted local endpoints from HTTPS sites without Mixed-Content blocks.',
+            'Click the shield/lock icon left of www.agentkova.com → toggle off Enhanced Tracking Protection and set HTTPS-Only Mode to "Off" for this site (HTTPS-Only rewrites http://127.0.0.1 to https:// and breaks Ollama).',
         },
         {
-          title: '3. If staying in Firefox: try http://127.0.0.1:11434 or allow Mixed Content',
+          title: '3. Fastest Windows Fix: open Kova in Edge, Chrome, or Kova Desktop App',
           detail:
-            'Click the shield/lock icon in Firefox’s address bar and disable Enhanced Tracking Protection for this site, then click "Test 127.0.0.1".',
+            'Edge, Chrome, and Kova Desktop connect from https://www.agentkova.com to http://127.0.0.1:11434 reliably once OLLAMA_ORIGINS="*" is set.',
         },
       ],
     };
@@ -588,6 +651,111 @@ export function buildConnectionTroubleshootingGuide(params: {
           'On Windows 11, localhost sometimes resolves to IPv6 (::1) while Ollama listens on IPv4 127.0.0.1. Click "Try 127.0.0.1" to test directly.',
       },
     ],
+  };
+}
+
+/**
+ * Returns true ONLY when both the Kova app itself AND the target Local LLM endpoint
+ * are on loopback (localhost / 127.0.0.1), allowing a zero-CORS same-origin local proxy
+ * when self-hosting Kova locally without creating any cloud SSRF surface.
+ */
+export function shouldUseLocalServerProxy(
+  appHostname: string,
+  targetBaseUrl: string,
+): boolean {
+  const host = appHostname.trim().toLowerCase();
+  if (host !== 'localhost' && host !== '127.0.0.1' && host !== '::1') {
+    return false;
+  }
+  try {
+    const parsed = new URL(targetBaseUrl.trim());
+    if (parsed.protocol !== 'http:') return false;
+    const targetHost = parsed.hostname.toLowerCase();
+    return targetHost === 'localhost' || targetHost === '127.0.0.1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Picks the best installed local model when the user's configured model ID is missing or not installed.
+ * Prefers exact match (case-insensitive), then coding-capable models, then the first installed model.
+ */
+export function selectBestInstalledModel(
+  configuredModel: string,
+  discovered: DiscoveredLocalModel[],
+): string {
+  const trimmed = configuredModel.trim();
+  if (discovered.length === 0) return trimmed;
+  const exact = discovered.find((m) => m.id.toLowerCase() === trimmed.toLowerCase());
+  if (exact) return exact.id;
+  const preferred = discovered.find((m) =>
+    /(coder|code|qwen|deepseek|devstral|llama|gemma|mistral|phi)/i.test(m.id),
+  );
+  return preferred?.id ?? discovered[0].id;
+}
+
+/**
+ * Normalizes Ollama's native POST /api/chat response so Kova seamlessly falls back
+ * if /v1/chat/completions is unavailable or rejected by an older Ollama version.
+ */
+export function parseOllamaNativeChatResponse(payload: unknown): {
+  content: string;
+  thinking?: string;
+  toolCalls: Array<{ id: string; name: string; args: Record<string, unknown> }>;
+  promptTokens?: number;
+  outputTokens?: number;
+} {
+  if (!payload || typeof payload !== 'object') {
+    return { content: '', toolCalls: [] };
+  }
+  const obj = payload as {
+    message?: {
+      content?: unknown;
+      thinking?: unknown;
+      tool_calls?: Array<{
+        id?: string;
+        function?: { name?: string; arguments?: string | Record<string, unknown> };
+      }>;
+    };
+    prompt_eval_count?: unknown;
+    eval_count?: unknown;
+  };
+  const msg = obj.message;
+  const content = typeof msg?.content === 'string' ? msg.content : '';
+  const thinking =
+    typeof msg?.thinking === 'string' && msg.thinking.trim() ? msg.thinking.trim() : undefined;
+
+  const toolCalls: Array<{ id: string; name: string; args: Record<string, unknown> }> = [];
+  if (Array.isArray(msg?.tool_calls)) {
+    for (let i = 0; i < msg.tool_calls.length; i++) {
+      const tc = msg.tool_calls[i];
+      const name = tc.function?.name?.trim() ?? '';
+      if (!name) continue;
+      let args: Record<string, unknown> = {};
+      if (typeof tc.function?.arguments === 'string') {
+        try {
+          args = JSON.parse(tc.function.arguments) as Record<string, unknown>;
+        } catch {
+          args = {};
+        }
+      } else if (tc.function?.arguments && typeof tc.function.arguments === 'object') {
+        args = tc.function.arguments;
+      }
+      toolCalls.push({
+        id: tc.id || `ollama_tc_${i + 1}`,
+        name,
+        args,
+      });
+    }
+  }
+
+  return {
+    content,
+    thinking,
+    toolCalls,
+    promptTokens: typeof obj.prompt_eval_count === 'number' ? obj.prompt_eval_count : undefined,
+    outputTokens: typeof obj.eval_count === 'number' ? obj.eval_count : undefined,
   };
 }
 
@@ -810,22 +978,64 @@ export function formatLocalLlmConnectionHint(
   provider: LocalLlmProviderId,
   baseUrl: string,
   errorMessage: string,
+  options?: {
+    diagnosisKind?: LocalConnectionDiagnosisKind;
+    env?: BrowserEnvInfo;
+    installedModels?: string[];
+  },
 ): string {
   const preset = getProviderPreset(provider);
   const lower = errorMessage.toLowerCase();
+  const kind = options?.diagnosisKind;
+  const env = options?.env;
 
-  if (lower.includes('failed to fetch') || lower.includes('networkerror') || lower.includes('load failed')) {
+  if (kind === 'local_network_permission_blocked') {
+    return `Your browser blocked this HTTPS site from accessing ${baseUrl} (Local Network Access permission). Click the tune/lock icon left of the URL bar → turn ON "Local network access" → reload (or click "Allow Local Network & Retry" below).`;
+  }
+
+  if (kind === 'cors_blocked') {
     if (provider === 'ollama') {
-      return `Could not reach ${baseUrl}. Even if Ollama is running, quit the Ollama tray icon first and restart with OLLAMA_ORIGINS="*" (or open Model Engine → download Fix-Ollama-For-Kova.cmd, and try Edge/Chrome or http://127.0.0.1:11434 if using Firefox).`;
+      return `Ollama IS running at ${baseUrl}, but it blocked browser requests (CORS). Run Fix-Ollama-For-Kova.cmd below to quit the tray app and restart with OLLAMA_ORIGINS="*", or switch to Gemini 4 Cloud.`;
+    }
+    return `${preset.name} IS running at ${baseUrl}, but CORS blocked browser access. Enable CORS in ${preset.name} and restart it.`;
+  }
+
+  if (kind === 'firefox_https_blocked') {
+    return `Firefox blocked this HTTPS page from reaching ${baseUrl} (or Ollama CORS is not active). Run Fix-Ollama-For-Kova.cmd, turn off Firefox HTTPS-Only / Tracking Protection for this site, or open Kova in Edge/Chrome or switch to Gemini 4 Cloud.`;
+  }
+
+  if (kind === 'iframe_blocked') {
+    return `This embedded preview frame blocked localhost access to ${baseUrl}. Open Kova in its own browser tab or switch to Gemini 4 Cloud.`;
+  }
+
+  if (kind === 'model_not_found' || lower.includes('404') || lower.includes('not found')) {
+    if (options?.installedModels && options.installedModels.length === 0) {
+      return `${preset.name} IS connected at ${baseUrl}, but no models are downloaded yet. Click "Pull qwen2.5-coder:3b (1.9 GB)" below or run "ollama pull qwen2.5-coder:3b" in your terminal.`;
+    }
+    const installedNote =
+      options?.installedModels && options.installedModels.length > 0
+        ? ` Installed models found: ${options.installedModels.slice(0, 5).join(', ')}.`
+        : ' Click "Pull qwen2.5-coder:3b (1.9 GB)" below, or open Model Engine → Scan Models to pick an installed model.';
+    return `${preset.name} IS connected at ${baseUrl}, but the selected model is not downloaded yet.${installedNote}`;
+  }
+
+  if (
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
+    lower.includes('load failed') ||
+    kind === 'server_offline'
+  ) {
+    if (provider === 'ollama') {
+      const browserTip =
+        env?.browserName === 'firefox' && env?.isHttpsOrigin
+          ? ' In Firefox on HTTPS, also check the shield/lock icon (HTTPS-Only Mode & Tracking Protection) or use Edge/Chrome.'
+          : '';
+      return `Could not reach Ollama at ${baseUrl}. Quit the Ollama tray icon and run Fix-Ollama-For-Kova.cmd to restart with OLLAMA_ORIGINS="*".${browserTip}`;
     }
     if (provider === 'lmstudio') {
       return `Could not reach ${baseUrl}. In LM Studio, open Developer → Server Settings, turn ON "Enable CORS", start the server on port 1234, and click Scan Models.`;
     }
     return `Could not reach ${preset.name} at ${baseUrl}. Confirm the local server is running and allows browser CORS requests.`;
-  }
-
-  if (lower.includes('404') || lower.includes('not found')) {
-    return `${preset.name} responded with 404 at ${baseUrl}. Verify the selected model is pulled/loaded (e.g. "ollama pull qwen2.5-coder:7b") and the endpoint path is right.`;
   }
 
   if (lower.includes('timeout') || lower.includes('abort')) {

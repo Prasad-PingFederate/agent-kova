@@ -29,6 +29,7 @@ import {
   getModelDownloadInfo,
   getProviderPreset,
   LOCAL_LLM_PROVIDERS,
+  selectBestInstalledModel,
   validateLocalLlmBaseUrl,
   type LocalConnectionDiagnosisKind,
 } from '../lib/localLlm';
@@ -68,6 +69,7 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
     message: string;
     latencyMs?: number;
     diagnosisKind?: LocalConnectionDiagnosisKind;
+    localNetworkPermission?: 'granted' | 'prompt' | 'denied' | 'unsupported';
   } | null>(null);
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
   const [downloadedFixer, setDownloadedFixer] = useState(false);
@@ -75,20 +77,90 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
   const [pullingModel, setPullingModel] = useState(false);
   const [pullProgress, setPullProgress] = useState<OllamaPullProgress | null>(null);
   const pullAbortRef = useRef<AbortController | null>(null);
+  const autoScannedOnOpenRef = useRef(false);
+
+  const runProviderScan = async (
+    providerId: LocalLlmProviderId,
+    targetUrl: string,
+    token: string,
+    currentModel: string,
+  ) => {
+    setScanning(true);
+    setProbeStatus(null);
+    const res = await discoverLocalModels({
+      provider: providerId,
+      baseUrl: targetUrl,
+      authToken: token,
+    });
+    setScanning(false);
+
+    const targetPreset = getProviderPreset(providerId);
+    if (res.ok) {
+      const nextModel =
+        res.models.length > 0
+          ? selectBestInstalledModel(currentModel, res.models)
+          : currentModel;
+      setDraft((prev) => ({
+        ...prev,
+        baseUrl: res.baseUrl,
+        model: nextModel,
+        discoveredModels: res.models,
+        lastConnectedAt: new Date().toISOString(),
+      }));
+      const switchedNote = res.autoSwitchedFromUrl
+        ? ` Auto-switched to ${res.baseUrl} for IPv4 compatibility.`
+        : '';
+      const proxyNote = res.usedLocalProxy ? ' Connected via local zero-CORS bridge.' : '';
+      setProbeStatus({
+        ok: true,
+        latencyMs: res.latencyMs,
+        message:
+          res.models.length > 0
+            ? `Connected to ${targetPreset.name} (${res.latencyMs}ms) · Found ${res.models.length} local model${res.models.length === 1 ? '' : 's'}.${switchedNote}${proxyNote}`
+            : `Connected to ${targetPreset.name} (${res.latencyMs}ms), but no models are currently pulled/loaded.${switchedNote}${proxyNote}`,
+      });
+    } else {
+      setShowCorsHelp(true);
+      setProbeStatus({
+        ok: false,
+        message: res.error || 'Could not reach local LLM server.',
+        diagnosisKind: res.diagnosisKind ?? 'server_offline',
+        localNetworkPermission: res.localNetworkPermission,
+      });
+    }
+  };
 
   useEffect(() => {
     if (open) {
+      const token = getLocalAuthToken();
       setDraft(config);
-      setAuthToken(getLocalAuthToken());
+      setAuthToken(token);
       setProbeStatus(null);
       setPullProgress(null);
       setDownloadedFixer(false);
+      if (config.engine === 'local_llm' && !autoScannedOnOpenRef.current) {
+        autoScannedOnOpenRef.current = true;
+        void runProviderScan(config.provider, config.baseUrl, token, config.model);
+      }
     } else {
+      autoScannedOnOpenRef.current = false;
       pullAbortRef.current?.abort();
       pullAbortRef.current = null;
       setPullingModel(false);
     }
   }, [open, config]);
+
+  // Auto re-scan when returning to this browser tab after running Fix-Ollama-For-Kova.cmd
+  useEffect(() => {
+    if (!open || draft.engine !== 'local_llm' || !probeStatus || probeStatus.ok) return;
+    const handleFocus = () => {
+      if (!scanning) {
+        void runProviderScan(draft.provider, draft.baseUrl, authToken, draft.model);
+      }
+    };
+    window.addEventListener('focus', handleFocus);
+    return () => window.removeEventListener('focus', handleFocus);
+  }, [open, draft.engine, draft.provider, draft.baseUrl, draft.model, authToken, probeStatus, scanning]);
 
   if (!open) return null;
 
@@ -123,46 +195,7 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
     if (overrideBaseUrl) {
       setDraft((prev) => ({ ...prev, baseUrl: overrideBaseUrl }));
     }
-    setScanning(true);
-    setProbeStatus(null);
-    const res = await discoverLocalModels({
-      provider: draft.provider,
-      baseUrl: targetUrl,
-      authToken,
-    });
-    setScanning(false);
-
-    if (res.ok) {
-      const nextModel =
-        res.models.length > 0 && !res.models.some((m) => m.id === draft.model)
-          ? res.models[0].id
-          : draft.model;
-      setDraft((prev) => ({
-        ...prev,
-        baseUrl: res.baseUrl,
-        model: nextModel,
-        discoveredModels: res.models,
-        lastConnectedAt: new Date().toISOString(),
-      }));
-      const switchedNote = res.autoSwitchedFromUrl
-        ? ` Auto-switched to ${res.baseUrl} for IPv4 compatibility.`
-        : '';
-      setProbeStatus({
-        ok: true,
-        latencyMs: res.latencyMs,
-        message:
-          res.models.length > 0
-            ? `Connected to ${preset.name} (${res.latencyMs}ms) · Found ${res.models.length} local model${res.models.length === 1 ? '' : 's'}.${switchedNote}`
-            : `Connected to ${preset.name} (${res.latencyMs}ms), but no models are currently pulled/loaded.${switchedNote}`,
-      });
-    } else {
-      setShowCorsHelp(true);
-      setProbeStatus({
-        ok: false,
-        message: res.error || 'Could not reach local LLM server.',
-        diagnosisKind: res.diagnosisKind ?? 'server_offline',
-      });
-    }
+    await runProviderScan(draft.provider, targetUrl, authToken, draft.model);
   };
 
   const handleDownloadFixOllamaCmd = () => {
@@ -356,7 +389,13 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
 
             <button
               type="button"
-              onClick={() => setDraft((prev) => ({ ...prev, engine: 'local_llm' }))}
+              onClick={() => {
+                const alreadyLocal = draft.engine === 'local_llm';
+                setDraft((prev) => ({ ...prev, engine: 'local_llm' }));
+                if (!alreadyLocal && !scanning) {
+                  void runProviderScan(draft.provider, draft.baseUrl, authToken, draft.model);
+                }
+              }}
               className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
                 draft.engine === 'local_llm'
                   ? 'border-emerald-600 bg-emerald-50/70 dark:border-emerald-500 dark:bg-emerald-950/30'
@@ -552,9 +591,24 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
               {probeStatus && probeStatus.ok && (
                 <div
                   role="status"
-                  className="text-xs rounded-lg px-3 py-2.5 border leading-relaxed bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300"
+                  className="text-xs rounded-lg px-3 py-2.5 border leading-relaxed bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300 space-y-2"
                 >
-                  {probeStatus.message}
+                  <div>{probeStatus.message}</div>
+                  {draft.provider === 'ollama' && draft.discoveredModels.length === 0 && !pullingModel && (
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraft((prev) => ({ ...prev, model: 'qwen2.5-coder:3b' }));
+                          void handlePullOllamaModel('qwen2.5-coder:3b');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                        Pull Fast Starter Model (qwen2.5-coder:3b · 1.9 GB)
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -580,6 +634,23 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
 
                   {/* 1-Click Quick Fix Actions */}
                   <div className="flex flex-wrap items-center gap-2">
+                    {probeStatus.diagnosisKind === 'local_network_permission_blocked' && (
+                      <button
+                        type="button"
+                        disabled={scanning}
+                        onClick={() => void handleScanCurrentProvider()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white cursor-pointer"
+                      >
+                        {scanning ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        {probeStatus.localNetworkPermission === 'denied'
+                          ? 'Re-check After Allowing Permission'
+                          : 'Allow Local Network Access & Scan'}
+                      </button>
+                    )}
                     {draft.provider === 'ollama' && (
                       <button
                         type="button"
@@ -607,6 +678,22 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
                         Try {alternateLoopbackUrl.replace(/^https?:\/\//, '')}
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cloudNext: LlmRuntimeConfig = {
+                          ...draft,
+                          engine: 'cloud_gemini',
+                        };
+                        saveLlmRuntimeConfig(cloudNext);
+                        onSaveConfig(cloudNext);
+                        onClose();
+                      }}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <Cloud className="w-3 h-3 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
+                      Switch to Gemini 4 Cloud
+                    </button>
                   </div>
 
                   {/* Step-by-Step Resolution */}
