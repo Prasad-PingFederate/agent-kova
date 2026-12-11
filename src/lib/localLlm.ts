@@ -41,6 +41,7 @@ export const LOCAL_LLM_PROVIDERS: LocalLlmProviderPreset[] = [
     corsHelpWin: 'Stop-Process -Name "ollama*" -Force -ErrorAction SilentlyContinue; [Environment]::SetEnvironmentVariable("OLLAMA_ORIGINS","*","User"); $env:OLLAMA_ORIGINS="*"; ollama serve',
     corsHelpUnix: 'pkill ollama; OLLAMA_ORIGINS="*" ollama serve',
     recommendedModels: [
+      'qwen2.5-coder:1.5b',
       'qwen2.5-coder:3b',
       'qwen2.5-coder:7b',
       'qwen2.5-coder:14b',
@@ -53,6 +54,12 @@ export const LOCAL_LLM_PROVIDERS: LocalLlmProviderPreset[] = [
       'phi4:14b',
     ],
     modelDownloadCatalog: [
+      {
+        id: 'qwen2.5-coder:1.5b',
+        sizeLabel: '986 MB · Ultra-fast CPU',
+        downloadUrl: 'https://ollama.com/library/qwen2.5-coder:1.5b',
+        pullCommand: 'ollama pull qwen2.5-coder:1.5b',
+      },
       {
         id: 'qwen2.5-coder:3b',
         sizeLabel: '1.9 GB · Fast laptop',
@@ -1053,3 +1060,153 @@ export function formatActiveModelBadge(config: LlmRuntimeConfig): string {
   const shortModel = config.model.length > 22 ? `${config.model.slice(0, 20)}…` : config.model;
   return `${preset.shortName} · ${shortModel || 'No model'}`;
 }
+
+export interface LocalStreamChunk {
+  contentDelta: string;
+  thinkingDelta: string;
+  done: boolean;
+  promptTokens?: number;
+  outputTokens?: number;
+  evalDurationNs?: number;
+}
+
+/**
+ * Parses one NDJSON line emitted by Ollama's streaming `POST /api/chat` (`stream: true`).
+ */
+export function parseOllamaStreamLine(rawLine: string): LocalStreamChunk | null {
+  const line = rawLine.trim();
+  if (!line) return null;
+  try {
+    const obj = JSON.parse(line) as {
+      message?: { content?: unknown; thinking?: unknown };
+      response?: unknown;
+      done?: unknown;
+      prompt_eval_count?: unknown;
+      eval_count?: unknown;
+      eval_duration?: unknown;
+    };
+    const contentDelta =
+      typeof obj.message?.content === 'string'
+        ? obj.message.content
+        : typeof obj.response === 'string'
+          ? obj.response
+          : '';
+    const thinkingDelta =
+      typeof obj.message?.thinking === 'string' ? obj.message.thinking : '';
+    return {
+      contentDelta,
+      thinkingDelta,
+      done: Boolean(obj.done),
+      promptTokens:
+        typeof obj.prompt_eval_count === 'number' ? obj.prompt_eval_count : undefined,
+      outputTokens: typeof obj.eval_count === 'number' ? obj.eval_count : undefined,
+      evalDurationNs: typeof obj.eval_duration === 'number' ? obj.eval_duration : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Parses one SSE line (`data: ...`) emitted by OpenAI-compatible `/v1/chat/completions` (`stream: true`).
+ */
+export function parseOpenAiSseLine(rawLine: string): LocalStreamChunk | null {
+  const line = rawLine.trim();
+  if (!line || !line.startsWith('data:')) return null;
+  const payload = line.slice(5).trim();
+  if (!payload) return null;
+  if (payload === '[DONE]') {
+    return { contentDelta: '', thinkingDelta: '', done: true };
+  }
+  try {
+    const obj = JSON.parse(payload) as {
+      choices?: Array<{
+        delta?: { content?: unknown; reasoning_content?: unknown };
+        finish_reason?: unknown;
+      }>;
+      usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
+    };
+    const choice = obj.choices?.[0];
+    const contentDelta = typeof choice?.delta?.content === 'string' ? choice.delta.content : '';
+    const thinkingDelta =
+      typeof choice?.delta?.reasoning_content === 'string'
+        ? choice.delta.reasoning_content
+        : '';
+    return {
+      contentDelta,
+      thinkingDelta,
+      done: Boolean(choice?.finish_reason),
+      promptTokens:
+        typeof obj.usage?.prompt_tokens === 'number' ? obj.usage.prompt_tokens : undefined,
+      outputTokens:
+        typeof obj.usage?.completion_tokens === 'number' ? obj.usage.completion_tokens : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface CompactLocalPromptOptions {
+  soulMarkdown: string;
+  prompt: string;
+  history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  contextBrief?: string;
+  thinkingLevel?: 'LOW' | 'MEDIUM' | 'HIGH' | 'MAX' | string;
+  maxTokens?: number;
+}
+
+export interface CompactLocalPromptResult {
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+  numCtx: number;
+  numPredict: number;
+  keepAlive: string;
+}
+
+/**
+ * Compacts system prompt & chat history and selects tight Ollama `num_ctx`/`num_predict`
+ * budgets so 3B–14B local models prefill in ~1–3s instead of stalling on huge prompts.
+ */
+export function buildCompactLocalChatMessages(
+  params: CompactLocalPromptOptions,
+): CompactLocalPromptResult {
+  const compactSoul = params.soulMarkdown.replace(/\s+\n/g, '\n').trim().slice(0, 850);
+  const compactBrief = params.contextBrief ? params.contextBrief.trim().slice(0, 1200) : '';
+  const systemText = [
+    compactSoul || 'You are Kova, a concise, accurate autonomous AI assistant.',
+    compactBrief ? `Additional Context:\n${compactBrief}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const recentHistory = params.history.slice(-6).map((m) => ({
+    role: m.role,
+    content:
+      m.content.length > 1400
+        ? `${m.content.slice(0, 1360)}\n…[truncated for fast local inference]`
+        : m.content,
+  }));
+
+  const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+    { role: 'system', content: systemText },
+    ...recentHistory,
+    { role: 'user', content: params.prompt },
+  ];
+
+  const totalChars = messages.reduce((sum, m) => sum + m.content.length, 0);
+  const numCtx = totalChars > 6000 ? 8192 : 4096;
+
+  const level = (params.thinkingLevel ?? 'MEDIUM').toUpperCase();
+  const depthPredict =
+    level === 'LOW' ? 512 : level === 'MEDIUM' ? 1280 : level === 'MAX' ? 3072 : 2048;
+  const maxConfigured =
+    typeof params.maxTokens === 'number' && params.maxTokens > 0 ? params.maxTokens : 4096;
+  const numPredict = Math.min(depthPredict, maxConfigured);
+
+  return {
+    messages,
+    numCtx,
+    numPredict,
+    keepAlive: '30m',
+  };
+}
+

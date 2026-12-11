@@ -33,6 +33,7 @@ import {
   buildDeterministicCompactionSummary,
   estimateTextTokens,
 } from '../src/lib/contextCompactor.ts';
+import type { AgentLiveEvent } from '../src/lib/liveActivity.ts';
 import type {
   AgentRunRequest,
   CodeAgentMode,
@@ -44,6 +45,32 @@ import type {
   VirtualProjectFile,
   WebSearchMode,
 } from '../src/lib/types.ts';
+
+function beginNdjsonStream(req: express.Request, res: express.Response) {
+  let closed = false;
+  req.on('close', () => {
+    closed = true;
+  });
+  res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+  return {
+    emit: (evt: AgentLiveEvent) => {
+      if (closed || res.writableEnded) return;
+      try {
+        res.write(`${JSON.stringify(evt)}\n`);
+      } catch {
+        closed = true;
+      }
+    },
+    end: () => {
+      if (!res.writableEnded) {
+        res.end();
+      }
+    },
+  };
+}
 
 export function createApiApp(): express.Express {
   const app = express();
@@ -246,6 +273,193 @@ export function createApiApp(): express.Express {
       const formatted = formatAgentApiError(err);
       console.error('[Kova Agent API Error]', err instanceof Error ? err.message : String(err));
       res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/agent/stream', async (req, res) => {
+    const body = req.body as Partial<AgentRunRequest>;
+
+    if (!body || typeof body.prompt !== 'string' || !body.prompt.trim()) {
+      res.status(400).json({ error: 'A non-empty prompt is required.' });
+      return;
+    }
+    if (body.prompt.length > 16000) {
+      res.status(400).json({ error: 'Prompt exceeds maximum length of 16,000 characters.' });
+      return;
+    }
+    if (!body.soul || typeof body.soul.soulMarkdown !== 'string') {
+      res.status(400).json({ error: 'Valid agent soul configuration is required.' });
+      return;
+    }
+
+    try {
+      assertWithinBudget();
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+      return;
+    }
+
+    const executionMode: ExecutionMode =
+      body.executionMode === 'auto_decision' || body.executionMode === 'harness'
+        ? body.executionMode
+        : 'standard';
+
+    const sessionIndex: SessionSearchIndexItem[] = Array.isArray(body.sessionIndex)
+      ? body.sessionIndex
+          .filter(
+            (item): item is SessionSearchIndexItem =>
+              Boolean(item) && typeof item.id === 'string' && typeof item.title === 'string',
+          )
+          .slice(0, 30)
+          .map((item) => ({
+            id: item.id.slice(0, 128),
+            title: item.title.slice(0, 140),
+            summary: typeof item.summary === 'string' ? item.summary.slice(0, 300) : '',
+            updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt.slice(0, 64) : '',
+            snippet: typeof item.snippet === 'string' ? item.snippet.slice(0, 400) : '',
+          }))
+      : [];
+
+    const safeRequest: AgentRunRequest = {
+      sessionId: typeof body.sessionId === 'string' ? body.sessionId.slice(0, 128) : 'default',
+      prompt: body.prompt.trim(),
+      history: Array.isArray(body.history)
+        ? body.history
+            .filter(
+              (h): h is { role: 'user' | 'assistant'; content: string } =>
+                Boolean(h) &&
+                (h.role === 'user' || h.role === 'assistant') &&
+                typeof h.content === 'string',
+            )
+            .slice(-12)
+        : [],
+      soul: body.soul,
+      memories: Array.isArray(body.memories) ? body.memories.slice(0, 100) : [],
+      skills: Array.isArray(body.skills) ? body.skills.slice(0, 50) : [],
+      sessionIndex,
+      thinkingLevel:
+        body.thinkingLevel === 'LOW' ||
+        body.thinkingLevel === 'MEDIUM' ||
+        body.thinkingLevel === 'HIGH' ||
+        body.thinkingLevel === 'XHIGH'
+          ? body.thinkingLevel
+          : 'HIGH',
+      enableWebSearch:
+        body.webSearchMode === 'live' ||
+        body.webSearchMode === 'deep' ||
+        Boolean(body.enableWebSearch),
+      webSearchMode:
+        body.webSearchMode === 'off' ||
+        body.webSearchMode === 'live' ||
+        body.webSearchMode === 'deep'
+          ? body.webSearchMode
+          : body.enableWebSearch
+            ? 'live'
+            : 'off',
+      referenceUrls: Array.isArray(body.referenceUrls)
+        ? body.referenceUrls.filter((u): u is string => typeof u === 'string').slice(0, 5)
+        : undefined,
+      executionMode,
+      contextBrief:
+        typeof body.contextBrief === 'string' && body.contextBrief.trim()
+          ? body.contextBrief.trim().slice(0, 4000)
+          : undefined,
+    };
+
+    const stream = beginNdjsonStream(req, res);
+
+    try {
+      let result;
+      if (executionMode === 'auto_decision') {
+        const routeStepId = generateEntityId('step');
+        stream.emit({
+          type: 'phase',
+          phase: 'Routing mission via Decision Model…',
+        });
+        stream.emit({
+          type: 'tool_start',
+          id: routeStepId,
+          toolName: 'decision_router',
+          label: 'Evaluating mission complexity, web search & skills…',
+        });
+        const routing = await routeMissionDecision({
+          prompt: safeRequest.prompt,
+          skills: safeRequest.skills,
+          contextBrief: safeRequest.contextBrief,
+          memoryCount: safeRequest.memories.length,
+        });
+        stream.emit({
+          type: 'tool_done',
+          id: routeStepId,
+          toolName: 'decision_router',
+          label: `Routed -> ${routing.complexityTier} (${routing.recommendedThinking.toLowerCase()})`,
+          status: 'completed',
+          durationMs: routing.durationMs,
+        });
+
+        const routedWebMode: WebSearchMode =
+          safeRequest.webSearchMode === 'deep'
+            ? 'deep'
+            : routing.needsWebSearch
+              ? 'live'
+              : safeRequest.referenceUrls && safeRequest.referenceUrls.length > 0
+                ? 'live'
+                : 'off';
+
+        const routedRequest: AgentRunRequest = {
+          ...safeRequest,
+          thinkingLevel: routing.recommendedThinking,
+          enableWebSearch: routedWebMode !== 'off',
+          webSearchMode: routedWebMode,
+        };
+
+        result = routing.useHarness
+          ? await runHarnessLoop(routedRequest, {
+              preloadedSkillSlugs: routing.selectedSkillSlugs,
+              decisionRouting: routing,
+              onEvent: stream.emit,
+            })
+          : await runKovaAgent(routedRequest, {
+              preloadedSkillSlugs: routing.selectedSkillSlugs,
+              onEvent: stream.emit,
+            });
+
+        result.decisionRouting = routing;
+        result.executionMode = 'auto_decision';
+        if (result.tokenUsage) {
+          const routerIn = routing.estimatedInputTokens ?? 0;
+          result.tokenUsage.promptTokens += routerIn;
+          result.tokenUsage.totalTokens += routerIn;
+          result.tokenUsage.costInr = Number(
+            ((result.tokenUsage.costInr ?? 0) + (routing.costInr ?? 0)).toFixed(6),
+          );
+        }
+        result.toolTraces.unshift({
+          id: generateEntityId('trace'),
+          toolName: 'decision_router',
+          label: `Decision Model routed -> ${routing.complexityTier} (${routing.recommendedThinking.toLowerCase()}, 0 output tok)`,
+          inputSummary: `Web: ${routing.needsWebSearch ? 'on' : 'off'} (${routing.webSearchProbability}) · Harness²: ${routing.useHarness ? 'yes' : 'no'} (${routing.harnessProbability})`,
+          outputSummary:
+            routing.selectedSkillSlugs.length > 0
+              ? `Preloaded skills: ${routing.selectedSkillSlugs.join(', ')}`
+              : 'Progressive catalog kept lean (0 preloaded skills)',
+          status: 'completed',
+          durationMs: routing.durationMs,
+        });
+      } else if (executionMode === 'harness') {
+        result = await runHarnessLoop(safeRequest, { onEvent: stream.emit });
+      } else {
+        result = await runKovaAgent(safeRequest, { onEvent: stream.emit });
+      }
+
+      stream.emit({ type: 'result', payload: result });
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      console.error('[Kova Agent Stream Error]', err instanceof Error ? err.message : String(err));
+      stream.emit({ type: 'error', error: formatted.message });
+    } finally {
+      stream.end();
     }
   });
 
@@ -519,6 +733,94 @@ export function createApiApp(): express.Express {
       const formatted = formatAgentApiError(err);
       console.error('[Kova Code Agent Error]', err instanceof Error ? err.message : String(err));
       res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/code/agent/stream', async (req, res) => {
+    const body = req.body as Partial<CodeAgentRequest>;
+    if (!body || typeof body.prompt !== 'string' || !body.prompt.trim()) {
+      res.status(400).json({ error: 'Provide a coding task or question for Kova Code Agent.' });
+      return;
+    }
+    if (body.prompt.length > 16000) {
+      res.status(400).json({ error: 'Prompt exceeds maximum length of 16,000 characters.' });
+      return;
+    }
+    if (!Array.isArray(body.files)) {
+      res.status(400).json({ error: 'Valid project files array is required.' });
+      return;
+    }
+
+    try {
+      assertWithinBudget();
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+      return;
+    }
+
+    const files: VirtualProjectFile[] = body.files
+      .filter(
+        (f): f is { path: string; content: string; language?: string } =>
+          Boolean(f) && typeof f.path === 'string' && typeof f.content === 'string',
+      )
+      .map((f) => ({
+        path: f.path,
+        content: f.content,
+        language: typeof f.language === 'string' ? f.language : undefined,
+      }));
+
+    const mode: CodeAgentMode = body.mode === 'plan' ? 'plan' : 'build';
+    const webSearchMode: WebSearchMode =
+      body.webSearchMode === 'live' || body.webSearchMode === 'deep'
+        ? body.webSearchMode
+        : 'off';
+
+    const stream = beginNdjsonStream(req, res);
+
+    try {
+      const result = await runCodeAgent(
+        {
+          projectName:
+            typeof body.projectName === 'string' && body.projectName.trim()
+              ? body.projectName.trim().slice(0, 120)
+              : 'Kova Code Project',
+          prompt: body.prompt.trim(),
+          files,
+          history: Array.isArray(body.history)
+            ? body.history
+                .filter(
+                  (h): h is { role: 'user' | 'assistant'; content: string } =>
+                    Boolean(h) &&
+                    (h.role === 'user' || h.role === 'assistant') &&
+                    typeof h.content === 'string',
+                )
+                .slice(-8)
+            : [],
+          mode,
+          thinkingLevel:
+            body.thinkingLevel === 'LOW' ||
+            body.thinkingLevel === 'MEDIUM' ||
+            body.thinkingLevel === 'HIGH' ||
+            body.thinkingLevel === 'XHIGH'
+              ? body.thinkingLevel
+              : 'HIGH',
+          webSearchMode,
+          referenceUrls: Array.isArray(body.referenceUrls)
+            ? body.referenceUrls.filter((u): u is string => typeof u === 'string').slice(0, 5)
+            : undefined,
+          autoRunTests: body.autoRunTests !== false,
+        },
+        { onEvent: stream.emit },
+      );
+
+      stream.emit({ type: 'result', payload: result });
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      console.error('[Kova Code Agent Stream Error]', err instanceof Error ? err.message : String(err));
+      stream.emit({ type: 'error', error: formatted.message });
+    } finally {
+      stream.end();
     }
   });
 

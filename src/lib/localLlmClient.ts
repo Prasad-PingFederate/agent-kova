@@ -15,6 +15,7 @@ import {
   estimateTextTokens,
 } from './contextCompactor.ts';
 import {
+  buildCompactLocalChatMessages,
   buildProviderEndpoints,
   classifyLocalNetworkPermission,
   detectBrowserEnvironment,
@@ -25,6 +26,8 @@ import {
   normalizeDiscoveredModels,
   parseFallbackToolCalls,
   parseOllamaNativeChatResponse,
+  parseOllamaStreamLine,
+  parseOpenAiSseLine,
   selectBestInstalledModel,
   shouldUseLocalServerProxy,
   validateLocalLlmBaseUrl,
@@ -33,6 +36,7 @@ import {
   type ParsedToolCall,
 } from './localLlm.ts';
 import { saveLlmRuntimeConfig } from './llmConfigStore.ts';
+import { describeToolStartAction, type AgentLiveEvent } from './liveActivity.ts';
 import type {
   CodeAgentMode,
   CodeAgentResponse,
@@ -559,6 +563,7 @@ async function postLocalChatWithFallbacks(params: {
   body: Record<string, unknown>;
   authToken?: string;
   simpleContentType?: boolean;
+  signal?: AbortSignal;
 }): Promise<{ res: Response; usedBaseUrl: string; usedProxy: boolean }> {
   try {
     const headers: Record<string, string> = params.simpleContentType && !params.authToken?.trim()
@@ -570,10 +575,12 @@ async function postLocalChatWithFallbacks(params: {
         method: 'POST',
         headers,
         body: JSON.stringify(params.body),
+        signal: params.signal,
       }),
     );
     return { res, usedBaseUrl: params.baseUrl, usedProxy: false };
   } catch (directErr) {
+    if (params.signal?.aborted) throw directErr;
     if (canUseLoopbackProxy(params.baseUrl)) {
       try {
         const proxyRes = await fetchViaLocalProxy({
@@ -598,6 +605,7 @@ async function callLocalChatCompletion(params: {
   messages: OpenAiChatMessage[];
   enableTools: boolean;
   authToken?: string;
+  signal?: AbortSignal;
 }): Promise<RawLocalChatTurn> {
   const validated = validateLocalLlmBaseUrl(params.config.baseUrl);
   if (!validated.ok) {
@@ -635,10 +643,12 @@ async function callLocalChatCompletion(params: {
         targetUrl: activeChatUrl,
         body: buildBody(activeModel, useNativeTools),
         authToken: params.authToken,
+        signal: params.signal,
       });
       res = primaryAttempt.res;
       activeBaseUrl = primaryAttempt.usedBaseUrl;
     } catch (firstErr) {
+      if (params.signal?.aborted) throw firstErr;
       if (altUrl) {
         try {
           const altEndpoints = buildProviderEndpoints(params.config.provider, altUrl);
@@ -647,6 +657,7 @@ async function callLocalChatCompletion(params: {
             targetUrl: altEndpoints.openaiChatUrl,
             body: buildBody(activeModel, useNativeTools),
             authToken: params.authToken,
+            signal: params.signal,
           });
           res = altAttempt.res;
           activeBaseUrl = altAttempt.usedBaseUrl;
@@ -682,6 +693,7 @@ async function callLocalChatCompletion(params: {
                 options: { temperature: params.config.temperature },
               },
               simpleContentType: true,
+              signal: params.signal,
             });
             res = simpleAttempt.res;
             activeBaseUrl = candidateBase;
@@ -1145,8 +1157,11 @@ export async function runLocalCodeAgent(params: {
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
   mode: CodeAgentMode;
   autoRunTests?: boolean;
+  onEvent?: (evt: AgentLiveEvent) => void;
+  signal?: AbortSignal;
 }): Promise<CodeAgentResponse> {
   const startedAt = performance.now();
+  const emit = params.onEvent;
   const baselineFiles = params.files.map((f) => ({ ...f }));
   const fileMap = new Map<string, VirtualProjectFile>();
   for (const f of params.files) {
@@ -1197,21 +1212,40 @@ export async function runLocalCodeAgent(params: {
 
   const MAX_TURNS = 6;
   for (let turn = 0; turn < MAX_TURNS; turn++) {
+    if (params.signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    emit?.({
+      type: 'phase',
+      phase:
+        turn === 0
+          ? `Thinking locally on ${params.config.model}…`
+          : `Local iteration ${turn + 1}: Planning next code step…`,
+      model: `${params.config.provider}/${params.config.model}`,
+    });
+
     const turnResult = await callLocalChatCompletion({
       config: params.config,
       messages,
       enableTools: true,
       authToken: params.authToken,
+      signal: params.signal,
     });
 
     totalPromptTokens += turnResult.promptTokens;
     totalOutputTokens += turnResult.outputTokens;
     if (turnResult.thinkingTrace) {
       thoughts.push(turnResult.thinkingTrace);
+      emit?.({ type: 'thought', text: turnResult.thinkingTrace });
     }
 
     if (turnResult.toolCalls.length === 0) {
       finalReply = turnResult.text || 'Completed local model run.';
+      emit?.({
+        type: 'phase',
+        phase: 'Finalizing local build summary…',
+        model: `${params.config.provider}/${params.config.model}`,
+      });
       break;
     }
 
@@ -1226,8 +1260,34 @@ export async function runLocalCodeAgent(params: {
     const toolFeedbackLines: string[] = [];
     for (const tc of turnResult.toolCalls.slice(0, 4)) {
       const t0 = performance.now();
+      const stepId = generateEntityId('step');
+      const liveDesc = describeToolStartAction(tc.name, tc.args ?? {});
+      const targetPath = typeof tc.args?.path === 'string' ? tc.args.path : undefined;
+      const existedBefore = targetPath ? fileMap.has(targetPath) : false;
+
+      emit?.({
+        type: 'tool_start',
+        id: stepId,
+        toolName: tc.name,
+        label: liveDesc.label,
+        detail: liveDesc.detail,
+        targetPath: liveDesc.targetPath,
+      });
+
       const exec = executeLocalProjectTool(tc, fileMap, params.mode);
-      if (exec.mutated) anyMutated = true;
+      const stepDuration = Math.max(1, Math.round(performance.now() - t0));
+      if (exec.mutated) {
+        anyMutated = true;
+        if (targetPath) {
+          const action =
+            tc.name === 'code_delete_file'
+              ? 'deleted'
+              : tc.name === 'code_write_file' && !existedBefore
+                ? 'created'
+                : 'edited';
+          emit?.({ type: 'file_change', path: targetPath, action });
+        }
+      }
       toolTraces.push({
         id: generateEntityId('trace'),
         toolName: tc.name,
@@ -1235,7 +1295,16 @@ export async function runLocalCodeAgent(params: {
         inputSummary: exec.inputSummary,
         outputSummary: exec.result.slice(0, 260),
         status: exec.status,
-        durationMs: Math.max(1, Math.round(performance.now() - t0)),
+        durationMs: stepDuration,
+      });
+      emit?.({
+        type: 'tool_done',
+        id: stepId,
+        toolName: tc.name,
+        label: exec.label,
+        detail: exec.result.slice(0, 180),
+        status: exec.status,
+        durationMs: stepDuration,
       });
       toolFeedbackLines.push(`[Tool ${tc.name} Result]\n${exec.result}`);
     }
@@ -1256,17 +1325,43 @@ export async function runLocalCodeAgent(params: {
 
   let verifyResult: CodeVerifyResult | undefined;
   if (params.autoRunTests && anyMutated && params.mode === 'build') {
+    const verifyStepId = generateEntityId('step');
+    emit?.({
+      type: 'tool_start',
+      id: verifyStepId,
+      toolName: 'code_run_verify',
+      label: 'Running TypeScript & unit tests in sandbox…',
+      detail: 'esbuild syntax + node:test',
+    });
     try {
       const vRes = await fetch('/api/code/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ files: updatedFiles, runTests: true }),
+        signal: params.signal,
       });
       if (vRes.ok) {
         verifyResult = (await vRes.json()) as CodeVerifyResult;
+        emit?.({
+          type: 'tool_done',
+          id: verifyStepId,
+          toolName: 'code_run_verify',
+          label: verifyResult.ok
+            ? `Verified: ${verifyResult.summary}`
+            : `Verification failed: ${verifyResult.summary}`,
+          status: verifyResult.ok ? 'completed' : 'error',
+          durationMs: verifyResult.durationMs,
+        });
       }
     } catch {
-      // Sandbox verification is optional when offline
+      emit?.({
+        type: 'tool_done',
+        id: verifyStepId,
+        toolName: 'code_run_verify',
+        label: 'Sandbox verify skipped (offline)',
+        status: 'completed',
+        durationMs: 1,
+      });
     }
   }
 
@@ -1393,8 +1488,69 @@ export async function runLocalCompaction(params: {
   }
 }
 
+const warmedModelsCache = new Map<string, number>();
+
 /**
- * Runs a general Workspace mission directly on the user's configured Local LLM.
+ * Sends a lightweight background warm-up request to Ollama (`messages: []`, `keep_alive: "30m"`)
+ * so model weights are pre-loaded in RAM/VRAM before the user submits their first prompt.
+ */
+export async function warmUpOllamaModel(params: {
+  baseUrl: string;
+  model: string;
+  authToken?: string;
+}): Promise<void> {
+  const model = params.model.trim();
+  if (!model) return;
+  const validated = validateLocalLlmBaseUrl(params.baseUrl);
+  if (!validated.ok) return;
+
+  const cacheKey = `${validated.url}|${model}`;
+  const lastWarmed = warmedModelsCache.get(cacheKey) ?? 0;
+  if (Date.now() - lastWarmed < 10 * 60 * 1000) return;
+  warmedModelsCache.set(cacheKey, Date.now());
+
+  const endpoints = buildProviderEndpoints('ollama', validated.url);
+  if (!endpoints.ollamaChatUrl) return;
+
+  try {
+    const headers: Record<string, string> = params.authToken?.trim()
+      ? {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${params.authToken.trim()}`,
+        }
+      : { 'Content-Type': 'text/plain;charset=UTF-8' };
+
+    await fetch(
+      endpoints.ollamaChatUrl,
+      withLoopbackTargetSpace(endpoints.ollamaChatUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model,
+          messages: [],
+          stream: false,
+          keep_alive: '30m',
+        }),
+      }),
+    );
+  } catch {
+    // Non-fatal background warm-up; remove cache key so it can retry later
+    warmedModelsCache.delete(cacheKey);
+  }
+}
+
+export interface LocalStreamUpdate {
+  text: string;
+  thinkingTrace?: string;
+  tokensPerSec?: number;
+  outputTokens: number;
+  model: string;
+}
+
+/**
+ * Runs a general Workspace mission directly on the user's configured Local LLM
+ * with real-time token streaming, Ollama keep_alive ("30m"), compact prompt budgeting,
+ * and AbortSignal cancellation support.
  */
 export async function runLocalWorkspaceChat(params: {
   config: LlmRuntimeConfig;
@@ -1403,51 +1559,376 @@ export async function runLocalWorkspaceChat(params: {
   prompt: string;
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
   contextBrief?: string;
+  thinkingLevel?: 'LOW' | 'MEDIUM' | 'HIGH' | 'MAX' | string;
+  signal?: AbortSignal;
+  onDelta?: (update: LocalStreamUpdate) => void;
 }): Promise<{
   reply: string;
+  thinkingTrace?: string;
   modelUsed: string;
   durationMs: number;
   tokenUsage: TokenUsageSummary;
+  stoppedByUser?: boolean;
 }> {
   const startedAt = performance.now();
-  const systemText = [
-    params.soulMarkdown.slice(0, 3000),
-    params.contextBrief ? `\nAdditional Context:\n${params.contextBrief}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  const validated = validateLocalLlmBaseUrl(params.config.baseUrl);
+  if (!validated.ok) {
+    throw new Error(validated.error);
+  }
 
-  const messages: OpenAiChatMessage[] = [
-    { role: 'system', content: systemText },
-    ...params.history.slice(-12).map((m) => ({
-      role: m.role,
-      content: m.content,
-    })),
-    { role: 'user', content: params.prompt },
-  ];
-
-  const turn = await callLocalChatCompletion({
-    config: params.config,
-    messages,
-    enableTools: false,
-    authToken: params.authToken,
+  const compact = buildCompactLocalChatMessages({
+    soulMarkdown: params.soulMarkdown,
+    prompt: params.prompt,
+    history: params.history,
+    contextBrief: params.contextBrief,
+    thinkingLevel: params.thinkingLevel,
   });
 
-  const reply = turn.thinkingTrace
-    ? `<details><summary>Local Model Reasoning</summary>\n\n${turn.thinkingTrace}\n\n</details>\n\n${turn.text}`
-    : turn.text;
+  const isOllama = params.config.provider === 'ollama';
+  let activeModel = params.config.model.trim();
+  let activeBaseUrl = validated.url;
+  const altUrl = getAlternateLoopbackUrl(validated.url);
+
+  const attemptStreamFetch = async (
+    baseUrl: string,
+    modelId: string,
+  ): Promise<{ res: Response; format: 'ollama_ndjson' | 'openai_sse' }> => {
+    const endpoints = buildProviderEndpoints(params.config.provider, baseUrl);
+    if (isOllama && endpoints.ollamaChatUrl) {
+      const headers: Record<string, string> = params.authToken?.trim()
+        ? {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${params.authToken.trim()}`,
+          }
+        : { 'Content-Type': 'text/plain;charset=UTF-8' };
+
+      const res = await fetch(
+        endpoints.ollamaChatUrl,
+        withLoopbackTargetSpace(endpoints.ollamaChatUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            model: modelId,
+            messages: compact.messages,
+            stream: true,
+            keep_alive: compact.keepAlive,
+            options: {
+              temperature: params.config.temperature,
+              num_ctx: compact.numCtx,
+              num_predict: compact.numPredict,
+            },
+          }),
+          signal: params.signal,
+        }),
+      );
+      return { res, format: 'ollama_ndjson' };
+    }
+
+    const res = await fetch(
+      endpoints.openaiChatUrl,
+      withLoopbackTargetSpace(endpoints.openaiChatUrl, {
+        method: 'POST',
+        headers: buildAuthHeaders(params.authToken),
+        body: JSON.stringify({
+          model: modelId,
+          messages: compact.messages,
+          temperature: params.config.temperature,
+          max_tokens: compact.numPredict,
+          stream: true,
+        }),
+        signal: params.signal,
+      }),
+    );
+    return { res, format: 'openai_sse' };
+  };
+
+  let streamRes: Response | null = null;
+  let streamFormat: 'ollama_ndjson' | 'openai_sse' = isOllama ? 'ollama_ndjson' : 'openai_sse';
+
+  try {
+    try {
+      const primary = await attemptStreamFetch(activeBaseUrl, activeModel);
+      streamRes = primary.res;
+      streamFormat = primary.format;
+    } catch (firstErr) {
+      if (params.signal?.aborted) throw firstErr;
+      if (altUrl) {
+        try {
+          const fallback = await attemptStreamFetch(altUrl, activeModel);
+          streamRes = fallback.res;
+          streamFormat = fallback.format;
+          activeBaseUrl = altUrl;
+          if (activeBaseUrl !== params.config.baseUrl) {
+            saveLlmRuntimeConfig({
+              ...params.config,
+              baseUrl: activeBaseUrl,
+              lastConnectedAt: new Date().toISOString(),
+            });
+          }
+        } catch {
+          // Fall through to non-stream / proxy fallback or error diagnosis
+        }
+      }
+      if (!streamRes) {
+        // When running locally on localhost, try non-stream loopback proxy fallback cleanly
+        if (canUseLoopbackProxy(validated.url)) {
+          const fallbackTurn = await callLocalChatCompletion({
+            config: params.config,
+            messages: compact.messages,
+            enableTools: false,
+            authToken: params.authToken,
+          });
+          const reply = fallbackTurn.thinkingTrace
+            ? `<details><summary>Local Model Reasoning</summary>\n\n${fallbackTurn.thinkingTrace}\n\n</details>\n\n${fallbackTurn.text}`
+            : fallbackTurn.text;
+          return {
+            reply: reply || 'Local model returned an empty response.',
+            modelUsed: `local:${params.config.provider}/${fallbackTurn.resolvedModel ?? activeModel}`,
+            durationMs: Math.round(performance.now() - startedAt),
+            tokenUsage: {
+              promptTokens: fallbackTurn.promptTokens,
+              outputTokens: fallbackTurn.outputTokens,
+              thoughtTokens: 0,
+              totalTokens: fallbackTurn.promptTokens + fallbackTurn.outputTokens,
+              costInr: 0,
+            },
+          };
+        }
+        throw firstErr;
+      }
+    }
+
+    // Auto-switch on Ollama 404 (missing model) before reading stream
+    if (!streamRes.ok && isOllama && streamRes.status === 404) {
+      const discovery = await discoverLocalModels({
+        provider: 'ollama',
+        baseUrl: activeBaseUrl,
+        authToken: params.authToken,
+        timeoutMs: 3000,
+      });
+      if (discovery.ok && discovery.models.length > 0) {
+        const picked = selectBestInstalledModel(activeModel, discovery.models);
+        if (picked && picked !== activeModel) {
+          activeModel = picked;
+          saveLlmRuntimeConfig({
+            ...params.config,
+            baseUrl: activeBaseUrl,
+            model: picked,
+            discoveredModels: discovery.models,
+            lastConnectedAt: new Date().toISOString(),
+          });
+          const switched = await attemptStreamFetch(activeBaseUrl, activeModel);
+          streamRes = switched.res;
+          streamFormat = switched.format;
+        }
+      } else if (discovery.ok && discovery.models.length === 0) {
+        throw new LocalLlmConnectionError({
+          message: formatLocalLlmConnectionHint('ollama', activeBaseUrl, '404 model not found', {
+            diagnosisKind: 'model_not_found',
+            installedModels: [],
+          }),
+          provider: 'ollama',
+          baseUrl: activeBaseUrl,
+          diagnosisKind: 'model_not_found',
+          installedModels: [],
+        });
+      }
+    }
+  } catch (err) {
+    if (err instanceof LocalLlmConnectionError) throw err;
+    if (params.signal?.aborted) {
+      return {
+        reply: '',
+        modelUsed: `local:${params.config.provider}/${activeModel}`,
+        durationMs: Math.round(performance.now() - startedAt),
+        tokenUsage: { promptTokens: 0, outputTokens: 0, thoughtTokens: 0, totalTokens: 0, costInr: 0 },
+        stoppedByUser: true,
+      };
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    const env = detectBrowserEnvironment();
+    const { diagnosisKind, serverReachableWithoutCors } = await diagnoseNetworkFailure(
+      validated.url,
+      altUrl,
+    );
+    throw new LocalLlmConnectionError({
+      message: formatLocalLlmConnectionHint(params.config.provider, validated.url, msg, {
+        diagnosisKind,
+        env,
+      }),
+      provider: params.config.provider,
+      baseUrl: validated.url,
+      diagnosisKind,
+      serverReachableWithoutCors,
+    });
+  }
+
+  if (!streamRes.ok) {
+    const errText = await streamRes.text().catch(() => streamRes.statusText);
+    const diagnosisKind: LocalConnectionDiagnosisKind =
+      streamRes.status === 404
+        ? 'model_not_found'
+        : streamRes.status === 403
+          ? 'cors_blocked'
+          : 'unknown';
+    throw new LocalLlmConnectionError({
+      message: formatLocalLlmConnectionHint(
+        params.config.provider,
+        activeBaseUrl,
+        `HTTP ${streamRes.status}: ${errText.slice(0, 220)}`,
+        { diagnosisKind },
+      ),
+      provider: params.config.provider,
+      baseUrl: activeBaseUrl,
+      diagnosisKind,
+      serverReachableWithoutCors: streamRes.status === 403,
+    });
+  }
+
+  // Fallback if runtime doesn't expose ReadableStream body
+  if (!streamRes.body) {
+    const json = (await streamRes.json()) as Record<string, unknown>;
+    const parsed =
+      streamFormat === 'ollama_ndjson'
+        ? parseOllamaNativeChatResponse(json)
+        : {
+            content:
+              ((json.choices as Array<{ message?: { content?: string } }> | undefined)?.[0]?.message
+                ?.content as string | undefined) ?? '',
+            thinking: undefined,
+            promptTokens: estimateTextTokens(params.prompt),
+            outputTokens: 0,
+          };
+    const thinkSplit = extractThinkBlocks(parsed.content);
+    const thinking = parsed.thinking || thinkSplit.thinkingTrace;
+    const fallbackPromptTok = parsed.promptTokens ?? estimateTextTokens(params.prompt);
+    const fallbackOutputTok = parsed.outputTokens || estimateTextTokens(thinkSplit.cleanText);
+    return {
+      reply: thinkSplit.cleanText || 'Local model returned an empty response.',
+      thinkingTrace: thinking || undefined,
+      modelUsed: `local:${params.config.provider}/${activeModel}`,
+      durationMs: Math.round(performance.now() - startedAt),
+      tokenUsage: {
+        promptTokens: fallbackPromptTok,
+        outputTokens: fallbackOutputTok,
+        thoughtTokens: 0,
+        totalTokens: fallbackPromptTok + fallbackOutputTok,
+        costInr: 0,
+      },
+    };
+  }
+
+  const reader = streamRes.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let rawContent = '';
+  let rawThinking = '';
+  let promptTokens = 0;
+  let outputTokens = 0;
+  let evalDurationNs = 0;
+  let firstTokenAt: number | null = null;
+  let streamedChunks = 0;
+  let stoppedByUser = false;
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+
+      let changed = false;
+      for (const line of lines) {
+        const chunk =
+          streamFormat === 'ollama_ndjson'
+            ? parseOllamaStreamLine(line)
+            : parseOpenAiSseLine(line);
+        if (!chunk) continue;
+        if (chunk.contentDelta) {
+          if (firstTokenAt === null) firstTokenAt = performance.now();
+          rawContent += chunk.contentDelta;
+          streamedChunks += 1;
+          changed = true;
+        }
+        if (chunk.thinkingDelta) {
+          if (firstTokenAt === null) firstTokenAt = performance.now();
+          rawThinking += chunk.thinkingDelta;
+          streamedChunks += 1;
+          changed = true;
+        }
+        if (typeof chunk.promptTokens === 'number') promptTokens = chunk.promptTokens;
+        if (typeof chunk.outputTokens === 'number') outputTokens = chunk.outputTokens;
+        if (typeof chunk.evalDurationNs === 'number') evalDurationNs = chunk.evalDurationNs;
+      }
+
+      if (changed && params.onDelta) {
+        const genElapsedSec =
+          firstTokenAt !== null ? Math.max(0.15, (performance.now() - firstTokenAt) / 1000) : 0.5;
+        const estTokens = outputTokens || Math.max(streamedChunks, estimateTextTokens(rawContent + rawThinking));
+        const tokensPerSec =
+          evalDurationNs > 0
+            ? Number(((outputTokens / evalDurationNs) * 1e9).toFixed(1))
+            : Number((estTokens / genElapsedSec).toFixed(1));
+        const thinkSplit = extractThinkBlocks(rawContent);
+        params.onDelta({
+          text: thinkSplit.cleanText || rawContent,
+          thinkingTrace: rawThinking || thinkSplit.thinkingTrace,
+          tokensPerSec,
+          outputTokens: estTokens,
+          model: activeModel,
+        });
+      }
+    }
+
+    if (buffer.trim()) {
+      const chunk =
+        streamFormat === 'ollama_ndjson'
+          ? parseOllamaStreamLine(buffer)
+          : parseOpenAiSseLine(buffer);
+      if (chunk) {
+        if (chunk.contentDelta) rawContent += chunk.contentDelta;
+        if (chunk.thinkingDelta) rawThinking += chunk.thinkingDelta;
+        if (typeof chunk.promptTokens === 'number') promptTokens = chunk.promptTokens;
+        if (typeof chunk.outputTokens === 'number') outputTokens = chunk.outputTokens;
+      }
+    }
+  } catch (readErr) {
+    if (params.signal?.aborted) {
+      stoppedByUser = true;
+    } else {
+      throw readErr;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const thinkSplit = extractThinkBlocks(rawContent);
+  const combinedThinking = [rawThinking.trim(), thinkSplit.thinkingTrace]
+    .filter(Boolean)
+    .join('\n\n') || undefined;
+  const baseReply = thinkSplit.cleanText.trim();
+
+  const finalPromptTokens = promptTokens || estimateTextTokens(compact.messages.map((m) => m.content).join('\n'));
+  const finalOutputTokens = outputTokens || estimateTextTokens(rawContent + rawThinking);
 
   return {
-    reply: reply || 'Local model returned an empty response.',
-    modelUsed: `local:${params.config.provider}/${turn.resolvedModel ?? params.config.model}`,
+    reply: stoppedByUser
+      ? baseReply
+        ? `${baseReply}\n\n*(Generation stopped)*`
+        : ''
+      : baseReply || 'Local model returned an empty response.',
+    thinkingTrace: combinedThinking,
+    modelUsed: `local:${params.config.provider}/${activeModel}`,
     durationMs: Math.round(performance.now() - startedAt),
     tokenUsage: {
-      promptTokens: turn.promptTokens,
-      outputTokens: turn.outputTokens,
+      promptTokens: finalPromptTokens,
+      outputTokens: finalOutputTokens,
       thoughtTokens: 0,
-      totalTokens: turn.promptTokens + turn.outputTokens,
+      totalTokens: finalPromptTokens + finalOutputTokens,
       costInr: 0,
     },
+    stoppedByUser,
   };
 }
 
@@ -1574,4 +2055,292 @@ export async function pullOllamaModel(params: {
     };
   }
 }
+
+export interface OllamaRunningModel {
+  name: string;
+  sizeBytes: number;
+  sizeVramBytes: number;
+  expiresAt?: string;
+  parameterSize?: string;
+  quantization?: string;
+}
+
+/**
+ * Inspects currently loaded models in the user's local Ollama runtime via GET /api/ps
+ * so users can verify whether a model is running on GPU VRAM vs CPU RAM.
+ */
+export async function getOllamaRunningModels(params: {
+  baseUrl: string;
+  authToken?: string;
+  timeoutMs?: number;
+}): Promise<{ ok: true; baseUrl: string; models: OllamaRunningModel[] } | { ok: false; error: string }> {
+  const checked = validateLocalLlmBaseUrl(params.baseUrl);
+  if (!checked.ok) {
+    return { ok: false, error: checked.error };
+  }
+
+  const altUrl = getAlternateLoopbackUrl(checked.url);
+  const candidates = altUrl ? [checked.url, altUrl] : [checked.url];
+  const timeoutMs = params.timeoutMs ?? 3000;
+  let lastError = 'Could not reach Ollama /api/ps';
+
+  for (const base of candidates) {
+    const targetUrl = `${base.replace(/\/+$/, '')}/api/ps`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const headers: Record<string, string> = {};
+      if (params.authToken?.trim()) {
+        headers.Authorization = `Bearer ${params.authToken.trim()}`;
+      }
+      const res = await fetch(
+        targetUrl,
+        withLoopbackTargetSpace(targetUrl, {
+          method: 'GET',
+          headers,
+          signal: controller.signal,
+        }),
+      );
+      clearTimeout(timer);
+      if (!res.ok) {
+        lastError = `HTTP ${res.status} ${res.statusText}`;
+        continue;
+      }
+      const data = (await res.json()) as {
+        models?: Array<{
+          name?: string;
+          model?: string;
+          size?: number;
+          size_vram?: number;
+          expires_at?: string;
+          details?: { parameter_size?: string; quantization_level?: string };
+        }>;
+      };
+      const models: OllamaRunningModel[] = (data.models ?? []).map((m) => ({
+        name: m.name || m.model || 'unknown',
+        sizeBytes: typeof m.size === 'number' ? m.size : 0,
+        sizeVramBytes: typeof m.size_vram === 'number' ? m.size_vram : 0,
+        expiresAt: m.expires_at,
+        parameterSize: m.details?.parameter_size,
+        quantization: m.details?.quantization_level,
+      }));
+      return { ok: true, baseUrl: base, models };
+    } catch (err) {
+      clearTimeout(timer);
+      if (canUseLoopbackProxy(base)) {
+        try {
+          const proxyRes = await fetchViaLocalProxy({
+            targetUrl,
+            method: 'GET',
+            authToken: params.authToken,
+          });
+          if (proxyRes.ok) {
+            const data = (await proxyRes.json()) as {
+              models?: Array<{
+                name?: string;
+                model?: string;
+                size?: number;
+                size_vram?: number;
+                expires_at?: string;
+                details?: { parameter_size?: string; quantization_level?: string };
+              }>;
+            };
+            const models: OllamaRunningModel[] = (data.models ?? []).map((m) => ({
+              name: m.name || m.model || 'unknown',
+              sizeBytes: typeof m.size === 'number' ? m.size : 0,
+              sizeVramBytes: typeof m.size_vram === 'number' ? m.size_vram : 0,
+              expiresAt: m.expires_at,
+              parameterSize: m.details?.parameter_size,
+              quantization: m.details?.quantization_level,
+            }));
+            return { ok: true, baseUrl: base, models };
+          }
+        } catch {
+          // Fall through
+        }
+      }
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  return {
+    ok: false,
+    error: formatLocalLlmConnectionHint('ollama', checked.url, lastError),
+  };
+}
+
+export interface OllamaModelDetails {
+  name: string;
+  family?: string;
+  parameterSize?: string;
+  quantization?: string;
+  format?: string;
+  contextLength?: number;
+  template?: string;
+}
+
+/**
+ * Inspects metadata for a locally installed Ollama model via POST /api/show.
+ */
+export async function showOllamaModel(params: {
+  baseUrl: string;
+  model: string;
+  authToken?: string;
+  timeoutMs?: number;
+}): Promise<{ ok: true; details: OllamaModelDetails } | { ok: false; error: string }> {
+  const checked = validateLocalLlmBaseUrl(params.baseUrl);
+  if (!checked.ok) return { ok: false, error: checked.error };
+  const modelName = params.model.trim();
+  if (!modelName) return { ok: false, error: 'Specify a model name (e.g. ollama show qwen2.5-coder:7b).' };
+
+  const targetUrl = `${checked.url.replace(/\/+$/, '')}/api/show`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 4000);
+  try {
+    const headers: Record<string, string> = params.authToken?.trim()
+      ? { 'Content-Type': 'application/json', Authorization: `Bearer ${params.authToken.trim()}` }
+      : { 'Content-Type': 'text/plain;charset=UTF-8' };
+    const res = await fetch(
+      targetUrl,
+      withLoopbackTargetSpace(targetUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: modelName }),
+        signal: controller.signal,
+      }),
+    );
+    clearTimeout(timer);
+    if (!res.ok) {
+      const errText = await res.text().catch(() => `HTTP ${res.status}`);
+      return { ok: false, error: `Ollama /api/show failed (HTTP ${res.status}): ${errText.slice(0, 180)}` };
+    }
+    const data = (await res.json()) as {
+      details?: {
+        family?: string;
+        parameter_size?: string;
+        quantization_level?: string;
+        format?: string;
+      };
+      model_info?: Record<string, unknown>;
+      template?: string;
+    };
+    let contextLength: number | undefined;
+    if (data.model_info && typeof data.model_info === 'object') {
+      for (const [k, v] of Object.entries(data.model_info)) {
+        if (k.endsWith('.context_length') && typeof v === 'number') {
+          contextLength = v;
+          break;
+        }
+      }
+    }
+    return {
+      ok: true,
+      details: {
+        name: modelName,
+        family: data.details?.family,
+        parameterSize: data.details?.parameter_size,
+        quantization: data.details?.quantization_level,
+        format: data.details?.format,
+        contextLength,
+        template: data.template?.slice(0, 140),
+      },
+    };
+  } catch (err) {
+    clearTimeout(timer);
+    return {
+      ok: false,
+      error: formatLocalLlmConnectionHint(
+        'ollama',
+        checked.url,
+        err instanceof Error ? err.message : String(err),
+      ),
+    };
+  }
+}
+
+/**
+ * Unloads a running model from local Ollama RAM/VRAM immediately via keep_alive: 0.
+ */
+export async function stopOllamaModel(params: {
+  baseUrl: string;
+  model: string;
+  authToken?: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const checked = validateLocalLlmBaseUrl(params.baseUrl);
+  if (!checked.ok) return { ok: false, message: checked.error };
+  const modelName = params.model.trim();
+  if (!modelName) return { ok: false, message: 'Specify a model name to unload (e.g. ollama stop qwen2.5-coder:7b).' };
+
+  const targetUrl = `${checked.url.replace(/\/+$/, '')}/api/chat`;
+  try {
+    const headers: Record<string, string> = params.authToken?.trim()
+      ? { 'Content-Type': 'application/json', Authorization: `Bearer ${params.authToken.trim()}` }
+      : { 'Content-Type': 'text/plain;charset=UTF-8' };
+    const res = await fetch(
+      targetUrl,
+      withLoopbackTargetSpace(targetUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ model: modelName, messages: [], keep_alive: 0 }),
+      }),
+    );
+    if (!res.ok) {
+      const errText = await res.text().catch(() => `HTTP ${res.status}`);
+      return { ok: false, message: `Could not unload ${modelName} (HTTP ${res.status}): ${errText.slice(0, 160)}` };
+    }
+    return { ok: true, message: `Unloaded ${modelName} from RAM/VRAM.` };
+  } catch (err) {
+    return {
+      ok: false,
+      message: formatLocalLlmConnectionHint(
+        'ollama',
+        checked.url,
+        err instanceof Error ? err.message : String(err),
+      ),
+    };
+  }
+}
+
+/**
+ * Deletes a downloaded model from local Ollama disk via DELETE /api/delete.
+ */
+export async function deleteOllamaModel(params: {
+  baseUrl: string;
+  model: string;
+  authToken?: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const checked = validateLocalLlmBaseUrl(params.baseUrl);
+  if (!checked.ok) return { ok: false, message: checked.error };
+  const modelName = params.model.trim();
+  if (!modelName) return { ok: false, message: 'Specify a model name to remove (e.g. ollama rm qwen2.5-coder:7b).' };
+
+  const targetUrl = `${checked.url.replace(/\/+$/, '')}/api/delete`;
+  try {
+    const headers = buildAuthHeaders(params.authToken);
+    const res = await fetch(
+      targetUrl,
+      withLoopbackTargetSpace(targetUrl, {
+        method: 'DELETE',
+        headers,
+        body: JSON.stringify({ name: modelName }),
+      }),
+    );
+    if (!res.ok) {
+      const errText = await res.text().catch(() => `HTTP ${res.status}`);
+      return { ok: false, message: `Failed to remove ${modelName} (HTTP ${res.status}): ${errText.slice(0, 160)}` };
+    }
+    return { ok: true, message: `Deleted ${modelName} from local Ollama storage.` };
+  } catch (err) {
+    return {
+      ok: false,
+      message: formatLocalLlmConnectionHint(
+        'ollama',
+        checked.url,
+        err instanceof Error ? err.message : String(err),
+      ),
+    };
+  }
+}
+
+
 

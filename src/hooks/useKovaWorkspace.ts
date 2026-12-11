@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   auth,
@@ -36,6 +36,12 @@ import {
   compactMessageHistory,
 } from '../lib/contextCompactor';
 import { getLocalAuthToken, loadLlmRuntimeConfig } from '../lib/llmConfigStore';
+import {
+  applyLiveEvent,
+  createInitialLiveActivity,
+  readNdjsonAgentStream,
+  type LiveActivityState,
+} from '../lib/liveActivity';
 import { runLocalCompaction, runLocalWorkspaceChat } from '../lib/localLlmClient';
 import { createInitialWorkspace, type WorkspaceSnapshot } from '../lib/seedData';
 import type {
@@ -107,6 +113,23 @@ export function useKovaWorkspace() {
   const [isRunningAgent, setIsRunningAgent] = useState(false);
   const [runningAutomationId, setRunningAutomationId] = useState<string | null>(null);
   const [agentError, setAgentError] = useState<string | null>(null);
+  const [streamingReply, setStreamingReply] = useState<{
+    sessionId: string;
+    text: string;
+    thinkingTrace?: string;
+    model: string;
+    tokensPerSec?: number;
+    outputTokens: number;
+    startedAt: number;
+  } | null>(null);
+  const [liveActivity, setLiveActivity] = useState<
+    ({ sessionId: string } & LiveActivityState) | null
+  >(null);
+  const activeAbortRef = useRef<AbortController | null>(null);
+
+  const stopAgentMission = useCallback(() => {
+    activeAbortRef.current?.abort();
+  }, []);
 
   useEffect(() => {
     return subscribeGoogleAccessToken((nextToken) => {
@@ -792,9 +815,31 @@ export function useKovaWorkspace() {
           };
         });
 
+      activeAbortRef.current?.abort();
+      const abortController = new AbortController();
+      activeAbortRef.current = abortController;
+      setStreamingReply(null);
+      setLiveActivity(null);
+
       try {
         const runtimeConfig = loadLlmRuntimeConfig();
         if (runtimeConfig.engine === 'local_llm') {
+          const streamStartedAt = Date.now();
+          setStreamingReply({
+            sessionId: targetSessionId,
+            text: '',
+            model: runtimeConfig.model,
+            outputTokens: 0,
+            startedAt: streamStartedAt,
+          });
+          setLiveActivity({
+            sessionId: targetSessionId,
+            ...createInitialLiveActivity(
+              `Sending prompt to local ${runtimeConfig.model}…`,
+              runtimeConfig.model,
+              streamStartedAt,
+            ),
+          });
           const localRes = await runLocalWorkspaceChat({
             config: runtimeConfig,
             authToken: getLocalAuthToken(),
@@ -802,13 +847,57 @@ export function useKovaWorkspace() {
             prompt: trimmedPrompt,
             history: existingMessages.map((m) => ({ role: m.role, content: m.content })),
             contextBrief: params.contextBrief,
+            thinkingLevel: params.thinkingLevel ?? workspace.soul.defaultThinkingLevel,
+            signal: abortController.signal,
+            onDelta: (update) => {
+              setStreamingReply({
+                sessionId: targetSessionId,
+                text: update.text,
+                thinkingTrace: update.thinkingTrace,
+                model: update.model,
+                tokensPerSec: update.tokensPerSec,
+                outputTokens: update.outputTokens,
+                startedAt: streamStartedAt,
+              });
+              setLiveActivity((prev) => {
+                const base =
+                  prev && prev.sessionId === targetSessionId
+                    ? prev
+                    : {
+                        sessionId: targetSessionId,
+                        ...createInitialLiveActivity(
+                          `Streaming from ${update.model}…`,
+                          update.model,
+                          streamStartedAt,
+                        ),
+                      };
+                const phaseLabel = update.text
+                  ? `Streaming answer from ${update.model}…`
+                  : update.thinkingTrace
+                    ? `Thinking locally on ${update.model}…`
+                    : `Loading ${update.model} into RAM/VRAM…`;
+                return {
+                  ...base,
+                  phase: phaseLabel,
+                  model: update.model,
+                  thinkingText: update.thinkingTrace ?? base.thinkingText,
+                  streamedText: update.text,
+                  tokensPerSec: update.tokensPerSec,
+                  outputTokens: update.outputTokens,
+                };
+              });
+            },
           });
+          if (localRes.stoppedByUser && !localRes.reply.trim()) {
+            return { ok: true, sessionId: targetSessionId };
+          }
           const replyTime = new Date().toISOString();
           const assistantMessage: AgentMessage = {
             id: generateEntityId('msg'),
             sessionId: targetSessionId,
             role: 'assistant',
             content: localRes.reply,
+            thinkingTrace: localRes.thinkingTrace,
             modelUsed: localRes.modelUsed,
             durationMs: localRes.durationMs,
             tokenUsage: localRes.tokenUsage,
@@ -841,9 +930,22 @@ export function useKovaWorkspace() {
           return { ok: true, sessionId: targetSessionId };
         }
 
-        const res = await fetch('/api/agent/run', {
+        const cloudStartedAt = Date.now();
+        const modeStartPhase =
+          params.executionMode === 'harness'
+            ? 'Starting Harness² Propose → Probe → Compose…'
+            : params.executionMode === 'auto_decision'
+              ? 'Routing mission via Decision Model…'
+              : 'Thinking through your mission…';
+        setLiveActivity({
+          sessionId: targetSessionId,
+          ...createInitialLiveActivity(modeStartPhase, undefined, cloudStartedAt),
+        });
+
+        const res = await fetch('/api/agent/stream', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: abortController.signal,
           body: JSON.stringify({
             sessionId: targetSessionId,
             prompt: trimmedPrompt,
@@ -866,10 +968,21 @@ export function useKovaWorkspace() {
           }),
         });
 
-        const payload = (await res.json()) as AgentRunResponse & { error?: string };
-        if (!res.ok) {
-          throw new Error(payload.error || `Agent server responded with status ${res.status}`);
-        }
+        const payload = await readNdjsonAgentStream<AgentRunResponse>(res, (evt) => {
+          setLiveActivity((prev) => {
+            const base =
+              prev && prev.sessionId === targetSessionId
+                ? prev
+                : {
+                    sessionId: targetSessionId,
+                    ...createInitialLiveActivity(modeStartPhase, undefined, cloudStartedAt),
+                  };
+            return {
+              ...applyLiveEvent(base, evt),
+              sessionId: targetSessionId,
+            };
+          });
+        });
 
         const replyTime = new Date().toISOString();
 
@@ -937,6 +1050,7 @@ export function useKovaWorkspace() {
           sessionId: targetSessionId,
           role: 'assistant',
           content: payload.reply,
+          thinkingTrace: payload.thinkingTrace,
           thinkingLevel: payload.thinkingLevel,
           modelUsed: payload.modelUsed,
           executionMode: payload.executionMode,
@@ -1018,10 +1132,18 @@ export function useKovaWorkspace() {
 
         return { ok: true, sessionId: targetSessionId, response: payload };
       } catch (err) {
+        if (abortController.signal.aborted) {
+          return { ok: true, sessionId: targetSessionId };
+        }
         const message = err instanceof Error ? err.message : 'Agent execution failed.';
         setAgentError(message);
         return { ok: false, sessionId: targetSessionId, error: message };
       } finally {
+        if (activeAbortRef.current === abortController) {
+          activeAbortRef.current = null;
+        }
+        setStreamingReply(null);
+        setLiveActivity(null);
         setIsRunningAgent(false);
       }
     },
@@ -1469,6 +1591,9 @@ export function useKovaWorkspace() {
     cloudSynced,
     syncNotice,
     isRunningAgent,
+    streamingReply,
+    liveActivity,
+    stopAgentMission,
     runningAutomationId,
     agentError,
     setAgentError,

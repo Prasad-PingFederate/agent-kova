@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowUp,
+  Brain,
   Check,
   ChevronDown,
   ChevronRight,
@@ -19,6 +20,7 @@ import {
   RefreshCw,
   Scale,
   Search,
+  Square,
   Terminal,
   Wrench,
   X,
@@ -38,11 +40,13 @@ import type {
 import { formatActiveModelBadge } from '../lib/localLlm';
 import { getLocalAuthToken, saveLlmRuntimeConfig } from '../lib/llmConfigStore';
 import { pullOllamaModel, type OllamaPullProgress } from '../lib/localLlmClient';
+import { createInitialLiveActivity, type LiveActivityState } from '../lib/liveActivity';
 import { buildWindowsFixOllamaCorsCmd } from '../lib/windowsDesktopKit';
 import { STARTER_MISSIONS } from '../lib/seedData';
 import { formatRelativeDate, sanitizeExternalUrl } from '../lib/agentEngine';
 import { estimateInrCost, formatInrAmount } from '../lib/budgetMath';
 import { ArtifactStudio } from './ArtifactStudio';
+import { LiveThinkingCard } from './LiveThinkingCard';
 import { MarkdownContent } from './MarkdownContent';
 
 const EMBLEM_SRC = '/src/assets/images/kova_agent_emblem_1796844536616.jpg';
@@ -86,6 +90,17 @@ interface WorkspaceViewProps {
   defaultThinkingLevel: ThinkingDepth;
   defaultWebSearch: boolean;
   isRunning: boolean;
+  streamingReply?: {
+    sessionId: string;
+    text: string;
+    thinkingTrace?: string;
+    model: string;
+    tokensPerSec?: number;
+    outputTokens: number;
+    startedAt: number;
+  } | null;
+  liveActivity?: LiveActivityState | null;
+  onStopMission?: () => void;
   error: string | null;
   onClearError: () => void;
   onApplyHarnessEvolution: (proposal: HarnessEvolutionProposal) => unknown;
@@ -116,6 +131,9 @@ export function WorkspaceView({
   defaultThinkingLevel,
   defaultWebSearch,
   isRunning,
+  streamingReply = null,
+  liveActivity = null,
+  onStopMission,
   error,
   onClearError,
   onApplyHarnessEvolution,
@@ -137,6 +155,7 @@ export function WorkspaceView({
   const [referenceUrls, setReferenceUrls] = useState<string[]>([]);
   const [executionMode, setExecutionMode] = useState<ExecutionMode>('standard');
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
+  const [expandedThoughts, setExpandedThoughts] = useState<Record<string, boolean>>({});
   const [expandedHarness, setExpandedHarness] = useState<Record<string, boolean>>({});
   const [appliedProposals, setAppliedProposals] = useState<Record<string, boolean>>({});
   const [emblemFailed, setEmblemFailed] = useState(false);
@@ -156,17 +175,54 @@ export function WorkspaceView({
     setWebSearchMode(defaultWebSearch ? 'live' : 'off');
   }, [defaultWebSearch]);
 
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    if (!isRunning) {
+      setElapsedSec(0);
+      return;
+    }
+    const started = streamingReply?.startedAt ?? Date.now();
+    setElapsedSec(Math.max(0, Math.floor((Date.now() - started) / 1000)));
+    const timer = window.setInterval(() => {
+      setElapsedSec(Math.max(0, Math.floor((Date.now() - started) / 1000)));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isRunning, streamingReply?.startedAt]);
+
   useEffect(() => {
     if (prevSessionIdRef.current !== session.id) {
       prevSessionIdRef.current = session.id;
       prevMessageCountRef.current = messages.length;
       return;
     }
-    if (messages.length > prevMessageCountRef.current || isRunning || error) {
-      threadEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const isActivelyStreaming =
+      isRunning ||
+      Boolean(streamingReply?.text) ||
+      Boolean(liveActivity?.thinkingText) ||
+      Boolean(liveActivity?.streamedText) ||
+      (liveActivity?.steps.length ?? 0) > 0 ||
+      (liveActivity?.touchedFiles.length ?? 0) > 0;
+
+    if (messages.length > prevMessageCountRef.current || isActivelyStreaming || error) {
+      threadEndRef.current?.scrollIntoView({
+        behavior: isActivelyStreaming ? 'auto' : 'smooth',
+        block: 'end',
+      });
     }
     prevMessageCountRef.current = messages.length;
-  }, [messages.length, isRunning, error, session.id]);
+  }, [
+    messages.length,
+    isRunning,
+    streamingReply?.text,
+    liveActivity?.phase,
+    liveActivity?.thinkingText,
+    liveActivity?.streamedText,
+    liveActivity?.steps.length,
+    liveActivity?.touchedFiles.length,
+    error,
+    session.id,
+  ]);
 
   const enabledSkillsCount = skills.filter((s) => s.enabled).length;
   const sessionArtifacts = artifacts.filter(
@@ -425,6 +481,28 @@ export function WorkspaceView({
                               </button>
                             )}
 
+                            {msg.thinkingTrace && (
+                              <button
+                                type="button"
+                                aria-expanded={Boolean(expandedThoughts[msg.id])}
+                                onClick={() =>
+                                  setExpandedThoughts((prev) => ({
+                                    ...prev,
+                                    [msg.id]: !prev[msg.id],
+                                  }))
+                                }
+                                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] transition-colors cursor-pointer"
+                              >
+                                <Brain className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Thought Process</span>
+                                {expandedThoughts[msg.id] ? (
+                                  <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                                ) : (
+                                  <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                                )}
+                              </button>
+                            )}
+
                             {msg.toolTraces && msg.toolTraces.length > 0 && (
                               <button
                                 type="button"
@@ -446,6 +524,15 @@ export function WorkspaceView({
                             )}
                           </div>
                         </div>
+
+                        {/* Collapsible Thought Process */}
+                        {expandedThoughts[msg.id] && msg.thinkingTrace && (
+                          <div className="rounded-lg bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 px-3.5 py-2.5">
+                            <div className="pl-3 border-l-2 border-[#1D4ED8]/35 dark:border-[#60A5FA]/40 text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-wrap max-h-60 overflow-y-auto">
+                              {msg.thinkingTrace}
+                            </div>
+                          </div>
+                        )}
 
                         {/* Decision Model Router Summary */}
                         {msg.decisionRouting && (
@@ -680,25 +767,63 @@ export function WorkspaceView({
               })
             )}
 
-            {/* Live Running State */}
-            {isRunning && (
-              <div
-                role="status"
-                aria-live="polite"
-                className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl px-5 py-4"
-              >
-                <div className="flex items-center gap-3 text-sm text-slate-700 dark:text-slate-300">
-                  <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
-                  <span>
-                    {executionMode === 'harness'
-                      ? 'Running Harness² Propose → Probe → Decision Score → Compose…'
-                      : executionMode === 'auto_decision'
-                        ? 'Routing with Decision Model (0 output tokens) and executing mission…'
-                        : `Kova is reasoning and executing tools (${thinkingLevel.toLowerCase()} depth)…`}
-                  </span>
-                </div>
-              </div>
-            )}
+            {/* Live Running / Thinking / Building State */}
+            {isRunning && (() => {
+              const fallbackPhase =
+                llmConfig.engine === 'local_llm'
+                  ? elapsedSec >= 4
+                    ? `Loading ${llmConfig.model} into RAM/VRAM & reading prompt — stays warm 30m once loaded…`
+                    : `Sending prompt to local ${llmConfig.model}…`
+                  : executionMode === 'harness'
+                    ? 'Running Harness² Propose → Probe → Decision Score → Compose…'
+                    : executionMode === 'auto_decision'
+                      ? 'Routing with Decision Model (0 output tokens)…'
+                      : `Kova is reasoning and executing tools (${thinkingLevel.toLowerCase()} depth)…`;
+
+              const activeCardState: LiveActivityState =
+                liveActivity ??
+                createInitialLiveActivity(
+                  fallbackPhase,
+                  streamingReply?.model,
+                  streamingReply?.startedAt ?? Date.now(),
+                );
+
+              return (
+                <LiveThinkingCard
+                  activity={activeCardState}
+                  fallbackPhase={fallbackPhase}
+                  onStop={onStopMission}
+                  footer={
+                    !activeCardState.streamedText &&
+                    llmConfig.engine === 'local_llm' &&
+                    elapsedSec >= 8 ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span>
+                          Tip: 7B+ models run slower on laptop CPUs. For 3× faster local replies, pull{' '}
+                          <span className="font-mono text-slate-700 dark:text-slate-200">
+                            qwen2.5-coder:1.5b
+                          </span>{' '}
+                          (1 GB) or switch to Gemini 4 Cloud.
+                        </span>
+                        {onSwitchToCloud && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onStopMission?.();
+                              onSwitchToCloud();
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-[#60A5FA] font-semibold hover:bg-[#1D4ED8]/20 cursor-pointer"
+                          >
+                            <Cloud className="w-3 h-3" aria-hidden="true" />
+                            Use Cloud Instead
+                          </button>
+                        )}
+                      </div>
+                    ) : undefined
+                  }
+                />
+              );
+            })()}
 
             {/* Error State */}
             {error && (
@@ -1120,23 +1245,34 @@ export function WorkspaceView({
                   )}
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={isRunning}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  {isRunning ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                      Running
-                    </>
-                  ) : (
-                    <>
-                      Run Mission
-                      <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
-                    </>
-                  )}
-                </button>
+                {isRunning && onStopMission ? (
+                  <button
+                    type="button"
+                    onClick={onStopMission}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Square className="w-3 h-3 fill-current" aria-hidden="true" />
+                    Stop{elapsedSec > 0 ? ` (${elapsedSec}s)` : ''}
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={isRunning}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {isRunning ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        Running
+                      </>
+                    ) : (
+                      <>
+                        Run Mission
+                        <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
             </div>
           </form>

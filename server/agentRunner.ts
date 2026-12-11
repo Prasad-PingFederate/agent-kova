@@ -29,6 +29,7 @@ import {
   solveQuadratic,
 } from '../src/lib/safeMath.ts';
 import { assertWithinBudget, recordGeminiUsage } from './budgetGuard.ts';
+import { describeToolStartAction, type AgentLiveEvent } from '../src/lib/liveActivity.ts';
 import type {
   AgentRunMutations,
   AgentRunRequest,
@@ -595,11 +596,41 @@ function normalizeStringArray(val: unknown, maxItems: number, maxLen: number): s
     .slice(0, maxItems);
 }
 
+export function extractThinkingFromResponse(response: GenerateContentResponse): string {
+  const parts = response.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts)) return '';
+  const chunks: string[] = [];
+  for (const part of parts) {
+    const typed = part as { thought?: boolean; text?: string };
+    if (typed.thought === true && typeof typed.text === 'string' && typed.text.trim()) {
+      chunks.push(typed.text.trim());
+    }
+  }
+  return chunks.join('\n\n');
+}
+
+export function extractNonThoughtText(response: GenerateContentResponse): string {
+  const parts = response.candidates?.[0]?.content?.parts;
+  if (Array.isArray(parts)) {
+    const visible = parts
+      .filter((p) => {
+        const typed = p as { thought?: boolean; text?: string };
+        return typed.thought !== true && typeof typed.text === 'string' && typed.text.length > 0;
+      })
+      .map((p) => (p as { text?: string }).text ?? '')
+      .join('')
+      .trim();
+    if (visible) return visible;
+  }
+  return response.text?.trim() || '';
+}
+
 export interface AgentRunInternalOptions {
   preloadedSkillSlugs?: string[];
   isSubagent?: boolean;
   maxTurns?: number;
   skipHistory?: boolean;
+  onEvent?: (evt: AgentLiveEvent) => void;
 }
 
 export async function runKovaAgent(
@@ -701,9 +732,22 @@ export async function runKovaAgent(
   let webSearchActive = webSearchMode !== 'off' || referenceUrls.length > 0;
   let subagentCalls = 0;
   let webResearchCalls = 0;
+  const thinkingChunks: string[] = [];
+  const emit = options.onEvent;
 
   for (let turn = 0; turn < maxTurns; turn++) {
     assertWithinBudget();
+    emit?.({
+      type: 'phase',
+      phase:
+        turn === 0
+          ? webSearchActive
+            ? 'Thinking & grounding with live web search…'
+            : 'Thinking through your mission…'
+          : `Step ${turn + 1}: Synthesizing findings & planning next action…`,
+      model: activeModel,
+    });
+
     const callModel = async (modelName: string, allowSearch: boolean) => {
       const turnTools: Array<Record<string, unknown>> = [{ functionDeclarations: declarations }];
       if (allowSearch) {
@@ -717,8 +761,8 @@ export async function runKovaAgent(
           config: {
             systemInstruction,
             thinkingConfig: isLite
-              ? { thinkingLevel: ThinkingLevel.LOW }
-              : { thinkingLevel: THINKING_MAP[thinkingDepth] },
+              ? { thinkingLevel: ThinkingLevel.LOW, includeThoughts: true }
+              : { thinkingLevel: THINKING_MAP[thinkingDepth], includeThoughts: true },
             tools: turnTools as never,
             toolConfig: allowSearch
               ? ({ includeServerSideToolInvocations: true } as never)
@@ -735,10 +779,21 @@ export async function runKovaAgent(
       if (isQuotaExceededError(err) && activeModel === PRIMARY_FREE_MODEL) {
         activeModel = FALLBACK_FREE_MODEL;
         webSearchActive = false;
+        emit?.({
+          type: 'phase',
+          phase: 'Switching to fast fallback model…',
+          model: activeModel,
+        });
         response = await callModel(FALLBACK_FREE_MODEL, false);
       } else {
         throw err;
       }
+    }
+
+    const turnThought = extractThinkingFromResponse(response);
+    if (turnThought) {
+      thinkingChunks.push(turnThought);
+      emit?.({ type: 'thought', text: turnThought });
     }
 
     const grounding = extractGroundingDetails(response);
@@ -752,6 +807,24 @@ export async function runKovaAgent(
     }
     for (const u of grounding.fetchedUrls) {
       fetchedUrlsSet.add(u);
+    }
+    if (grounding.searchQueries.length > 0 && !isSubagent) {
+      const searchStepId = generateEntityId('step');
+      emit?.({
+        type: 'tool_start',
+        id: searchStepId,
+        toolName: 'web_research',
+        label: `Searched web: ${grounding.searchQueries.slice(0, 2).join(' · ').slice(0, 80)}`,
+        detail: `${grounding.citations.length} live source(s)`,
+      });
+      emit?.({
+        type: 'tool_done',
+        id: searchStepId,
+        toolName: 'web_research',
+        label: `Grounded with ${grounding.citations.length} live source${grounding.citations.length === 1 ? '' : 's'}`,
+        status: 'completed',
+        durationMs: 1,
+      });
     }
 
     const turnUsage = extractUsageMetadata(response);
@@ -768,7 +841,8 @@ export async function runKovaAgent(
     const functionCalls = response.functionCalls;
 
     if (!functionCalls || functionCalls.length === 0) {
-      finalText = response.text?.trim() || '';
+      finalText = extractNonThoughtText(response);
+      emit?.({ type: 'phase', phase: 'Finalizing response…', model: activeModel });
       break;
     }
 
@@ -782,6 +856,16 @@ export async function runKovaAgent(
       const toolStart = Date.now();
       const args = (call.args ?? {}) as Record<string, unknown>;
       const callName = call.name ?? 'unknown_tool';
+      const stepId = generateEntityId('step');
+      const liveDesc = describeToolStartAction(callName, args);
+      emit?.({
+        type: 'tool_start',
+        id: stepId,
+        toolName: callName,
+        label: liveDesc.label,
+        detail: liveDesc.detail,
+        targetPath: liveDesc.targetPath,
+      });
       let resultPayload: Record<string, unknown>;
       let label = callName;
       let inputSummary = '';
@@ -1179,6 +1263,7 @@ export async function runKovaAgent(
         resultPayload = { error: message };
       }
 
+      const toolDurationMs = Math.max(1, Date.now() - toolStart);
       toolTraces.push({
         id: generateEntityId('trace'),
         toolName: callName,
@@ -1186,7 +1271,17 @@ export async function runKovaAgent(
         inputSummary,
         outputSummary,
         status,
-        durationMs: Math.max(1, Date.now() - toolStart),
+        durationMs: toolDurationMs,
+      });
+
+      emit?.({
+        type: 'tool_done',
+        id: stepId,
+        toolName: callName,
+        label,
+        detail: outputSummary,
+        status,
+        durationMs: toolDurationMs,
       });
 
       functionResponseParts.push({
@@ -1245,5 +1340,6 @@ export async function runKovaAgent(
     fetchedUrls,
     mutations,
     tokenUsage,
+    thinkingTrace: thinkingChunks.length > 0 ? thinkingChunks.join('\n\n') : undefined,
   };
 }

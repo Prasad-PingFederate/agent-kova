@@ -13,6 +13,7 @@ export type ArtifactKind = 'markdown' | 'code' | 'table' | 'plan';
 export type WorkspaceView =
   | 'workspace'
   | 'code'
+  | 'terminal'
   | 'sales'
   | 'minis'
   | 'monitor'
@@ -193,6 +194,7 @@ export interface AgentMessage {
   sessionId: string;
   role: 'user' | 'assistant';
   content: string;
+  thinkingTrace?: string;
   thinkingLevel?: ThinkingDepth;
   modelUsed?: string;
   executionMode?: ExecutionMode;
@@ -343,6 +345,7 @@ export interface AgentRunResponse {
   fetchedUrls?: string[];
   mutations: AgentRunMutations;
   tokenUsage?: TokenUsageSummary;
+  thinkingTrace?: string;
 }
 
 export interface MonitorSuggestedTask {

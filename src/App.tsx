@@ -19,6 +19,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Terminal,
   Trash2,
   Wrench,
   X,
@@ -36,6 +37,7 @@ import { MonitorView } from './components/MonitorView';
 import { SalesAgentView } from './components/SalesAgentView';
 import { SkillsRegistryView } from './components/SkillsRegistryView';
 import { SoulConfigView } from './components/SoulConfigView';
+import { TerminalView } from './components/TerminalView';
 import { OfflineBanner, WindowsDesktopModal } from './components/WindowsDesktopModal';
 import { WorkspaceView } from './components/WorkspaceView';
 import { useKovaWorkspace } from './hooks/useKovaWorkspace';
@@ -43,7 +45,7 @@ import { usePWAInstall } from './hooks/usePWAInstall';
 import { buildWorkspaceExportBundle } from './lib/agentEngine';
 import { getLocalAuthToken, loadLlmRuntimeConfig, saveLlmRuntimeConfig } from './lib/llmConfigStore';
 import { formatActiveModelBadge, selectBestInstalledModel } from './lib/localLlm';
-import { discoverLocalModels } from './lib/localLlmClient';
+import { discoverLocalModels, warmUpOllamaModel } from './lib/localLlmClient';
 import type { AgentArtifact, LlmRuntimeConfig, WorkspaceView as ActiveView } from './lib/types';
 
 const EMBLEM_SRC = '/src/assets/images/kova_agent_emblem_1796844536616.jpg';
@@ -62,6 +64,9 @@ function KovaAppShell() {
     cloudSynced,
     syncNotice,
     isRunningAgent,
+    streamingReply,
+    liveActivity,
+    stopAgentMission,
     runningAutomationId,
     agentError,
     setAgentError,
@@ -112,9 +117,29 @@ function KovaAppShell() {
   const [tasksCreateTrigger, setTasksCreateTrigger] = useState(0);
   const [sparksCreateTrigger, setSparksCreateTrigger] = useState(0);
   const [codeCreateTrigger, setCodeCreateTrigger] = useState(0);
+  const [terminalClearTrigger, setTerminalClearTrigger] = useState(0);
   const [salesCreateTrigger, setSalesCreateTrigger] = useState(0);
   const [codeImportedArtifact, setCodeImportedArtifact] = useState<AgentArtifact | null>(null);
   const [selectedCodeProjectId, setSelectedCodeProjectId] = useState<string | null>(null);
+  const lastNonTerminalViewRef = useRef<ActiveView>('workspace');
+
+  // Global Ctrl+` shortcut to toggle the integrated Terminal
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.altKey && !e.metaKey && e.key === '`') {
+        e.preventDefault();
+        setActiveView((prev) => {
+          if (prev === 'terminal') {
+            return lastNonTerminalViewRef.current || 'workspace';
+          }
+          lastNonTerminalViewRef.current = prev;
+          return 'terminal';
+        });
+      }
+    };
+    window.addEventListener('keydown', onGlobalKey);
+    return () => window.removeEventListener('keydown', onGlobalKey);
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -184,6 +209,14 @@ function KovaAppShell() {
           };
           saveLlmRuntimeConfig(updated);
           setLlmConfig(updated);
+        }
+        // Pre-warm Ollama model in RAM/VRAM with keep_alive="30m" so the first message replies immediately
+        if (llmConfig.provider === 'ollama' && res.models.length > 0 && nextModel) {
+          void warmUpOllamaModel({
+            baseUrl: res.baseUrl,
+            model: nextModel,
+            authToken: getLocalAuthToken(),
+          });
         }
         // Only clear a stale local connection/model error once the local server is online AND has a runnable model installed
         const currentErr = agentErrorRef.current;
@@ -267,6 +300,7 @@ function KovaAppShell() {
   }> = [
     { id: 'workspace', label: 'Workspace', icon: MessageSquare, count: workspace.sessions.length },
     { id: 'code', label: 'Code Studio', icon: Code2 },
+    { id: 'terminal', label: 'Terminal', icon: Terminal },
     { id: 'sales', label: 'Sales Agent', icon: Briefcase },
     { id: 'minis', label: 'Sparks', icon: Sparkles, count: workspace.minis.length },
     { id: 'monitor', label: 'Device Monitor', icon: Monitor },
@@ -281,6 +315,7 @@ function KovaAppShell() {
   const breadcrumbLabel: Record<ActiveView, string> = {
     workspace: 'Workspace',
     code: 'Code Studio',
+    terminal: 'Terminal',
     sales: 'Sales Agent',
     minis: 'Sparks Studio',
     monitor: 'Device Monitor',
@@ -303,6 +338,9 @@ function KovaAppShell() {
         break;
       case 'code':
         setCodeCreateTrigger((n) => n + 1);
+        break;
+      case 'terminal':
+        setTerminalClearTrigger((n) => n + 1);
         break;
       case 'sales':
         setSalesCreateTrigger((n) => n + 1);
@@ -335,6 +373,7 @@ function KovaAppShell() {
   const primaryActionLabel: Record<ActiveView, string> = {
     workspace: 'New Mission',
     code: 'New Project',
+    terminal: 'Clear Terminal',
     sales: 'Add Website Lead',
     minis: 'New Spark',
     monitor: 'New Mission',
@@ -619,6 +658,8 @@ function KovaAppShell() {
           >
             {activeView === 'soul' ? (
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            ) : activeView === 'terminal' ? (
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
             ) : (
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             )}
@@ -644,6 +685,17 @@ function KovaAppShell() {
               defaultThinkingLevel={workspace.soul.defaultThinkingLevel}
               defaultWebSearch={workspace.soul.enableWebSearch}
               isRunning={isRunningAgent}
+              streamingReply={
+                streamingReply && streamingReply.sessionId === activeSession.id
+                  ? streamingReply
+                  : null
+              }
+              liveActivity={
+                liveActivity && liveActivity.sessionId === activeSession.id
+                  ? liveActivity
+                  : null
+              }
+              onStopMission={stopAgentMission}
               error={agentError}
               onClearError={() => setAgentError(null)}
               onApplyHarnessEvolution={applyHarnessEvolution}
@@ -685,6 +737,22 @@ function KovaAppShell() {
               onClearImportedArtifact={() => setCodeImportedArtifact(null)}
               selectedProjectId={selectedCodeProjectId}
               onClearSelectedProject={() => setSelectedCodeProjectId(null)}
+            />
+          )}
+
+          {activeView === 'terminal' && (
+            <TerminalView
+              llmConfig={llmConfig}
+              localLlmStatus={localLlmStatus}
+              onUpdateLlmConfig={(next) => setLlmConfig(next)}
+              onOpenModelHub={() => setModelHubOpen(true)}
+              soul={workspace.soul}
+              memories={workspace.memories}
+              skills={workspace.skills}
+              automations={workspace.automations}
+              sessions={workspace.sessions}
+              onAddMemory={addMemory}
+              clearTrigger={terminalClearTrigger}
             />
           )}
 

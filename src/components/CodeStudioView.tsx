@@ -75,6 +75,13 @@ import {
   parseSlashCommand,
   SLASH_COMMANDS,
 } from '../lib/contextCompactor';
+import {
+  applyLiveEvent,
+  createInitialLiveActivity,
+  readNdjsonAgentStream,
+  type LiveActivityState,
+} from '../lib/liveActivity';
+import { LiveThinkingCard } from './LiveThinkingCard';
 import { getLocalAuthToken } from '../lib/llmConfigStore';
 import { formatActiveModelBadge } from '../lib/localLlm';
 import { runLocalCodeAgent, runLocalCompaction } from '../lib/localLlmClient';
@@ -287,6 +294,7 @@ export function CodeStudioView({
   const [urlError, setUrlError] = useState<string | null>(null);
   const [referenceUrls, setReferenceUrls] = useState<string[]>([]);
   const [isRunningAgent, setIsRunningAgent] = useState(false);
+  const [liveCodeActivity, setLiveCodeActivity] = useState<LiveActivityState | null>(null);
   const [isCompacting, setIsCompacting] = useState(false);
   const [agentError, setAgentError] = useState<string | null>(null);
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
@@ -302,6 +310,11 @@ export function CodeStudioView({
   const threadEndRef = useRef<HTMLDivElement>(null);
   const lastCreateTriggerRef = useRef(externalCreateTrigger);
   const externalDragDepthRef = useRef(0);
+  const codeAbortRef = useRef<AbortController | null>(null);
+
+  const handleStopCodeAgent = useCallback(() => {
+    codeAbortRef.current?.abort();
+  }, []);
 
   useEffect(() => {
     saveStoredCodeProjects(projects);
@@ -453,10 +466,28 @@ export function CodeStudioView({
   }, [activeProject, activeFilePath]);
 
   useEffect(() => {
-    if (activeProject?.messages.length || isRunningAgent) {
-      threadEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const isActivelyStreaming =
+      isRunningAgent ||
+      Boolean(liveCodeActivity?.thinkingText) ||
+      Boolean(liveCodeActivity?.streamedText) ||
+      (liveCodeActivity?.steps.length ?? 0) > 0 ||
+      (liveCodeActivity?.touchedFiles.length ?? 0) > 0;
+
+    if (activeProject?.messages.length || isActivelyStreaming) {
+      threadEndRef.current?.scrollIntoView({
+        behavior: isActivelyStreaming ? 'auto' : 'smooth',
+        block: 'end',
+      });
     }
-  }, [activeProject?.messages.length, isRunningAgent]);
+  }, [
+    activeProject?.messages.length,
+    isRunningAgent,
+    liveCodeActivity?.phase,
+    liveCodeActivity?.thinkingText,
+    liveCodeActivity?.streamedText,
+    liveCodeActivity?.steps.length,
+    liveCodeActivity?.touchedFiles.length,
+  ]);
 
   const activeFile = activeProject?.files.find((f) => f.path === activeFilePath) ?? null;
 
@@ -1225,8 +1256,25 @@ export function CodeStudioView({
       ? `${mentions.cleanedPrompt}\n\n---\nGrounded Workspace Context:\n${mentions.injectedContext}`
       : mentions.cleanedPrompt;
 
+    codeAbortRef.current?.abort();
+    const abortController = new AbortController();
+    codeAbortRef.current = abortController;
+
+    const initialPhase =
+      llmConfig.engine === 'local_llm'
+        ? `Thinking locally on ${llmConfig.model}…`
+        : effectiveMode === 'plan'
+          ? 'Inspecting project files & drafting plan…'
+          : 'Thinking & inspecting project files…';
+
     setAgentError(null);
     setIsRunningAgent(true);
+    setLiveCodeActivity(
+      createInitialLiveActivity(
+        initialPhase,
+        llmConfig.engine === 'local_llm' ? `${llmConfig.provider}/${llmConfig.model}` : undefined,
+      ),
+    );
     setAgentPrompt('');
 
     const now = new Date().toISOString();
@@ -1264,11 +1312,18 @@ export function CodeStudioView({
           history: priorHistory,
           mode: effectiveMode,
           autoRunTests: true,
+          signal: abortController.signal,
+          onEvent: (evt) => {
+            setLiveCodeActivity((prev) =>
+              applyLiveEvent(prev ?? createInitialLiveActivity(initialPhase), evt),
+            );
+          },
         });
       } else {
-        const res = await fetch('/api/code/agent', {
+        const res = await fetch('/api/code/agent/stream', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: abortController.signal,
           body: JSON.stringify({
             projectName: activeProject.name,
             prompt: enrichedPrompt,
@@ -1282,11 +1337,11 @@ export function CodeStudioView({
           }),
         });
 
-        const parsed = (await res.json()) as CodeAgentResponse & { error?: string };
-        if (!res.ok) {
-          throw new Error(parsed.error || `Coding agent failed (${res.status}).`);
-        }
-        payload = parsed;
+        payload = await readNdjsonAgentStream<CodeAgentResponse>(res, (evt) => {
+          setLiveCodeActivity((prev) =>
+            applyLiveEvent(prev ?? createInitialLiveActivity(initialPhase), evt),
+          );
+        });
       }
 
       const replyTime = new Date().toISOString();
@@ -1346,8 +1401,15 @@ export function CodeStudioView({
         }
       }
     } catch (err) {
+      if (abortController.signal.aborted) {
+        return;
+      }
       setAgentError(err instanceof Error ? err.message : 'Coding agent request failed.');
     } finally {
+      if (codeAbortRef.current === abortController) {
+        codeAbortRef.current = null;
+      }
+      setLiveCodeActivity(null);
       setIsRunningAgent(false);
     }
   };
@@ -2775,14 +2837,18 @@ export function CodeStudioView({
           )}
 
           {isRunningAgent && (
-            <div role="status" className="flex items-center gap-2 p-3 rounded-xl bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-300">
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1D4ED8]" aria-hidden="true" />
-              <span>
-                {agentMode === 'plan'
-                  ? 'Inspecting files and drafting read-only plan…'
-                  : 'Editing files, running isolated tests, and self-verifying…'}
-              </span>
-            </div>
+            <LiveThinkingCard
+              activity={
+                liveCodeActivity ??
+                createInitialLiveActivity(
+                  agentMode === 'plan'
+                    ? 'Inspecting files and drafting read-only plan…'
+                    : 'Editing files, running isolated tests, and self-verifying…',
+                )
+              }
+              onStop={handleStopCodeAgent}
+              compact
+            />
           )}
 
           {agentError && (

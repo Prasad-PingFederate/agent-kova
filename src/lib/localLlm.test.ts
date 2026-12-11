@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildCompactLocalChatMessages,
   buildConnectionTroubleshootingGuide,
   buildProviderEndpoints,
   classifyLocalNetworkPermission,
@@ -12,6 +13,8 @@ import {
   normalizeDiscoveredModels,
   parseFallbackToolCalls,
   parseOllamaNativeChatResponse,
+  parseOllamaStreamLine,
+  parseOpenAiSseLine,
   selectBestInstalledModel,
   shouldUseLocalServerProxy,
   validateLocalLlmBaseUrl,
@@ -230,3 +233,53 @@ test('classifyLocalNetworkPermission and local_network_permission_blocked guide 
   assert.ok(guide.steps[0].detail.includes('Local network access'));
 });
 
+test('parseOllamaStreamLine and parseOpenAiSseLine decode streaming chunks and final metrics cleanly', () => {
+  const delta = parseOllamaStreamLine(
+    JSON.stringify({ message: { role: 'assistant', content: 'Hello ' }, done: false }),
+  );
+  assert.equal(delta?.contentDelta, 'Hello ');
+  assert.equal(delta?.done, false);
+
+  const doneChunk = parseOllamaStreamLine(
+    JSON.stringify({
+      message: { role: 'assistant', content: 'world!' },
+      done: true,
+      prompt_eval_count: 24,
+      eval_count: 12,
+      eval_duration: 1_000_000_000,
+    }),
+  );
+  assert.equal(doneChunk?.done, true);
+  assert.equal(doneChunk?.promptTokens, 24);
+  assert.equal(doneChunk?.outputTokens, 12);
+  assert.equal(doneChunk?.evalDurationNs, 1_000_000_000);
+
+  const sseDelta = parseOpenAiSseLine(
+    'data: {"choices":[{"delta":{"content":"Hi"},"finish_reason":null}]}',
+  );
+  assert.equal(sseDelta?.contentDelta, 'Hi');
+  assert.equal(sseDelta?.done, false);
+
+  const sseDone = parseOpenAiSseLine('data: [DONE]');
+  assert.equal(sseDone?.done, true);
+});
+
+test('buildCompactLocalChatMessages caps SOUL.md, history turns, num_ctx, and sets keep_alive=30m', () => {
+  const hugeSoul = 'A'.repeat(4000);
+  const longHistory = Array.from({ length: 12 }, (_, idx) => ({
+    role: (idx % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
+    content: `msg-${idx}-` + 'x'.repeat(2000),
+  }));
+  const res = buildCompactLocalChatMessages({
+    soulMarkdown: hugeSoul,
+    prompt: 'what tasks can you do?',
+    history: longHistory,
+    thinkingLevel: 'LOW',
+  });
+  assert.equal(res.keepAlive, '30m');
+  assert.equal(res.numPredict, 512);
+  assert.ok(res.messages[0].content.length <= 850);
+  // 1 system + 6 recent history + 1 user = 8 messages max
+  assert.equal(res.messages.length, 8);
+  assert.ok(res.messages[1].content.includes('[truncated for fast local inference]'));
+});

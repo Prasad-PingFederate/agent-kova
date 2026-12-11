@@ -24,6 +24,7 @@ import {
 } from './agentRunner.ts';
 import { assertWithinBudget, recordGeminiUsage } from './budgetGuard.ts';
 import { judgeHarnessCandidates } from './decisionEngine.ts';
+import type { AgentLiveEvent } from '../src/lib/liveActivity.ts';
 
 interface ProposedAngle {
   id: string;
@@ -244,10 +245,12 @@ export async function runHarnessLoop(
   options: {
     preloadedSkillSlugs?: string[];
     decisionRouting?: DecisionRoutingSummary;
+    onEvent?: (evt: AgentLiveEvent) => void;
   } = {},
 ): Promise<AgentRunResponse> {
   const startedAt = Date.now();
   assertWithinBudget();
+  const emit = options.onEvent;
   const totalTokenUsage: TokenUsageSummary = {
     promptTokens: 0,
     outputTokens: 0,
@@ -270,10 +273,22 @@ export async function runHarnessLoop(
   // Phase 1: Propose diverse strategy angles (fast-path STEM & World-Critical problems to save ~2-3s latency)
   const probeCount = req.thinkingLevel === 'HIGH' || req.thinkingLevel === 'XHIGH' ? 3 : 2;
   const proposeStart = Date.now();
+  const proposeStepId = generateEntityId('step');
+  emit?.({
+    type: 'phase',
+    phase: `Harness² Phase 1/4: Proposing ${probeCount} independent strategy angles…`,
+  });
+  emit?.({
+    type: 'tool_start',
+    id: proposeStepId,
+    toolName: 'harness_propose',
+    label: `Generating ${probeCount} parallel exploration strategies…`,
+  });
   const stemFastPath = isStemOrCriticalProblem(req.prompt);
   const angles = stemFastPath
     ? STEM_CRITICAL_ANGLES.slice(0, probeCount)
     : await proposeStrategyAngles(req.prompt, probeCount, totalTokenUsage);
+  const proposeDuration = Math.max(1, Date.now() - proposeStart);
   combinedTraces.push({
     id: generateEntityId('trace'),
     toolName: 'harness_propose',
@@ -285,13 +300,33 @@ export async function runHarnessLoop(
       ? 'Selected orthogonal first-principles, deterministic numerical, and adversarial constraint probes'
       : `Generated ${angles.length} orthogonal exploration angles`,
     status: 'completed',
-    durationMs: Math.max(1, Date.now() - proposeStart),
+    durationMs: proposeDuration,
+  });
+  emit?.({
+    type: 'tool_done',
+    id: proposeStepId,
+    toolName: 'harness_propose',
+    label: `Proposed ${angles.length} strategies: ${angles.map((a) => a.angle).join(' · ').slice(0, 90)}`,
+    status: 'completed',
+    durationMs: proposeDuration,
   });
 
   // Phase 2: Parallel Probe execution in isolated contexts
   const probeDepth = req.thinkingLevel === 'XHIGH' ? 'MEDIUM' : 'LOW';
+  emit?.({
+    type: 'phase',
+    phase: `Harness² Phase 2/4: Running ${angles.length} parallel probes…`,
+  });
   const probeResults = await Promise.all(
     angles.map(async (angle) => {
+      const probeStepId = generateEntityId('step');
+      emit?.({
+        type: 'tool_start',
+        id: probeStepId,
+        toolName: 'harness_probe',
+        label: `Running probe: ${angle.angle}`,
+        detail: angle.directive.slice(0, 100),
+      });
       const probePrompt = `[Harness² Probe — ${angle.angle}]\nStrategy Directive: ${angle.directive}\n\nSolve the mission below concisely using tools as needed, focusing on this angle without calling artifact_write:\n${req.prompt}`;
       const res = await runKovaAgent(
         {
@@ -307,6 +342,14 @@ export async function runHarnessLoop(
           preloadedSkillSlugs: options.preloadedSkillSlugs,
         },
       );
+      emit?.({
+        type: 'tool_done',
+        id: probeStepId,
+        toolName: 'harness_probe',
+        label: `Probe complete: ${angle.angle}`,
+        status: 'completed',
+        durationMs: res.durationMs,
+      });
       return { angle, res };
     }),
   );
@@ -340,6 +383,17 @@ export async function runHarnessLoop(
 
   // Phase 3: Contrastive Scoring with gemini-decision-1 (zero output tokens)
   const judgeStart = Date.now();
+  const judgeStepId = generateEntityId('step');
+  emit?.({
+    type: 'phase',
+    phase: 'Harness² Phase 3/4: Scoring candidates with Decision Model…',
+  });
+  emit?.({
+    type: 'tool_start',
+    id: judgeStepId,
+    toolName: 'decision_judge',
+    label: `Scoring ${probeResults.length} candidate solutions…`,
+  });
   const scores = await judgeHarnessCandidates({
     prompt: req.prompt,
     candidates: probeResults.map(({ angle, res }) => ({
@@ -376,6 +430,7 @@ export async function runHarnessLoop(
     (a, b) => b.compositeScore - a.compositeScore,
   );
   const winner = sortedCandidates[0] ?? candidateSummaries[0];
+  const judgeDuration = Math.max(1, Date.now() - judgeStart);
 
   combinedTraces.push({
     id: generateEntityId('trace'),
@@ -384,10 +439,22 @@ export async function runHarnessLoop(
     inputSummary: 'gemini-decision-1 rubric: accuracy, completeness, actionability, prompt fit',
     outputSummary: `Winner: ${winner.angle} (score ${winner.compositeScore.toFixed(2)})`,
     status: 'completed',
-    durationMs: Math.max(1, Date.now() - judgeStart),
+    durationMs: judgeDuration,
+  });
+  emit?.({
+    type: 'tool_done',
+    id: judgeStepId,
+    toolName: 'decision_judge',
+    label: `Top probe: ${winner.angle} (${winner.compositeScore.toFixed(2)})`,
+    status: 'completed',
+    durationMs: judgeDuration,
   });
 
   // Phase 4: Contrastive Compose + Artifact generation
+  emit?.({
+    type: 'phase',
+    phase: 'Harness² Phase 4/4: Composing verified final deliverable…',
+  });
   const probeDossier = probeResults
     .map(({ angle, res }) => {
       const sc = candidateSummaries.find((c) => c.id === angle.id);
@@ -418,6 +485,7 @@ ${probeDossier}
       preloadedSkillSlugs: combinedMutations.loadedSkillSlugs,
       isSubagent: false,
       maxTurns: 4,
+      onEvent: emit,
     },
   );
 
@@ -463,5 +531,6 @@ ${probeDossier}
     citations: Array.from(citationsMap.values()).slice(0, 12),
     mutations: combinedMutations,
     tokenUsage: totalTokenUsage,
+    thinkingTrace: composeRes.thinkingTrace,
   };
 }

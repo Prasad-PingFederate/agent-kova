@@ -18,6 +18,7 @@ import {
   normalizeVirtualPath,
 } from '../src/lib/codeDiff.ts';
 import { evaluateExpression } from '../src/lib/safeMath.ts';
+import { describeToolStartAction, type AgentLiveEvent } from '../src/lib/liveActivity.ts';
 import type {
   CitationLink,
   CodeAgentMode,
@@ -33,6 +34,8 @@ import type {
 import {
   addTokenUsage,
   extractGroundingDetails,
+  extractNonThoughtText,
+  extractThinkingFromResponse,
   extractUsageMetadata,
   FALLBACK_FREE_MODEL,
   getGeminiClient,
@@ -225,9 +228,17 @@ function buildProjectOverview(files: VirtualProjectFile[]): string {
     .join('\n');
 }
 
-export async function runCodeAgent(req: CodeAgentRequest): Promise<CodeAgentResponse> {
+export interface CodeAgentRunOptions {
+  onEvent?: (evt: AgentLiveEvent) => void;
+}
+
+export async function runCodeAgent(
+  req: CodeAgentRequest,
+  options: CodeAgentRunOptions = {},
+): Promise<CodeAgentResponse> {
   const startedAt = Date.now();
   assertWithinBudget();
+  const emit = options.onEvent;
 
   const ai = getGeminiClient();
   const mode: CodeAgentMode = req.mode === 'plan' ? 'plan' : 'build';
@@ -326,9 +337,20 @@ ${modeDirective}${searchDirective}`;
   let webResearchCalls = 0;
   let lastVerifyResult: CodeVerifyResult | undefined;
   let mutatedSinceLastVerify = false;
+  const thinkingChunks: string[] = [];
 
   for (let turn = 0; turn < MAX_CODING_TURNS; turn++) {
     assertWithinBudget();
+    emit?.({
+      type: 'phase',
+      phase:
+        turn === 0
+          ? mode === 'plan'
+            ? 'Analyzing codebase & drafting architecture plan…'
+            : 'Thinking & inspecting project files…'
+          : `Iteration ${turn + 1}: Planning next code changes & verification…`,
+      model: activeModel,
+    });
 
     const callModel = async (modelName: string, allowSearch: boolean) => {
       const turnTools: Array<Record<string, unknown>> = [{ functionDeclarations: declarations }];
@@ -343,8 +365,8 @@ ${modeDirective}${searchDirective}`;
           config: {
             systemInstruction,
             thinkingConfig: isLite
-              ? { thinkingLevel: ThinkingLevel.LOW }
-              : { thinkingLevel: THINKING_MAP[thinkingDepth] },
+              ? { thinkingLevel: ThinkingLevel.LOW, includeThoughts: true }
+              : { thinkingLevel: THINKING_MAP[thinkingDepth], includeThoughts: true },
             tools: turnTools as never,
             toolConfig: allowSearch
               ? ({ includeServerSideToolInvocations: true } as never)
@@ -361,10 +383,21 @@ ${modeDirective}${searchDirective}`;
       if (isQuotaExceededError(err) && activeModel === PRIMARY_FREE_MODEL) {
         activeModel = FALLBACK_FREE_MODEL;
         webSearchActive = false;
+        emit?.({
+          type: 'phase',
+          phase: 'Switching to fast fallback model…',
+          model: activeModel,
+        });
         response = await callModel(FALLBACK_FREE_MODEL, false);
       } else {
         throw err;
       }
+    }
+
+    const turnThought = extractThinkingFromResponse(response);
+    if (turnThought) {
+      thinkingChunks.push(turnThought);
+      emit?.({ type: 'thought', text: turnThought });
     }
 
     const grounding = extractGroundingDetails(response);
@@ -388,7 +421,8 @@ ${modeDirective}${searchDirective}`;
     const functionCalls = response.functionCalls;
 
     if (!functionCalls || functionCalls.length === 0) {
-      finalText = response.text?.trim() || '';
+      finalText = extractNonThoughtText(response);
+      emit?.({ type: 'phase', phase: 'Wrapping up build summary…', model: activeModel });
       break;
     }
 
@@ -402,6 +436,16 @@ ${modeDirective}${searchDirective}`;
       const toolStart = Date.now();
       const args = (call.args ?? {}) as Record<string, unknown>;
       const callName = call.name ?? 'unknown_tool';
+      const stepId = generateEntityId('step');
+      const liveDesc = describeToolStartAction(callName, args);
+      emit?.({
+        type: 'tool_start',
+        id: stepId,
+        toolName: callName,
+        label: liveDesc.label,
+        detail: liveDesc.detail,
+        targetPath: liveDesc.targetPath,
+      });
       let resultPayload: Record<string, unknown>;
       let label = callName;
       let inputSummary = '';
@@ -498,6 +542,7 @@ ${modeDirective}${searchDirective}`;
             }
             fileMap.set(safePath, { ...existing, content: patched.updatedContent });
             mutatedSinceLastVerify = true;
+            emit?.({ type: 'file_change', path: safePath, action: 'edited' });
             label = `Patched ${safePath} (${patched.matchCount} edit${patched.matchCount === 1 ? '' : 's'})`;
             inputSummary = safePath;
             outputSummary = `Updated (${patched.updatedContent.split('\n').length} lines)`;
@@ -529,6 +574,7 @@ ${modeDirective}${searchDirective}`;
               language: inferLanguageFromPath(safePath),
             });
             mutatedSinceLastVerify = true;
+            emit?.({ type: 'file_change', path: safePath, action: isNew ? 'created' : 'edited' });
             label = `${isNew ? 'Created' : 'Wrote'} ${safePath}`;
             inputSummary = safePath;
             outputSummary = `${content.split('\n').length} lines (${content.length} chars)`;
@@ -551,6 +597,7 @@ ${modeDirective}${searchDirective}`;
             }
             fileMap.delete(safePath);
             mutatedSinceLastVerify = true;
+            emit?.({ type: 'file_change', path: safePath, action: 'deleted' });
             label = `Deleted ${safePath}`;
             inputSummary = safePath;
             outputSummary = 'Removed from project';
@@ -686,6 +733,7 @@ ${modeDirective}${searchDirective}`;
         resultPayload = { error: message };
       }
 
+      const toolDurationMs = Math.max(1, Date.now() - toolStart);
       toolTraces.push({
         id: generateEntityId('trace'),
         toolName: callName,
@@ -693,7 +741,17 @@ ${modeDirective}${searchDirective}`;
         inputSummary,
         outputSummary,
         status,
-        durationMs: Math.max(1, Date.now() - toolStart),
+        durationMs: toolDurationMs,
+      });
+
+      emit?.({
+        type: 'tool_done',
+        id: stepId,
+        toolName: callName,
+        label,
+        detail: outputSummary,
+        status,
+        durationMs: toolDurationMs,
       });
 
       functionResponseParts.push({
@@ -717,6 +775,14 @@ ${modeDirective}${searchDirective}`;
 
   // Automatic final safety/test check if files were mutated and agent hasn't run a final verify
   if (mode === 'build' && diffs.length > 0 && (mutatedSinceLastVerify || !lastVerifyResult) && req.autoRunTests !== false) {
+    const autoVerifyId = generateEntityId('step');
+    emit?.({
+      type: 'tool_start',
+      id: autoVerifyId,
+      toolName: 'code_run_verify',
+      label: 'Running final sandbox build & unit tests…',
+      detail: 'esbuild syntax + node:test',
+    });
     lastVerifyResult = await verifyProjectInSandbox(updatedFiles, { runTests: true });
     toolTraces.push({
       id: generateEntityId('trace'),
@@ -726,6 +792,16 @@ ${modeDirective}${searchDirective}`;
       outputSummary: (lastVerifyResult.stderr || lastVerifyResult.stdout || lastVerifyResult.summary)
         .replace(/\s+/g, ' ')
         .slice(0, 200),
+      status: lastVerifyResult.ok ? 'completed' : 'error',
+      durationMs: lastVerifyResult.durationMs,
+    });
+    emit?.({
+      type: 'tool_done',
+      id: autoVerifyId,
+      toolName: 'code_run_verify',
+      label: lastVerifyResult.ok
+        ? `Verified: ${lastVerifyResult.summary}`
+        : `Verification failed: ${lastVerifyResult.summary}`,
       status: lastVerifyResult.ok ? 'completed' : 'error',
       durationMs: lastVerifyResult.durationMs,
     });
@@ -752,5 +828,6 @@ ${modeDirective}${searchDirective}`;
     searchQueries: Array.from(searchQueriesSet).slice(0, 10),
     fetchedUrls: Array.from(fetchedUrlsSet).slice(0, 8),
     tokenUsage,
+    thinkingTrace: thinkingChunks.length > 0 ? thinkingChunks.join('\n\n') : undefined,
   };
 }
