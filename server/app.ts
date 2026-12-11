@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 import express from 'express';
 import { ThinkingLevel } from '@google/genai';
 import {
@@ -38,6 +39,19 @@ import {
   getServerSecretsStatus,
   invokeExternalCloudLlm,
 } from './secretsProxy.ts';
+import {
+  appendRunEvent,
+  createManagedRun,
+  getManagedRun,
+  getReplayEventsAfter,
+  subscribeToRun,
+} from './runManager.ts';
+import {
+  isPublicSeoPageSlug,
+  renderPublicSeoPage,
+  renderRobotsTxt,
+  renderSitemapXml,
+} from './publicPages.ts';
 import { formatAgentApiError, generateEntityId } from '../src/lib/agentEngine.ts';
 import { auditProjectDefects } from '../src/lib/codeAnalyzer.ts';
 import { validatePublicWebsiteUrl } from '../src/lib/salesEngine.ts';
@@ -99,7 +113,14 @@ export function createApiApp(): express.Express {
       status: 'ok',
       agent: 'Kova',
       geminiConfigured: Boolean(getGeminiOrGoogleApiKey()),
+      sandboxEngine: 'esbuild+node-test',
+      streamingEngine: 'sse-replay-buffer',
     });
+  });
+
+  app.get('/api/stream/ping', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, timestamp: new Date().toISOString() });
   });
 
   app.get('/api/budget', (_req, res) => {
@@ -220,6 +241,11 @@ export function createApiApp(): express.Express {
           typeof body.contextBrief === 'string' && body.contextBrief.trim()
             ? body.contextBrief.trim().slice(0, 4000)
             : undefined,
+        approvedActionIds: Array.isArray(body.approvedActionIds)
+          ? body.approvedActionIds
+              .filter((id): id is string => typeof id === 'string')
+              .slice(0, 20)
+          : undefined,
       };
 
       if (executionMode === 'auto_decision') {
@@ -388,6 +414,11 @@ export function createApiApp(): express.Express {
         typeof body.contextBrief === 'string' && body.contextBrief.trim()
           ? body.contextBrief.trim().slice(0, 4000)
           : undefined,
+      approvedActionIds: Array.isArray(body.approvedActionIds)
+        ? body.approvedActionIds
+            .filter((id): id is string => typeof id === 'string')
+            .slice(0, 20)
+        : undefined,
     };
 
     const stream = beginNdjsonStream(req, res);
@@ -1319,6 +1350,320 @@ export function createApiApp(): express.Express {
         msg.includes('CUSTOM_API_BASE_URL');
       res.status(isClientError ? 400 : 502).json({ error: msg });
     }
+  });
+
+  // Free Resumable Run Enqueue + SSE Stream (Last-Event-ID replay) + Supervised Approval Resume
+  const executeManagedRunWorker = async (runId: string) => {
+    const record = getManagedRun(runId);
+    if (!record) return;
+    const safeRequest = record.request;
+    const executionMode = safeRequest.executionMode ?? 'standard';
+
+    try {
+      let result;
+      if (executionMode === 'auto_decision') {
+        appendRunEvent(runId, { type: 'phase', phase: 'Routing mission via Decision Model…' });
+        const routing = await routeMissionDecision({
+          prompt: safeRequest.prompt,
+          skills: safeRequest.skills,
+          contextBrief: safeRequest.contextBrief,
+          memoryCount: safeRequest.memories.length,
+        });
+        const routedWebMode: WebSearchMode =
+          safeRequest.webSearchMode === 'deep'
+            ? 'deep'
+            : routing.needsWebSearch
+              ? 'live'
+              : safeRequest.referenceUrls && safeRequest.referenceUrls.length > 0
+                ? 'live'
+                : 'off';
+        const routedRequest: AgentRunRequest = {
+          ...safeRequest,
+          thinkingLevel: routing.recommendedThinking,
+          enableWebSearch: routedWebMode !== 'off',
+          webSearchMode: routedWebMode,
+        };
+        result = routing.useHarness
+          ? await runHarnessLoop(routedRequest, {
+              preloadedSkillSlugs: routing.selectedSkillSlugs,
+              decisionRouting: routing,
+              onEvent: (evt) => appendRunEvent(runId, evt),
+            })
+          : await runKovaAgent(routedRequest, {
+              preloadedSkillSlugs: routing.selectedSkillSlugs,
+              onEvent: (evt) => appendRunEvent(runId, evt),
+            });
+        result.decisionRouting = routing;
+        result.executionMode = 'auto_decision';
+      } else if (executionMode === 'harness') {
+        result = await runHarnessLoop(safeRequest, {
+          onEvent: (evt) => appendRunEvent(runId, evt),
+        });
+      } else {
+        result = await runKovaAgent(safeRequest, {
+          onEvent: (evt) => appendRunEvent(runId, evt),
+        });
+      }
+
+      appendRunEvent(runId, { type: 'result', payload: result });
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      appendRunEvent(runId, { type: 'error', error: formatted.message });
+    }
+  };
+
+  app.post('/api/runs', async (req, res) => {
+    try {
+      const body = req.body as Partial<AgentRunRequest>;
+      const rawPrompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
+      const attachments = sanitizeChatAttachments(body?.attachments);
+      if (!body || (!rawPrompt && attachments.length === 0)) {
+        res.status(400).json({ error: 'A non-empty prompt or file attachment is required.' });
+        return;
+      }
+      if (!body.soul || typeof body.soul.soulMarkdown !== 'string') {
+        res.status(400).json({ error: 'Valid agent soul configuration is required.' });
+        return;
+      }
+      assertWithinBudget();
+
+      const executionMode: ExecutionMode =
+        body.executionMode === 'auto_decision' || body.executionMode === 'harness'
+          ? body.executionMode
+          : 'standard';
+
+      const safeRequest: AgentRunRequest = {
+        sessionId: typeof body.sessionId === 'string' ? body.sessionId.slice(0, 128) : 'default',
+        prompt: rawPrompt || DEFAULT_ATTACHMENT_ONLY_PROMPT,
+        history: Array.isArray(body.history) ? body.history.slice(-12) : [],
+        soul: body.soul,
+        memories: Array.isArray(body.memories) ? body.memories.slice(0, 100) : [],
+        skills: Array.isArray(body.skills) ? body.skills.slice(0, 50) : [],
+        thinkingLevel:
+          body.thinkingLevel === 'LOW' ||
+          body.thinkingLevel === 'MEDIUM' ||
+          body.thinkingLevel === 'HIGH' ||
+          body.thinkingLevel === 'XHIGH'
+            ? body.thinkingLevel
+            : 'HIGH',
+        enableWebSearch: body.webSearchMode !== 'off' && Boolean(body.enableWebSearch),
+        webSearchMode:
+          body.webSearchMode === 'off' || body.webSearchMode === 'live' || body.webSearchMode === 'deep'
+            ? body.webSearchMode
+            : body.enableWebSearch
+              ? 'live'
+              : 'off',
+        referenceUrls: Array.isArray(body.referenceUrls)
+          ? body.referenceUrls.filter((u): u is string => typeof u === 'string').slice(0, 5)
+          : undefined,
+        attachments: attachments.length > 0 ? attachments : undefined,
+        executionMode,
+        approvedActionIds: Array.isArray(body.approvedActionIds)
+          ? body.approvedActionIds.filter((id): id is string => typeof id === 'string').slice(0, 20)
+          : undefined,
+      };
+
+      const record = createManagedRun(safeRequest);
+      void executeManagedRunWorker(record.runId);
+      res.status(202).json({
+        runId: record.runId,
+        status: record.status,
+        eventsUrl: `/api/runs/${record.runId}/events`,
+      });
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.get('/api/runs/:runId/events', (req, res) => {
+    const record = getManagedRun(req.params.runId);
+    if (!record) {
+      res.status(404).json({ error: 'Run session not found or expired.' });
+      return;
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const lastEventId =
+      req.header('last-event-id') ||
+      (typeof req.query.lastEventId === 'string' ? req.query.lastEventId : undefined);
+
+    const writeSse = (seq: number, event: AgentLiveEvent) => {
+      if (res.writableEnded) return;
+      res.write(`id: ${seq}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+    };
+
+    const replay = getReplayEventsAfter(record.runId, lastEventId);
+    for (const item of replay) {
+      writeSse(item.seq, item.event);
+    }
+
+    if (record.status === 'completed' || record.status === 'failed' || record.status === 'awaiting_approval') {
+      res.end();
+      return;
+    }
+
+    const unsub = subscribeToRun(record.runId, (stored) => {
+      writeSse(stored.seq, stored.event);
+      if (
+        stored.event.type === 'result' ||
+        stored.event.type === 'error'
+      ) {
+        unsub?.();
+        if (!res.writableEnded) {
+          res.end();
+        }
+      }
+    });
+
+    req.on('close', () => {
+      unsub?.();
+    });
+  });
+
+  app.post('/api/runs/:runId/approve', (req, res) => {
+    const record = getManagedRun(req.params.runId);
+    if (!record) {
+      res.status(404).json({ error: 'Run session not found or expired.' });
+      return;
+    }
+    const body = (req.body ?? {}) as { approvedActionIds?: unknown };
+    const nextIds = Array.isArray(body.approvedActionIds)
+      ? body.approvedActionIds.filter((id): id is string => typeof id === 'string').slice(0, 20)
+      : [];
+    if (nextIds.length === 0) {
+      res.status(400).json({ error: 'Provide at least one approved action ID to resume.' });
+      return;
+    }
+    const mergedRequest: AgentRunRequest = {
+      ...record.request,
+      approvedActionIds: Array.from(
+        new Set([...(record.request.approvedActionIds ?? []), ...nextIds]),
+      ),
+    };
+    const resumed = createManagedRun(mergedRequest);
+    void executeManagedRunWorker(resumed.runId);
+    res.status(202).json({
+      runId: resumed.runId,
+      status: resumed.status,
+      eventsUrl: `/api/runs/${resumed.runId}/events`,
+    });
+  });
+
+  // Zero-Cost Background Cron Runner Endpoint (for GitHub Actions, cron-job.org, or Vercel Cron)
+  app.post('/api/cron/due', async (req, res) => {
+    const expectedSecret = (process.env.CRON_SECRET ?? '').trim();
+    if (!expectedSecret) {
+      res.status(503).json({
+        error: 'CRON_SECRET is not configured on the server. Add CRON_SECRET in Settings > Secrets to enable headless cron execution.',
+      });
+      return;
+    }
+    const authHeader = (req.header('authorization') ?? '').trim();
+    const providedSecret = authHeader.startsWith('Bearer ')
+      ? authHeader.slice('Bearer '.length).trim()
+      : '';
+    const expectedBuf = Buffer.from(expectedSecret, 'utf8');
+    const providedBuf = Buffer.from(providedSecret, 'utf8');
+    if (
+      expectedBuf.length !== providedBuf.length ||
+      !crypto.timingSafeEqual(expectedBuf, providedBuf)
+    ) {
+      res.status(401).json({ error: 'Unauthorized cron trigger token.' });
+      return;
+    }
+
+    try {
+      assertWithinBudget();
+      const body = (req.body ?? {}) as {
+        jobs?: Array<{ id?: string; name?: string; prompt?: string }>;
+        soul?: AgentRunRequest['soul'];
+      };
+      const jobs = Array.isArray(body.jobs) ? body.jobs.slice(0, 5) : [];
+      if (jobs.length === 0) {
+        res.json({ executed: 0, results: [], message: 'No due jobs supplied in cron payload.' });
+        return;
+      }
+
+      const fallbackSoul: AgentRunRequest['soul'] = body.soul ?? {
+        id: 'soul',
+        agentName: 'Kova',
+        roleTitle: 'Scheduled Headless Worker',
+        soulMarkdown: 'Execute concise scheduled research and operations briefs.',
+        autonomyMode: 'balanced',
+        defaultThinkingLevel: 'LOW',
+        enableWebSearch: true,
+        autoSaveMemories: false,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      const results: Array<{ id: string; name: string; ok: boolean; summary: string }> = [];
+      for (const job of jobs) {
+        const prompt = typeof job.prompt === 'string' ? job.prompt.trim() : '';
+        const name = typeof job.name === 'string' ? job.name : 'Scheduled Job';
+        const id = typeof job.id === 'string' ? job.id : generateEntityId('job');
+        if (!prompt) continue;
+        try {
+          const out = await runKovaAgent({
+            sessionId: `cron_${id}`,
+            prompt,
+            history: [],
+            soul: fallbackSoul,
+            memories: [],
+            skills: [],
+            thinkingLevel: 'LOW',
+            enableWebSearch: true,
+            webSearchMode: 'live',
+          });
+          results.push({ id, name, ok: true, summary: out.reply.slice(0, 320) });
+        } catch (jobErr) {
+          results.push({
+            id,
+            name,
+            ok: false,
+            summary: jobErr instanceof Error ? jobErr.message : 'Cron job failed.',
+          });
+        }
+      }
+      res.json({ executed: results.length, results });
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Crawlable Public Product, Docs, Pricing, Privacy Policy, and Terms of Service SSR Routes
+  app.get(['/overview', '/docs', '/pricing', '/privacy', '/terms'], (req, res) => {
+    const slug = req.path.replace(/^\/+/, '');
+    if (!isPublicSeoPageSlug(slug)) {
+      res.status(404).send('Not found');
+      return;
+    }
+    const proto = (req.header('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+    const host = req.header('x-forwarded-host') || req.get('host') || 'www.agentkova.com';
+    const origin = `${proto}://${host}`;
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(renderPublicSeoPage(slug, origin));
+  });
+
+  app.get('/robots.txt', (req, res) => {
+    const proto = (req.header('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+    const host = req.header('x-forwarded-host') || req.get('host') || 'www.agentkova.com';
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.send(renderRobotsTxt(`${proto}://${host}`));
+  });
+
+  app.get('/sitemap.xml', (req, res) => {
+    const proto = (req.header('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+    const host = req.header('x-forwarded-host') || req.get('host') || 'www.agentkova.com';
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.send(renderSitemapXml(`${proto}://${host}`));
   });
 
   return app;

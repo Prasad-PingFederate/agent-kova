@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
-  Download,
   Globe,
   KeyRound,
   Loader2,
@@ -32,26 +31,6 @@ interface ProxyCallResult {
   secretEnvVarUsed: string | null;
   secretRedacted: boolean;
 }
-
-const ENV_EXAMPLE_CONTENT = [
-  '# Kova Server-Side Secrets (add to AI Studio Settings -> Secrets or local .env)',
-  'GEMINI_API_KEY=',
-  'GOOGLE_API_KEY=',
-  'OPENAI_API_KEY=',
-  'ANTHROPIC_API_KEY=',
-  'OPENROUTER_API_KEY=',
-  'GROQ_API_KEY=',
-  'AWS_BEARER_TOKEN_BEDROCK=',
-  'HF_TOKEN=',
-  'GITHUB_TOKEN=',
-  'SLACK_BOT_TOKEN=',
-  'NOTION_API_KEY=',
-  'STRIPE_SECRET_KEY=',
-  'SERPER_API_KEY=',
-  'CUSTOM_API_BASE_URL=',
-  'CUSTOM_API_KEY=',
-  '',
-].join('\n');
 
 export function SecretsHubPanel() {
   const [secrets, setSecrets] = useState<SecretStatusItem[]>(() =>
@@ -116,26 +95,13 @@ export function SecretsHubPanel() {
     }
   };
 
-  const handleDownloadEnvExample = () => {
-    const blob = new Blob([ENV_EXAMPLE_CONTENT], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = '.env.example';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-
   const handleRunProxy = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedUrl = endpointUrl.trim();
     if (!/^https:\/\/[^\s]+$/i.test(trimmedUrl)) {
-      const targetSecret = selectedEnvVar === 'NONE' ? 'your chosen secret' : selectedEnvVar;
       const sample = secrets.find((s) => s.envVar === selectedEnvVar)?.sampleEndpoint ?? 'https://openrouter.ai/api/v1/models';
       setProxyError(
-        `Enter a valid https:// API web address (not your API key). Save your key as ${targetSecret} in AI Studio → Settings → Secrets, Vercel → Environment Variables, or .env, then enter an endpoint URL like ${sample}.`,
+        `Enter a valid https:// API web address (not an API key), for example ${sample}.`,
       );
       setProxyResult(null);
       return;
@@ -234,15 +200,14 @@ export function SecretsHubPanel() {
           <div className="flex items-center gap-2">
             <KeyRound className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Server Secrets &amp; Any-API Proxy Hub
+              Connected APIs &amp; Any-API Proxy Hub
             </h2>
           </div>
           <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
-            API keys stay exclusively on the server in <strong>Settings → Secrets</strong> (or{' '}
-            <code className="font-mono">.env</code>) and are never stored in browser state or exposed to the UI.
-            Use any configured secret (Google API, OpenAI, Anthropic, Groq, Hugging Face, GitHub, Slack, Notion, Stripe,
+            API credentials are managed securely on the server and never exposed in the browser.
+            Use any active integration (Google, OpenAI, Anthropic, OpenRouter, Groq, Hugging Face, GitHub, Slack, Notion, Stripe,
             or any custom HTTPS API) directly from Kova’s agent tools, Terminal (<code className="font-mono">secrets</code> /{' '}
-            <code className="font-mono">api</code>), and the proxy tester below.
+            <code className="font-mono">api</code>), and the runner below.
           </p>
         </div>
 
@@ -255,14 +220,6 @@ export function SecretsHubPanel() {
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loadingStatus ? 'animate-spin' : ''}`} aria-hidden="true" />
             Refresh ({configuredCount} active)
-          </button>
-          <button
-            type="button"
-            onClick={handleDownloadEnvExample}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            .env.example
           </button>
         </div>
       </div>
@@ -316,11 +273,9 @@ export function SecretsHubPanel() {
       <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F19] px-3.5 py-2.5 flex items-start gap-2 text-[11px] text-slate-600 dark:text-slate-300">
         <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
         <span>
-          <strong>Where to paste your API key:</strong> Never paste API keys into the Endpoint URL field below. Add{' '}
-          <code className="font-mono">OPENROUTER_API_KEY</code>, <code className="font-mono">HF_TOKEN</code>,{' '}
-          <code className="font-mono">GOOGLE_API_KEY</code>, or any <code className="font-mono">KOVA_SECRET_*</code> in{' '}
-          <strong>AI Studio → Settings → Secrets</strong>, <strong>Vercel → Settings → Environment Variables</strong> (then redeploy), or your local{' '}
-          <code className="font-mono">.env</code> file, and click <strong>Refresh</strong>.
+          <strong>Server-managed credentials:</strong> API keys are provisioned on the server by your workspace
+          administrator so credentials never touch the browser. All outbound requests run over HTTPS with automatic
+          credential protection.
         </span>
       </div>
 
@@ -426,7 +381,7 @@ export function SecretsHubPanel() {
               htmlFor="proxy-endpoint-url"
               className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1"
             >
-              Target API Endpoint URL (https:// web address — NOT your API key)
+              Target API Endpoint URL (https:// web address)
             </label>
             <input
               id="proxy-endpoint-url"
@@ -437,7 +392,7 @@ export function SecretsHubPanel() {
               className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
             />
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-              Auto-fills when you pick a provider above. For OpenRouter/OpenAI/Anthropic chat without typing a URL, use the right-hand LLM Runner.
+              Auto-fills when you pick a provider above. For OpenRouter, OpenAI, Anthropic, or Groq chat without typing a URL, use the right-hand LLM Runner.
             </p>
           </div>
 
@@ -508,7 +463,7 @@ export function SecretsHubPanel() {
             </h3>
           </div>
           <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-            No Endpoint URL needed — pick OpenRouter, OpenAI, Anthropic, or Groq and send a prompt directly once its key is set in Secrets or Environment Variables.
+            No Endpoint URL needed — pick OpenRouter, OpenAI, Anthropic, or Groq and send a prompt directly whenever that connection is active.
           </p>
 
           <div>

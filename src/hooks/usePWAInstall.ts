@@ -79,3 +79,61 @@ export function useOnlineStatus(): boolean {
 
   return isOnline;
 }
+
+export function useServerHealthStatus(): boolean {
+  const browserOnline = useOnlineStatus();
+  const [serverReachable, setServerReachable] = useState(true);
+
+  useEffect(() => {
+    if (!browserOnline) {
+      setServerReachable(false);
+      return;
+    }
+
+    let cancelled = false;
+    const checkHealth = async () => {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 4000);
+      try {
+        const res = await fetch('/api/health', {
+          method: 'GET',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (!cancelled) {
+          setServerReachable(res.ok);
+        }
+      } catch {
+        if (!cancelled) {
+          setServerReachable(false);
+        }
+      } finally {
+        window.clearTimeout(timer);
+      }
+    };
+
+    void checkHealth();
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void checkHealth();
+      }
+    }, 30_000);
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void checkHealth();
+      }
+    };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [browserOnline]);
+
+  return serverReachable;
+}

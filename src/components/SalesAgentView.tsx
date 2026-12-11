@@ -805,7 +805,7 @@ export function SalesAgentView({
                     type="text"
                     value={offer.senderName}
                     onChange={(e) => setOffer((prev) => ({ ...prev, senderName: e.target.value }))}
-                    placeholder="e.g. Prasad"
+                    placeholder="e.g. Alex Rivera, Growth Lead"
                     className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
                   />
                 </div>

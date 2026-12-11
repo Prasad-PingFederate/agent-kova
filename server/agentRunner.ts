@@ -37,6 +37,12 @@ import {
   getGeminiOrGoogleApiKey,
   getServerSecretsStatus,
 } from './secretsProxy.ts';
+import {
+  computeToolSignature,
+  detectRepeatedToolLoop,
+  requiresSupervisedApproval,
+  wrapUntrustedToolOutput,
+} from '../src/lib/agentGuardrails.ts';
 import type {
   AgentRunMutations,
   AgentRunRequest,
@@ -45,6 +51,7 @@ import type {
   AutomationCadence,
   CitationLink,
   MemoryCategory,
+  PendingApprovalAction,
   SkillCategory,
   ThinkingDepth,
   TokenUsageSummary,
@@ -801,6 +808,11 @@ export async function runKovaAgent(
   let webSearchActive = webSearchMode !== 'off' || referenceUrls.length > 0;
   let subagentCalls = 0;
   let webResearchCalls = 0;
+  let loopPrevented = false;
+  const runId = generateEntityId('run');
+  const executedSignatures: string[] = [];
+  const pendingApprovals: PendingApprovalAction[] = [];
+  const approvedSet = new Set(Array.isArray(req.approvedActionIds) ? req.approvedActionIds : []);
   const thinkingChunks: string[] = [];
   const emit = options.onEvent;
 
@@ -942,6 +954,39 @@ export async function runKovaAgent(
       let status: 'completed' | 'error' = 'completed';
 
       try {
+        const callSig = computeToolSignature(callName, args);
+        const loopCheck = detectRepeatedToolLoop(executedSignatures, callSig, 2);
+        if (loopCheck.isLoop) {
+          loopPrevented = true;
+          throw new Error(
+            `Loop detected: "${callName}" was called identically ${loopCheck.repeatCount} times. Synthesize from existing results or choose a different approach.`,
+          );
+        }
+        executedSignatures.push(callSig);
+
+        const approvalCheck = requiresSupervisedApproval(
+          req.soul.autonomyMode,
+          callName,
+          args,
+        );
+        if (approvalCheck.required && !approvedSet.has(callSig) && !approvedSet.has(callName)) {
+          const pending: PendingApprovalAction = {
+            id: callSig,
+            toolName: callName,
+            actionSummary: approvalCheck.actionSummary,
+            reason: approvalCheck.reason,
+            args,
+          };
+          pendingApprovals.push(pending);
+          label = `Awaiting approval: ${approvalCheck.actionSummary}`;
+          inputSummary = approvalCheck.actionSummary;
+          outputSummary = approvalCheck.reason;
+          resultPayload = {
+            awaitingApproval: true,
+            actionSummary: approvalCheck.actionSummary,
+            reason: approvalCheck.reason,
+          };
+        } else {
         switch (callName) {
           case 'memory_recall': {
             const query = String(args.query ?? '').trim();
@@ -1332,7 +1377,10 @@ export async function runKovaAgent(
               description: extracted.description,
               headings: extracted.headings.slice(0, 15),
               links: extracted.links.slice(0, 20),
-              textContent: extracted.textContent.slice(0, 6500),
+              textContent: wrapUntrustedToolOutput(
+                extracted.finalUrl,
+                extracted.textContent.slice(0, 6500),
+              ),
             };
             break;
           }
@@ -1384,12 +1432,16 @@ export async function runKovaAgent(
             label = `API ${method} ${new URL(proxyRes.url).hostname} (${proxyRes.statusCode})`;
             inputSummary = `${method} ${url}${secretEnvVar ? ` [${secretEnvVar}]` : ''}`;
             outputSummary = `HTTP ${proxyRes.statusCode} in ${proxyRes.durationMs}ms`;
+            const rawBody =
+              typeof proxyRes.bodyJson !== 'undefined'
+                ? JSON.stringify(proxyRes.bodyJson).slice(0, 8000)
+                : proxyRes.bodyText.slice(0, 8000);
             resultPayload = {
               ok: proxyRes.ok,
               statusCode: proxyRes.statusCode,
               url: proxyRes.url,
               secretEnvVarUsed: proxyRes.secretEnvVarUsed,
-              body: proxyRes.bodyJson ?? proxyRes.bodyText.slice(0, 8000),
+              body: wrapUntrustedToolOutput(proxyRes.url, rawBody),
             };
             break;
           }
@@ -1401,6 +1453,7 @@ export async function runKovaAgent(
             outputSummary = 'Tool is not registered in Kova runtime.';
             resultPayload = { error: `Unknown tool: ${callName}` };
           }
+        }
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -1478,13 +1531,16 @@ export async function runKovaAgent(
     });
   }
 
+  const totalDurationMs = Math.max(1, Date.now() - startedAt);
+  const errorCount = toolTraces.filter((t) => t.status === 'error').length;
+
   return {
     reply: finalText,
     modelUsed: activeModel,
     thinkingLevel: thinkingDepth,
     executionMode: req.executionMode ?? 'standard',
     webSearchMode,
-    durationMs: Math.max(1, Date.now() - startedAt),
+    durationMs: totalDurationMs,
     toolTraces,
     citations,
     searchQueries,
@@ -1492,5 +1548,14 @@ export async function runKovaAgent(
     mutations,
     tokenUsage,
     thinkingTrace: thinkingChunks.length > 0 ? thinkingChunks.join('\n\n') : undefined,
+    pendingApprovals: pendingApprovals.length > 0 ? pendingApprovals : undefined,
+    telemetrySummary: {
+      runId,
+      totalDurationMs,
+      toolCount: toolTraces.length,
+      errorCount,
+      loopPrevented,
+      checkpointSaved: pendingApprovals.length > 0 || mutations.newArtifacts.length > 0,
+    },
   };
 }

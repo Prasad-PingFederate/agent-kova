@@ -233,7 +233,7 @@ export async function executeExternalApiProxy(
     const resolvedSecret = found || aliasFallback || '';
     if (!resolvedSecret) {
       throw new Error(
-        `Server secret "${requestedEnv}" is not configured. Add it in AI Studio Settings → Secrets or .env.`,
+        `API connection "${requestedEnv}" is not configured on the server yet.`,
       );
     }
     secretEnvVarUsed = found ? requestedEnv : requestedEnv === 'GEMINI_API_KEY' ? 'GOOGLE_API_KEY' : 'GEMINI_API_KEY';
@@ -386,7 +386,7 @@ export async function invokeExternalCloudLlm(input: {
   }
   const secret = process.env[envVar]?.trim();
   if (!secret) {
-    throw new Error(`Server secret "${envVar}" is not configured in Settings → Secrets or .env.`);
+    throw new Error(`API connection "${envVar}" is not configured on the server yet.`);
   }
 
   const prompt = input.prompt.trim().slice(0, 16_000);

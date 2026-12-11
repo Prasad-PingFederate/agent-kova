@@ -9,7 +9,7 @@ interface MarkdownContentProps {
 
 export function MarkdownContent({ content, className = '' }: MarkdownContentProps) {
   return (
-    <div className={`kova-prose ${className}`}>
+    <div className={`kova-prose min-w-0 max-w-full break-words ${className}`}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
@@ -29,8 +29,8 @@ export function MarkdownContent({ content, className = '' }: MarkdownContentProp
             );
           },
           table: ({ children }) => (
-            <div className="overflow-x-auto my-3">
-              <table>{children}</table>
+            <div className="w-full max-w-full overflow-x-auto my-3 rounded-lg border border-slate-200/70 dark:border-slate-800">
+              <table className="min-w-full">{children}</table>
             </div>
           ),
         }}

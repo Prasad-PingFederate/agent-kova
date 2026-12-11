@@ -227,6 +227,8 @@ export interface AgentMessage {
   durationMs?: number;
   tokenUsage?: TokenUsageSummary;
   compaction?: CompactionMetadata;
+  pendingApprovals?: PendingApprovalAction[];
+  telemetrySummary?: TelemetrySummary;
   createdAt: string;
 }
 
@@ -332,6 +334,23 @@ export interface AgentRunMutations {
   loadedSkillSlugs?: string[];
 }
 
+export interface PendingApprovalAction {
+  id: string;
+  toolName: string;
+  actionSummary: string;
+  reason: string;
+  args: Record<string, unknown>;
+}
+
+export interface TelemetrySummary {
+  runId: string;
+  totalDurationMs: number;
+  toolCount: number;
+  errorCount: number;
+  loopPrevented: boolean;
+  checkpointSaved: boolean;
+}
+
 export interface AgentRunRequest {
   sessionId: string;
   prompt: string;
@@ -347,6 +366,7 @@ export interface AgentRunRequest {
   attachments?: ChatAttachment[];
   executionMode?: ExecutionMode;
   contextBrief?: string;
+  approvedActionIds?: string[];
 }
 
 export interface AgentRunResponse {
@@ -365,6 +385,8 @@ export interface AgentRunResponse {
   mutations: AgentRunMutations;
   tokenUsage?: TokenUsageSummary;
   thinkingTrace?: string;
+  pendingApprovals?: PendingApprovalAction[];
+  telemetrySummary?: TelemetrySummary;
 }
 
 export interface MonitorSuggestedTask {

@@ -125,6 +125,7 @@ interface WorkspaceViewProps {
     referenceUrls?: string[];
     attachments?: ChatAttachment[];
     executionMode: ExecutionMode;
+    approvedActionIds?: string[];
   }) => Promise<unknown>;
 }
 
@@ -169,6 +170,8 @@ export function WorkspaceView({
   const [expandedThoughts, setExpandedThoughts] = useState<Record<string, boolean>>({});
   const [expandedHarness, setExpandedHarness] = useState<Record<string, boolean>>({});
   const [appliedProposals, setAppliedProposals] = useState<Record<string, boolean>>({});
+  const [resolvedApprovals, setResolvedApprovals] = useState<Record<string, 'approved' | 'skipped'>>({});
+  const [studioWide, setStudioWide] = useState(false);
   const [emblemFailed, setEmblemFailed] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [inlinePulling, setInlinePulling] = useState(false);
@@ -701,6 +704,83 @@ export function WorkspaceView({
                                 `Apply to ${msg.harnessReport.evolutionProposal.target}`
                               )}
                             </button>
+                          </div>
+                        )}
+
+                        {/* Supervised Mode Approval Gate */}
+                        {msg.pendingApprovals && msg.pendingApprovals.length > 0 && (
+                          <div className="p-3.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/80 space-y-2.5 text-xs">
+                            <div className="font-semibold text-amber-900 dark:text-amber-200">
+                              Supervised Approval Checkpoint ({msg.pendingApprovals.length})
+                            </div>
+                            <div className="space-y-2">
+                              {msg.pendingApprovals.map((pending) => {
+                                const resolution = resolvedApprovals[pending.id];
+                                return (
+                                  <div
+                                    key={pending.id}
+                                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 first:pt-0 border-t first:border-t-0 border-amber-200/70 dark:border-amber-800/60"
+                                  >
+                                    <div className="min-w-0 space-y-0.5">
+                                      <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                        {pending.actionSummary}
+                                      </div>
+                                      <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                                        {pending.reason}
+                                      </p>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      {resolution ? (
+                                        <span className="font-mono text-[11px] font-semibold text-slate-600 dark:text-slate-300 capitalize">
+                                          {resolution}
+                                        </span>
+                                      ) : (
+                                        <>
+                                          <button
+                                            type="button"
+                                            disabled={isRunning}
+                                            onClick={() => {
+                                              setResolvedApprovals((prev) => ({
+                                                ...prev,
+                                                [pending.id]: 'approved',
+                                              }));
+                                              const prevUserMsg = [...messages]
+                                                .reverse()
+                                                .find((m) => m.role === 'user');
+                                              if (prevUserMsg) {
+                                                void onSendPrompt({
+                                                  prompt: prevUserMsg.content,
+                                                  thinkingLevel,
+                                                  enableWebSearch: webSearchMode !== 'off',
+                                                  webSearchMode,
+                                                  executionMode,
+                                                  approvedActionIds: [pending.id, pending.toolName],
+                                                });
+                                              }
+                                            }}
+                                            className="px-2.5 py-1 text-xs font-semibold rounded-md bg-amber-600 hover:bg-amber-700 text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                          >
+                                            Approve &amp; Run
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setResolvedApprovals((prev) => ({
+                                                ...prev,
+                                                [pending.id]: 'skipped',
+                                              }))
+                                            }
+                                            className="px-2.5 py-1 text-xs font-medium rounded-md border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 cursor-pointer whitespace-nowrap"
+                                          >
+                                            Skip
+                                          </button>
+                                        </>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
                           </div>
                         )}
 
@@ -1373,13 +1453,19 @@ export function WorkspaceView({
 
       {/* Split-Pane Artifact Studio */}
       {showStudio && (
-        <div className="hidden xl:block w-[46%] max-w-[640px] min-w-[400px] h-full min-h-0">
+        <div
+          className={`hidden xl:flex shrink-0 h-full min-h-0 min-w-[340px] transition-all duration-150 ${
+            studioWide ? 'w-[54%] max-w-[660px]' : 'w-[43%] max-w-[520px]'
+          }`}
+        >
           <ArtifactStudio
             artifacts={artifacts}
             activeArtifactId={activeArtifactId}
             onSelectArtifact={(id) => onSelectArtifact(id)}
             onClose={() => onSelectArtifact(null)}
             onOpenInCodeStudio={onOpenArtifactInCodeStudio}
+            isWide={studioWide}
+            onToggleWide={() => setStudioWide((w) => !w)}
           />
         </div>
       )}

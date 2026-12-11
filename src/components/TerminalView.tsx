@@ -1734,7 +1734,7 @@ export function TerminalView({
             throw new Error(data.error || `HTTP ${res.status}`);
           }
           const lines = [
-            `Server Secrets (${data.configuredCount ?? 0} configured · manage in Settings → Secrets or .env):`,
+            `Connected API Secrets (${data.configuredCount ?? 0} active · server-managed credentials):`,
             ...data.secrets.map(
               (s) =>
                 `  [${s.configured ? 'SET' : '---'}] ${s.envVar.padEnd(26, ' ')} ${s.label}`,

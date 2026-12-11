@@ -19,14 +19,14 @@ export const SALES_STAGES: Array<{ id: SalesStage; label: string }> = [
 ];
 
 export const DEFAULT_SALES_OFFER: SalesOfferProfile = {
-  productName: 'Kova Autonomous AI Engineering & Ops Suite',
+  productName: 'Your B2B Product or Service',
   valueProposition:
-    'Cuts software delivery, QA defect resolution, and manual research cycles by 60% with grounded AI agents and local LLM privacy.',
-  targetIcp: 'B2B SaaS, fintech, and IT engineering teams (15–300 employees) scaling fast',
-  geography: 'India, US & Europe',
-  pricePoint: '₹25,000–₹1,20,000 / month',
-  senderName: 'Prasad',
-  senderRole: 'Founder',
+    'Describe the core problem your product solves, key workflow outcomes, and measurable customer ROI.',
+  targetIcp: 'B2B SaaS and technology teams (20–250 employees)',
+  geography: 'Global',
+  pricePoint: 'Custom / Monthly Plan',
+  senderName: '',
+  senderRole: '',
   bookingLink: '',
 };
 

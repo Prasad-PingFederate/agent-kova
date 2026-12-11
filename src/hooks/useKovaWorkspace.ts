@@ -746,6 +746,7 @@ export function useKovaWorkspace() {
       attachments?: ChatAttachment[];
       executionMode?: ExecutionMode;
       contextBrief?: string;
+      approvedActionIds?: string[];
     }): Promise<{ ok: boolean; sessionId: string; response?: AgentRunResponse; error?: string }> => {
       const trimmedPrompt = params.prompt.trim();
       const safeAttachments = sanitizeChatAttachments(params.attachments);
@@ -994,6 +995,7 @@ export function useKovaWorkspace() {
             attachments: safeAttachments.length > 0 ? safeAttachments : undefined,
             executionMode: params.executionMode ?? 'standard',
             contextBrief: params.contextBrief,
+            approvedActionIds: params.approvedActionIds,
           }),
         });
 
@@ -1093,6 +1095,8 @@ export function useKovaWorkspace() {
           artifactId: primaryArtifactId,
           durationMs: payload.durationMs,
           tokenUsage: payload.tokenUsage,
+          pendingApprovals: payload.pendingApprovals,
+          telemetrySummary: payload.telemetrySummary,
           createdAt: replyTime,
         };
 
