@@ -571,15 +571,21 @@ export async function discoverLocalModels(params: {
  * so users find running local models in under 2 seconds.
  */
 export async function autoDetectLocalEngines(): Promise<LocalDiscoveryResult[]> {
-  const probeTargets: LocalLlmProviderId[] = ['ollama', 'lmstudio', 'llamacpp', 'vllm', 'jan'];
-  const jobs = probeTargets.map((providerId) => {
-    const preset = LOCAL_LLM_PROVIDERS.find((p) => p.id === providerId)!;
-    return discoverLocalModels({
-      provider: providerId,
-      baseUrl: preset.defaultBaseUrl,
+  const probeTargets: Array<{ provider: LocalLlmProviderId; baseUrl: string }> = [
+    { provider: 'ollama', baseUrl: LOCAL_LLM_PROVIDERS.find((p) => p.id === 'ollama')!.defaultBaseUrl },
+    { provider: 'lmstudio', baseUrl: LOCAL_LLM_PROVIDERS.find((p) => p.id === 'lmstudio')!.defaultBaseUrl },
+    { provider: 'llamacpp', baseUrl: LOCAL_LLM_PROVIDERS.find((p) => p.id === 'llamacpp')!.defaultBaseUrl },
+    { provider: 'vllm', baseUrl: LOCAL_LLM_PROVIDERS.find((p) => p.id === 'vllm')!.defaultBaseUrl },
+    { provider: 'jan', baseUrl: LOCAL_LLM_PROVIDERS.find((p) => p.id === 'jan')!.defaultBaseUrl },
+    { provider: 'ergo', baseUrl: 'http://localhost:4000/v1' },
+  ];
+  const jobs = probeTargets.map((target) =>
+    discoverLocalModels({
+      provider: target.provider,
+      baseUrl: target.baseUrl,
       timeoutMs: 1800,
-    });
-  });
+    }),
+  );
   return Promise.all(jobs);
 }
 
@@ -908,6 +914,7 @@ async function callLocalChatCompletion(params: {
       message?: {
         content?: string | null;
         reasoning_content?: string | null;
+        reasoning?: string | null;
         tool_calls?: Array<{
           id?: string;
           function?: { name?: string; arguments?: string | Record<string, unknown> };
@@ -920,9 +927,10 @@ async function callLocalChatCompletion(params: {
   const msg = data.choices?.[0]?.message;
   const rawContent = typeof msg?.content === 'string' ? msg.content : '';
   const { cleanText, thinkingTrace: tagThink } = extractThinkBlocks(rawContent);
+  const rawReasoning = msg?.reasoning_content ?? msg?.reasoning;
   const reasoningExtra =
-    typeof msg?.reasoning_content === 'string' && msg.reasoning_content.trim()
-      ? msg.reasoning_content.trim()
+    typeof rawReasoning === 'string' && rawReasoning.trim()
+      ? rawReasoning.trim()
       : undefined;
   const combinedThink = [reasoningExtra, tagThink].filter(Boolean).join('\n\n') || undefined;
 

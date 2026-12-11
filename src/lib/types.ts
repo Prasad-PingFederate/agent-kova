@@ -580,6 +580,7 @@ export type LocalLlmProviderId =
   | 'llamacpp'
   | 'jan'
   | 'localai'
+  | 'ergo'
   | 'custom';
 
 export interface DiscoveredLocalModel {

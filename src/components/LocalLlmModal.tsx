@@ -42,6 +42,7 @@ import {
 } from '../lib/localLlmClient';
 import { buildWindowsFixOllamaCorsCmd } from '../lib/windowsDesktopKit';
 import type { LlmRuntimeConfig, LocalLlmProviderId } from '../lib/types';
+import { ErgoSetupPanel } from './ErgoSetupPanel';
 
 interface LocalLlmModalProps {
   open: boolean;
@@ -56,6 +57,8 @@ const CONTEXT_OPTIONS = [
   { value: 32768, label: '32K (Coding default)' },
   { value: 65536, label: '64K (Large repo)' },
   { value: 131072, label: '128K (Long context)' },
+  { value: 262144, label: '256K (Extended Ergo)' },
+  { value: 1048576, label: '1M (Ergo Full Context)' },
 ];
 
 export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmModalProps) {
@@ -248,7 +251,7 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
         message:
           corsHit
             ? `${getProviderPreset(corsHit.provider).name} IS running on your PC, but blocked browser access (CORS). Run the 1-click fixer below and click Scan Models.`
-            : 'No local LLM ports responded directly (11434, 1234, 8080, 8000, 1337). Follow the step-by-step fix below.',
+            : 'No local LLM ports responded directly (11434, 1234, 8080, 8000, 1337, 4000). Follow the step-by-step fix below.',
       });
     }
   };
@@ -327,7 +330,7 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
       role="dialog"
       aria-modal="true"
       aria-label="Model Engine & Local LLM Hub"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -344,7 +347,7 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
                 Model Engine &amp; Local LLM Hub
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Run Kova Code Agent &amp; /compact on Gemini Cloud or 100% locally via Ollama, LM Studio, vLLM, or llama.cpp.
+                Run Kova Code Agent &amp; /compact on Gemini Cloud or locally via Ollama, LM Studio, vLLM, llama.cpp, or Amazon Ergo.
               </p>
             </div>
           </div>
@@ -427,7 +430,7 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
                 <div className="text-xs text-slate-700 dark:text-slate-300 min-w-0">
                   <div className="font-semibold">Auto-Detect Local Runtimes</div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Scans Ollama, LM Studio, llama.cpp, vLLM &amp; Jan on localhost
+                    Scans Ollama, LM Studio, llama.cpp, vLLM, Jan &amp; Ergo Bridge on localhost
                   </div>
                 </div>
                 <button
@@ -446,7 +449,7 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
               </div>
 
               {autoResults && (
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                   {autoResults.map((r) => {
                     const p = getProviderPreset(r.provider);
                     return (
@@ -524,6 +527,21 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
                   </div>
                 </div>
               </div>
+
+              {draft.provider === 'ergo' && (
+                <ErgoSetupPanel
+                  currentBaseUrl={draft.baseUrl}
+                  currentModel={draft.model}
+                  onApplyPreset={(nextUrl, nextModel) => {
+                    setDraft((prev) => ({
+                      ...prev,
+                      baseUrl: nextUrl,
+                      model: nextModel,
+                    }));
+                    setProbeStatus(null);
+                  }}
+                />
+              )}
 
               {/* Endpoint URL + Scan Button */}
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
@@ -761,7 +779,7 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
                     type="text"
                     value={draft.model}
                     onChange={(e) => setDraft((prev) => ({ ...prev, model: e.target.value }))}
-                    placeholder="e.g. qwen2.5-coder:14b or deepseek-r1:14b"
+                    placeholder="e.g. qwen2.5-coder:14b, Amazon-FMR/Ergo, or global.amazon.ergo-1.0"
                     className="flex-1 min-w-0 px-3 py-2 text-xs font-mono bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
                   />
                   {draft.provider === 'ollama' && (
@@ -1152,22 +1170,22 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0D1321] flex items-center justify-between gap-3 shrink-0">
+        <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0D1321] flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 shrink-0">
           <span className="text-[11px] text-slate-500 dark:text-slate-400">
             Applies immediately to Code Studio, /compact, and Workspace.
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center justify-end gap-2 shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+              className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={handleSave}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Check className="w-3.5 h-3.5" aria-hidden="true" />
               Save &amp; Activate

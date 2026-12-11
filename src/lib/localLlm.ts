@@ -300,6 +300,57 @@ export const LOCAL_LLM_PROVIDERS: LocalLlmProviderPreset[] = [
     ],
   },
   {
+    id: 'ergo',
+    name: 'Amazon Ergo',
+    shortName: 'AWS Ergo',
+    defaultBaseUrl: 'http://localhost:8000/v1',
+    apiStyle: 'openai',
+    description:
+      'Amazon Ergo 1.0 (1.1T MoE · 55B active · 1M context) via self-hosted vLLM/SGLang or a DIY Bedrock LiteLLM bridge.',
+    downloadUrl: 'https://aws.amazon.com/products/ergo/',
+    downloadLabel: 'AWS Ergo Product',
+    modelsCatalogUrl: 'https://huggingface.co/Amazon-FMR/Ergo',
+    corsHelpWin:
+      'vllm serve Amazon-FMR/Ergo --enable-auto-tool-choice --tool-call-parser ergo --reasoning-parser ergo --allowed-origins \'["*"]\' --port 8000',
+    corsHelpUnix:
+      'VLLM_USE_RUST_FRONTEND=1 vllm serve Amazon-FMR/Ergo --enable-auto-tool-choice --tool-call-parser ergo --reasoning-parser ergo --allowed-origins \'["*"]\' --port 8000',
+    recommendedModels: [
+      'Amazon-FMR/Ergo',
+      'global.amazon.ergo-1.0',
+      'Amazon-FMR/Ergo-mxfp8',
+      'Amazon-FMR/Ergo-bf16',
+    ],
+    modelDownloadCatalog: [
+      {
+        id: 'Amazon-FMR/Ergo',
+        sizeLabel: '626 GB MXFP4 · HF Weights',
+        downloadUrl: 'https://huggingface.co/Amazon-FMR/Ergo',
+        pullCommand:
+          'VLLM_USE_RUST_FRONTEND=1 vllm serve Amazon-FMR/Ergo --enable-auto-tool-choice --tool-call-parser ergo --reasoning-parser ergo --allowed-origins \'["*"]\'',
+      },
+      {
+        id: 'global.amazon.ergo-1.0',
+        sizeLabel: 'Bedrock Bridge · Any PC',
+        downloadUrl: 'https://aws.amazon.com/products/ergo/',
+        pullCommand: 'litellm --config ergo-litellm.yaml --port 4000 --host 127.0.0.1',
+      },
+      {
+        id: 'Amazon-FMR/Ergo-mxfp8',
+        sizeLabel: '1.17 TB MXFP8 · HF Weights',
+        downloadUrl: 'https://huggingface.co/Amazon-FMR/Ergo-mxfp8',
+        pullCommand:
+          'VLLM_USE_RUST_FRONTEND=1 vllm serve Amazon-FMR/Ergo-mxfp8 --enable-auto-tool-choice --tool-call-parser ergo --reasoning-parser ergo --allowed-origins \'["*"]\'',
+      },
+      {
+        id: 'Amazon-FMR/Ergo-bf16',
+        sizeLabel: '2.22 TB BF16 · HF Weights',
+        downloadUrl: 'https://huggingface.co/Amazon-FMR/Ergo-bf16',
+        pullCommand:
+          'python3 -m sglang.launch_server --model-path Amazon-FMR/Ergo-bf16 --tp 8 --port 30000 --allowed-origins \'*\'',
+      },
+    ],
+  },
+  {
     id: 'custom',
     name: 'Custom OpenAI-Compatible',
     shortName: 'Custom',
@@ -638,12 +689,17 @@ export function buildConnectionTroubleshootingGuide(params: {
         : `Either ${preset.name} is running without CORS enabled, your browser blocked Local Network Access, or the server is on a different port.`,
     steps: [
       {
-        title: `1. Restart ${preset.name} with CORS Enabled (Fixes 80% of issues)`,
+        title:
+          params.provider === 'ergo'
+            ? '1. Start Your Amazon Ergo DIY Server (LiteLLM port 4000, vLLM port 8000, or SGLang port 30000)'
+            : `1. Restart ${preset.name} with CORS Enabled (Fixes 80% of issues)`,
         detail:
           params.provider === 'ollama'
             ? 'Double-click Fix-Ollama-For-Kova.cmd below (or run this PowerShell command — it stops the old tray app first so port 11434 does not conflict):'
-            : preset.corsHelpWin,
-        command: params.provider === 'ollama' ? preset.corsHelpWin : undefined,
+            : params.provider === 'ergo'
+              ? 'Follow the Amazon Ergo DIY Setup Guide below to start a local Bedrock LiteLLM bridge (any PC) or self-host Amazon-FMR/Ergo with vLLM/SGLang (--allowed-origins enabled).'
+              : preset.corsHelpWin,
+        command: params.provider === 'ollama' || params.provider === 'ergo' ? preset.corsHelpWin : undefined,
       },
       {
         title: '2. Check Browser Local-Network Permission',
@@ -697,7 +753,7 @@ export function selectBestInstalledModel(
   const exact = discovered.find((m) => m.id.toLowerCase() === trimmed.toLowerCase());
   if (exact) return exact.id;
   const preferred = discovered.find((m) =>
-    /(coder|code|qwen|deepseek|devstral|llama|gemma|mistral|phi)/i.test(m.id),
+    /(ergo|coder|code|qwen|deepseek|devstral|llama|gemma|mistral|phi)/i.test(m.id),
   );
   return preferred?.id ?? discovered[0].id;
 }
@@ -803,14 +859,29 @@ export function getModelDownloadInfo(
     };
   }
 
-  if (modelId.includes('/')) {
-    const repoPart = modelId.split(':')[0];
+  if (provider === 'ergo' && /ergo-1\.0/i.test(modelId)) {
     return {
       id: modelId,
-      sizeLabel: provider === 'vllm' ? 'Hugging Face' : 'GGUF / HF',
+      sizeLabel: 'Bedrock Bridge · Any PC',
+      downloadUrl: 'https://aws.amazon.com/products/ergo/',
+      pullCommand: 'litellm --config ergo-litellm.yaml --port 4000 --host 127.0.0.1',
+    };
+  }
+
+  if (modelId.includes('/')) {
+    const repoPart = modelId.split(':')[0];
+    const isErgoRepo = provider === 'ergo' || /amazon-fmr\/ergo/i.test(repoPart);
+    return {
+      id: modelId,
+      sizeLabel: isErgoRepo
+        ? 'Amazon Ergo · HF Weights'
+        : provider === 'vllm'
+          ? 'Hugging Face'
+          : 'GGUF / HF',
       downloadUrl: `https://huggingface.co/${repoPart}`,
-      pullCommand:
-        provider === 'vllm'
+      pullCommand: isErgoRepo
+        ? `VLLM_USE_RUST_FRONTEND=1 vllm serve ${repoPart} --enable-auto-tool-choice --tool-call-parser ergo --reasoning-parser ergo --allowed-origins '["*"]'`
+        : provider === 'vllm'
           ? `vllm serve ${repoPart} --enable-auto-tool-choice --tool-call-parser hermes`
           : provider === 'llamacpp'
             ? `llama-server -hf ${modelId} --port 8080 --jinja`
@@ -1042,6 +1113,9 @@ export function formatLocalLlmConnectionHint(
     if (provider === 'lmstudio') {
       return `Could not reach ${baseUrl}. In LM Studio, open Developer → Server Settings, turn ON "Enable CORS", start the server on port 1234, and click Scan Models.`;
     }
+    if (provider === 'ergo') {
+      return `Could not reach Amazon Ergo at ${baseUrl}. Start your DIY server first — LiteLLM Bedrock bridge on localhost:4000/v1, vLLM (--allowed-origins '["*"]') on localhost:8000/v1, or SGLang on localhost:30000/v1 — then click Scan Models.`;
+    }
     return `Could not reach ${preset.name} at ${baseUrl}. Confirm the local server is running and allows browser CORS requests.`;
   }
 
@@ -1121,7 +1195,7 @@ export function parseOpenAiSseLine(rawLine: string): LocalStreamChunk | null {
   try {
     const obj = JSON.parse(payload) as {
       choices?: Array<{
-        delta?: { content?: unknown; reasoning_content?: unknown };
+        delta?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown };
         finish_reason?: unknown;
       }>;
       usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
@@ -1131,7 +1205,9 @@ export function parseOpenAiSseLine(rawLine: string): LocalStreamChunk | null {
     const thinkingDelta =
       typeof choice?.delta?.reasoning_content === 'string'
         ? choice.delta.reasoning_content
-        : '';
+        : typeof choice?.delta?.reasoning === 'string'
+          ? choice.delta.reasoning
+          : '';
     return {
       contentDelta,
       thinkingDelta,

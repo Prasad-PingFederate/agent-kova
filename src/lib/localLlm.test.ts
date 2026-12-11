@@ -283,3 +283,29 @@ test('buildCompactLocalChatMessages caps SOUL.md, history turns, num_ctx, and se
   assert.equal(res.messages.length, 8);
   assert.ok(res.messages[1].content.includes('[truncated for fast local inference]'));
 });
+
+test('Amazon Ergo provider preset, download lookup, connection hint, and SSE reasoning fallback work cleanly', () => {
+  const ergoPreset = LOCAL_LLM_PROVIDERS.find((p) => p.id === 'ergo');
+  assert.ok(ergoPreset, 'ergo provider should exist in LOCAL_LLM_PROVIDERS');
+  assert.equal(ergoPreset.downloadUrl, 'https://aws.amazon.com/products/ergo/');
+  assert.equal(ergoPreset.modelsCatalogUrl, 'https://huggingface.co/Amazon-FMR/Ergo');
+
+  const hfInfo = getModelDownloadInfo('ergo', 'Amazon-FMR/Ergo');
+  assert.equal(hfInfo.downloadUrl, 'https://huggingface.co/Amazon-FMR/Ergo');
+  assert.ok(hfInfo.pullCommand.includes('--tool-call-parser ergo'));
+  assert.ok(hfInfo.pullCommand.includes('--reasoning-parser ergo'));
+
+  const bedrockInfo = getModelDownloadInfo('ergo', 'global.amazon.ergo-1.0');
+  assert.equal(bedrockInfo.downloadUrl, 'https://aws.amazon.com/products/ergo/');
+  assert.ok(bedrockInfo.pullCommand.includes('litellm'));
+
+  const offlineHint = formatLocalLlmConnectionHint('ergo', 'http://localhost:4000/v1', 'Failed to fetch');
+  assert.ok(offlineHint.includes('Amazon Ergo'));
+  assert.ok(offlineHint.includes('LiteLLM'));
+
+  const sseReasoning = parseOpenAiSseLine(
+    'data: {"choices":[{"delta":{"reasoning":"Checking edge case"},"finish_reason":null}]}',
+  );
+  assert.equal(sseReasoning?.thinkingDelta, 'Checking edge case');
+});
+

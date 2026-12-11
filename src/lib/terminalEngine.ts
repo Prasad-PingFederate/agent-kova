@@ -100,10 +100,10 @@ export const TERMINAL_COMMANDS: TerminalCommandSpec[] = [
   },
   {
     name: 'model',
-    usage: 'model [cloud | local [model_name]]',
-    summary: 'Inspect or switch Kova active engine (Gemini 4 Cloud vs Local LLM)',
+    usage: 'model [cloud | local [model_name] | ergo [bedrock|vllm|sglang]]',
+    summary: 'Inspect or switch Kova active engine (Cloud, Local Ollama, or Amazon Ergo)',
     category: 'workspace',
-    subcommands: ['cloud', 'local'],
+    subcommands: ['cloud', 'local', 'ergo'],
   },
   {
     name: 'projects',

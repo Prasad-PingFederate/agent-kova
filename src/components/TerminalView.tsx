@@ -883,8 +883,9 @@ export function TerminalView({
               `Endpoint      : ${llmConfig.engine === 'cloud_gemini' ? 'Managed Cloud API' : llmConfig.baseUrl}`,
               '',
               'Switch anytime:',
-              '  model cloud                   Switch to fast Gemini 4 Cloud',
-              '  model local [model_name]      Switch to local Ollama model',
+              '  model cloud                         Switch to fast Gemini 4 Cloud',
+              '  model local [model_name]            Switch to local Ollama model',
+              '  model ergo [bedrock|vllm|sglang]    Switch to Amazon Ergo 1.0 DIY route',
             ].join('\n'),
           });
           return;
@@ -916,7 +917,56 @@ export function TerminalView({
           });
           return;
         }
-        appendEntry({ kind: 'warn', text: 'Usage: model [cloud | local [model_name]]' });
+        if (sub === 'ergo') {
+          const routeArg = (args[1] ?? 'bedrock').toLowerCase();
+          const routePreset =
+            routeArg === 'sglang'
+              ? {
+                  label: 'SGLang Native Self-Host',
+                  baseUrl: 'http://localhost:30000/v1',
+                  model: 'Amazon-FMR/Ergo',
+                  cmdHint:
+                    'python3 -m sglang.launch_server --model-path Amazon-FMR/Ergo --tp 8 --host 127.0.0.1 --port 30000 --allowed-origins "*"',
+                }
+              : routeArg === 'vllm'
+                ? {
+                    label: 'vLLM Open-Weights Self-Host',
+                    baseUrl: 'http://localhost:8000/v1',
+                    model: 'Amazon-FMR/Ergo',
+                    cmdHint:
+                      'VLLM_USE_RUST_FRONTEND=1 vllm serve Amazon-FMR/Ergo --enable-auto-tool-choice --tool-call-parser ergo --reasoning-parser ergo --allowed-origins \'["*"]\' --port 8000',
+                  }
+                : {
+                    label: 'LiteLLM → Amazon Bedrock Bridge (Any PC)',
+                    baseUrl: 'http://localhost:4000/v1',
+                    model: 'global.amazon.ergo-1.0',
+                    cmdHint: 'litellm --config ergo-litellm.yaml --port 4000 --host 127.0.0.1',
+                  };
+          const next: LlmRuntimeConfig = {
+            ...llmConfig,
+            engine: 'local_llm',
+            provider: 'ergo',
+            baseUrl: routePreset.baseUrl,
+            model: routePreset.model,
+          };
+          saveLlmRuntimeConfig(next);
+          onUpdateLlmConfig(next);
+          appendEntry({
+            kind: 'success',
+            text: [
+              `Switched Kova to Amazon Ergo (${routePreset.label}).`,
+              `Endpoint : ${next.baseUrl}`,
+              `Model ID : ${next.model}`,
+              `Run local: ${routePreset.cmdHint}`,
+              'Tip: Open Model Engine modal → AWS Ergo to download ergo-litellm.yaml or launch scripts.',
+            ].join('\n'),
+          });
+          return;
+        }
+        appendEntry({
+          kind: 'warn',
+          text: 'Usage: model [cloud | local [model_name] | ergo [bedrock|vllm|sglang]]',
+        });
         return;
       }
 
