@@ -1,0 +1,894 @@
+import type { IncomingMessage, Server as HttpServer } from 'http';
+import type { Duplex } from 'stream';
+import {
+  Behavior,
+  GoogleGenAI,
+  InteractionStatus,
+  Modality,
+  ThinkingLevel,
+  Type,
+  type FunctionDeclaration,
+  type LiveServerMessage,
+} from '@google/genai';
+import { WebSocketServer, type WebSocket } from 'ws';
+import {
+  buildLiveSalesSystemInstruction,
+  CURATED_LIVE_VOICES,
+  escapeTwimlXml,
+  normalizeCallPostAnalysis,
+  validateE164PhoneNumber,
+} from '../src/lib/salesVoiceEngine.ts';
+import { extractJsonFromModelText } from '../src/lib/salesEngine.ts';
+import type {
+  SalesLead,
+  SalesOfferProfile,
+  SalesVoiceCallAnalysis,
+  SalesVoiceMissionId,
+  SalesVoiceMode,
+  SalesVoicePresetOption,
+} from '../src/lib/types.ts';
+import {
+  extractUsageMetadata,
+  getGeminiClient,
+  PRIMARY_FREE_MODEL,
+} from './agentRunner.ts';
+import { assertWithinBudget, recordGeminiUsage } from './budgetGuard.ts';
+import { getGeminiOrGoogleApiKey } from './secretsProxy.ts';
+
+export const LIVE_VOICE_CALL_MODEL = 'gemini-4-live';
+export const LIVE_TRANSCRIBE_MODEL = 'gemini-3.5-transcribe-live';
+export const LIVE_TRANSLATE_MODEL = 'gemini-4-live-translate';
+
+const MAX_AUDIO_CHUNK_BASE64_LEN = 180_000;
+
+let cachedLiveAi: GoogleGenAI | null = null;
+let cachedLiveApiKey = '';
+
+// Live API (BidiGenerateContent) and /voices require v1beta (SDK 3.0+ defaults to v1).
+export function getLiveGeminiClient(): GoogleGenAI {
+  const apiKey = getGeminiOrGoogleApiKey();
+  if (!apiKey) {
+    throw new Error(
+      'GEMINI_API_KEY (or GOOGLE_API_KEY) is not configured on the server. Add your key in Settings > Secrets.',
+    );
+  }
+  if (!cachedLiveAi || cachedLiveApiKey !== apiKey) {
+    cachedLiveApiKey = apiKey;
+    cachedLiveAi = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return cachedLiveAi;
+}
+
+export function getVoiceGatewayStatus() {
+  const geminiConfigured = Boolean(getGeminiOrGoogleApiKey());
+  const twilioSid = (process.env.TWILIO_ACCOUNT_SID ?? '').trim();
+  const twilioToken = (process.env.TWILIO_AUTH_TOKEN ?? '').trim();
+  const twilioFrom = (process.env.TWILIO_FROM_NUMBER ?? '').trim();
+  const pstnConfigured = Boolean(twilioSid && twilioToken && twilioFrom);
+
+  return {
+    geminiConfigured,
+    pstnConfigured,
+    pstnProvider: pstnConfigured ? 'Twilio PSTN' : null,
+    models: {
+      liveCall: LIVE_VOICE_CALL_MODEL,
+      liveTranscribe: LIVE_TRANSCRIBE_MODEL,
+      liveTranslate: LIVE_TRANSLATE_MODEL,
+      batchTranscribe: 'gemini-3.5-transcribe',
+      ttsLite: 'gemini-3.8-flash-lite-tts',
+      ttsDialogue: 'gemini-3.8-flash-tts',
+    },
+  };
+}
+
+let cachedVoicesList: { fetchedAt: number; voices: SalesVoicePresetOption[] } | null = null;
+
+export async function listLiveVoicePresets(search?: string): Promise<{
+  voices: SalesVoicePresetOption[];
+  source: 'gemini_voices_api' | 'curated_fallback';
+}> {
+  const q = (search ?? '').trim().toLowerCase().slice(0, 60);
+  const filterBySearch = (items: SalesVoicePresetOption[]) => {
+    if (!q) return items;
+    return items.filter(
+      (v) =>
+        v.displayName.toLowerCase().includes(q) ||
+        v.description.toLowerCase().includes(q) ||
+        (v.accent ?? '').toLowerCase().includes(q) ||
+        (v.gender ?? '').toLowerCase().includes(q) ||
+        (v.languageCode ?? '').toLowerCase().includes(q),
+    );
+  };
+
+  if (!q && cachedVoicesList && Date.now() - cachedVoicesList.fetchedAt < 10 * 60 * 1000) {
+    return { voices: cachedVoicesList.voices, source: 'gemini_voices_api' };
+  }
+
+  try {
+    const liveAi = getLiveGeminiClient();
+    const res = await liveAi.voices.list({
+      type: ['prebuilt'],
+      page_size: 80,
+      ...(q ? { search: q } : {}),
+    });
+    const rawVoices = Array.isArray(res?.voices) ? res.voices : [];
+    const mapped: SalesVoicePresetOption[] = [];
+    const seen = new Set<string>();
+
+    // Keep curated executive voices at top when no search filter is active
+    if (!q) {
+      for (const preset of CURATED_LIVE_VOICES) {
+        seen.add(preset.id);
+        mapped.push(preset);
+      }
+    }
+
+    for (const v of rawVoices) {
+      const id = typeof v.id === 'string' ? v.id.trim() : '';
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      mapped.push({
+        id,
+        displayName:
+          typeof v.display_name === 'string' && v.display_name.trim() ? v.display_name.trim() : id,
+        description:
+          typeof v.description === 'string' && v.description.trim()
+            ? v.description.trim().slice(0, 140)
+            : 'Prebuilt Gemini Live voice',
+        gender: typeof v.gender === 'string' ? v.gender : undefined,
+        languageCode: typeof v.language_code === 'string' ? v.language_code : undefined,
+        accent: typeof v.accent === 'string' ? v.accent : undefined,
+      });
+    }
+
+    if (mapped.length > 0) {
+      if (!q) {
+        cachedVoicesList = { fetchedAt: Date.now(), voices: mapped };
+      }
+      return { voices: mapped.slice(0, 80), source: 'gemini_voices_api' };
+    }
+  } catch {
+    // Graceful fallback to curated voices when key is missing or /voices is unavailable
+  }
+
+  return {
+    voices: filterBySearch(CURATED_LIVE_VOICES),
+    source: 'curated_fallback',
+  };
+}
+
+export async function analyzeSalesCallTranscript(input: {
+  transcriptText: string;
+  offer: SalesOfferProfile;
+  lead?: Partial<SalesLead> | null;
+  missionId?: SalesVoiceMissionId;
+}): Promise<{ analysis: SalesVoiceCallAnalysis; modelUsed: string }> {
+  const cleanTranscript = input.transcriptText.trim().slice(0, 18_000);
+  if (!cleanTranscript) {
+    throw new Error('Call transcript is empty — record or upload a call first.');
+  }
+
+  assertWithinBudget();
+  const ai = getGeminiClient();
+
+  const companyName = input.lead?.companyName?.trim() || 'Prospect';
+  const prompt = [
+    'You are a 50-year veteran VP of Sales reviewing a completed sales voice call transcript.',
+    'Return ONLY valid JSON matching this schema:',
+    JSON.stringify({
+      outcome: 'meeting_booked | interested_followup | callback_requested | objection_raised | voicemail_or_ivr | not_interested',
+      sentiment: 'positive | neutral | skeptical | negative',
+      summary: '2-3 sentence executive recap of what happened on the call.',
+      keyTakeaways: ['Concrete buying fact or timeline learned (max 5)'],
+      objectionsRaised: ['Specific objection raised by prospect (empty if none)'],
+      actionItems: ['Concrete next step with owner (max 5)'],
+      recommendedStage: 'new | researched | contacted | replied | followup | meeting | won | lost',
+      followUpEmailSubject: 'Crisp, personalized post-call follow-up email subject line',
+      followUpEmailBody: 'Ready-to-send concise post-call recap email referencing exact points from the call.',
+    }),
+    '',
+    `OUR PRODUCT: ${input.offer.productName} — ${input.offer.valueProposition.slice(0, 320)}`,
+    input.offer.bookingLink ? `BOOKING / CHECKOUT LINK: ${input.offer.bookingLink}` : '',
+    `PROSPECT: ${companyName} (${input.lead?.industry || 'Business'})`,
+    input.missionId ? `CALL MISSION: ${input.missionId}` : '',
+    '',
+    'CALL TRANSCRIPT:',
+    '<<<TRANSCRIPT_START>>>',
+    cleanTranscript,
+    '<<<TRANSCRIPT_END>>>',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const response = await ai.models.generateContent({
+    model: PRIMARY_FREE_MODEL,
+    contents: prompt,
+    config: {
+      responseMimeType: 'application/json',
+      thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
+    },
+  });
+
+  const usage = extractUsageMetadata(response);
+  recordGeminiUsage({
+    model: PRIMARY_FREE_MODEL,
+    promptTokens: usage.promptTokens,
+    outputTokens: usage.outputTokens,
+    thoughtTokens: usage.thoughtTokens,
+  });
+
+  const parsed = extractJsonFromModelText(response.text ?? '{}');
+  return {
+    analysis: normalizeCallPostAnalysis(parsed, companyName),
+    modelUsed: PRIMARY_FREE_MODEL,
+  };
+}
+
+export async function generateLiveCallCoachAdvice(input: {
+  recentTranscript: string;
+  offer: SalesOfferProfile;
+  lead?: Partial<SalesLead> | null;
+  missionId?: SalesVoiceMissionId;
+}): Promise<{
+  suggestedLines: string[];
+  detectedSignal: string;
+  nextQuestion: string;
+  modelUsed: string;
+}> {
+  const snippet = input.recentTranscript.trim().slice(-4000);
+  if (!snippet) {
+    throw new Error('Speak or transcribe a few lines first to get live coaching suggestions.');
+  }
+
+  assertWithinBudget();
+  const ai = getGeminiClient();
+
+  const response = await ai.models.generateContent({
+    model: PRIMARY_FREE_MODEL,
+    contents: [
+      'You are a real-time executive sales whisper coach listening to an active call.',
+      'Return ONLY JSON: {"detectedSignal":"short label","suggestedLines":["1-sentence exact reply to say right now","alternative 1-sentence reply"],"nextQuestion":"1 sharp discovery or trial-close question"}',
+      `Our Offer: ${input.offer.productName} (${input.offer.valueProposition.slice(0, 240)})`,
+      input.lead?.companyName ? `Prospect: ${input.lead.companyName} (${input.lead.industry || ''})` : '',
+      `Mission: ${input.missionId || 'cold_outreach'}`,
+      'Recent live transcript:',
+      snippet,
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    config: {
+      responseMimeType: 'application/json',
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+    },
+  });
+
+  const usage = extractUsageMetadata(response);
+  recordGeminiUsage({
+    model: PRIMARY_FREE_MODEL,
+    promptTokens: usage.promptTokens,
+    outputTokens: usage.outputTokens,
+    thoughtTokens: usage.thoughtTokens,
+  });
+
+  const parsed = (extractJsonFromModelText(response.text ?? '{}') ?? {}) as Record<string, unknown>;
+  const suggestedLines = Array.isArray(parsed.suggestedLines)
+    ? parsed.suggestedLines
+        .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        .map((s) => s.trim().slice(0, 260))
+        .slice(0, 3)
+    : [];
+
+  return {
+    detectedSignal:
+      typeof parsed.detectedSignal === 'string' && parsed.detectedSignal.trim()
+        ? parsed.detectedSignal.trim().slice(0, 120)
+        : 'Active discovery',
+    suggestedLines:
+      suggestedLines.length > 0
+        ? suggestedLines
+        : ['Acknowledge their point directly and ask how much time or budget that bottleneck costs each month.'],
+    nextQuestion:
+      typeof parsed.nextQuestion === 'string' && parsed.nextQuestion.trim()
+        ? parsed.nextQuestion.trim().slice(0, 220)
+        : 'Would it make sense to walk through a 15-minute tailored demo on Thursday?',
+    modelUsed: PRIMARY_FREE_MODEL,
+  };
+}
+
+export async function placeTwilioPstnSalesCall(input: {
+  toPhone: string;
+  openingMessage: string;
+  dtmfDigits?: string;
+}): Promise<{
+  callSid: string;
+  status: string;
+  to: string;
+  from: string;
+}> {
+  const sid = (process.env.TWILIO_ACCOUNT_SID ?? '').trim();
+  const token = (process.env.TWILIO_AUTH_TOKEN ?? '').trim();
+  const from = (process.env.TWILIO_FROM_NUMBER ?? '').trim();
+  if (!sid || !token || !from) {
+    throw new Error(
+      'Carrier PSTN dialing requires TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER in Settings > Secrets. You can still run instant AI Voice Calls, Live Transcribe, and Live Translate right in your browser.',
+    );
+  }
+
+  const check = validateE164PhoneNumber(input.toPhone);
+  if (!check.ok) {
+    throw new Error(check.error);
+  }
+
+  const safeMsg = escapeTwimlXml(
+    (input.openingMessage || 'Hello, this is a call from Agent Kova Sales Desk.').trim().slice(0, 1200),
+  );
+  const safeDigits = (input.dtmfDigits ?? '').replace(/[^0-9*#wW]/g, '').slice(0, 20);
+  const twiml = safeDigits
+    ? `<Response><Play digits="${escapeTwimlXml(safeDigits)}"/><Say voice="Polly.Joanna-Neural">${safeMsg}</Say></Response>`
+    : `<Response><Say voice="Polly.Joanna-Neural">${safeMsg}</Say></Response>`;
+
+  const form = new URLSearchParams();
+  form.set('To', check.normalized);
+  form.set('From', from);
+  form.set('Twiml', twiml);
+
+  const authHeader = Buffer.from(`${sid}:${token}`, 'utf8').toString('base64');
+  const response = await fetch(
+    `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Calls.json`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${authHeader}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: form.toString(),
+    },
+  );
+
+  const payload = (await response.json().catch(() => ({}))) as {
+    sid?: string;
+    status?: string;
+    message?: string;
+  };
+  if (!response.ok || !payload.sid) {
+    throw new Error(payload.message || `Twilio outbound call failed (HTTP ${response.status}).`);
+  }
+
+  return {
+    callSid: payload.sid,
+    status: payload.status || 'queued',
+    to: check.normalized,
+    from,
+  };
+}
+
+// Non-blocking Live API function declarations for Pine-style autonomous call actions
+const LIVE_SALES_CALL_TOOLS: FunctionDeclaration[] = [
+  {
+    name: 'send_dtmf_tone',
+    description:
+      'Presses a keypad DTMF tone (0-9, *, #) when navigating an automated IVR phone menu or entering an extension.',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        digits: {
+          type: Type.STRING,
+          description: 'Single digit or short extension sequence using 0-9, *, or #.',
+        },
+        reason: {
+          type: Type.STRING,
+          description: 'Brief reason why this IVR option was chosen.',
+        },
+      },
+      required: ['digits'],
+    },
+  },
+  {
+    name: 'log_call_milestone',
+    description:
+      'Records an important sales milestone discovered on the call (pain point, budget, objection, pricing agreement, or decision-maker contact).',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        category: {
+          type: Type.STRING,
+          description: 'Category such as pain, budget, objection, agreement, or contact.',
+        },
+        detail: {
+          type: Type.STRING,
+          description: 'Short factual note of what the prospect said.',
+        },
+      },
+      required: ['category', 'detail'],
+    },
+  },
+  {
+    name: 'request_human_handoff',
+    description:
+      'Signals the human operator to join the call immediately (3-way bridge) when OTP verification, executive approval, or live human takeover is required.',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        reason: {
+          type: Type.STRING,
+          description: 'Why human presence is needed right now.',
+        },
+      },
+      required: ['reason'],
+    },
+  },
+  {
+    name: 'schedule_followup_callback',
+    description:
+      'Logs a confirmed demo time or callback window agreed upon during the call.',
+    behavior: Behavior.NON_BLOCKING,
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        when: {
+          type: Type.STRING,
+          description: 'Confirmed date/time window (e.g. Thursday 2 PM EST).',
+        },
+        email: {
+          type: Type.STRING,
+          description: 'Prospect email address for the calendar invite if confirmed.',
+        },
+        notes: {
+          type: Type.STRING,
+          description: 'What to cover on the follow-up.',
+        },
+      },
+      required: ['when'],
+    },
+  },
+];
+
+interface LiveStartPayload {
+  type: 'start';
+  mode: SalesVoiceMode;
+  voiceName?: string;
+  targetLanguageCode?: string;
+  mirrorVoice?: boolean;
+  missionId?: SalesVoiceMissionId;
+  customObjective?: string;
+  negotiationFloor?: string;
+  targetPhone?: string;
+  offer?: SalesOfferProfile;
+  lead?: Partial<SalesLead> | null;
+}
+
+type LiveClientMessage =
+  | LiveStartPayload
+  | { type: 'audio'; data: string }
+  | { type: 'whisper'; instruction: string }
+  | { type: 'dtmf'; digit: string }
+  | { type: 'hold'; active: boolean }
+  | { type: 'handoff_resume'; humanActive: boolean }
+  | { type: 'text_turn'; text: string }
+  | { type: 'stop' };
+
+function safeSendWs(ws: WebSocket, payload: Record<string, unknown>) {
+  if (ws.readyState === ws.OPEN) {
+    ws.send(JSON.stringify(payload));
+  }
+}
+
+export function attachSalesVoiceWebSocket(httpServer: HttpServer): WebSocketServer {
+  const wss = new WebSocketServer({ noServer: true });
+
+  httpServer.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const rawUrl = req.url ?? '';
+    const pathname = rawUrl.split('?')[0];
+    if (pathname !== '/api/sales/voice/live') {
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req);
+    });
+  });
+
+  wss.on('connection', (clientWs: WebSocket) => {
+    let liveSession: Awaited<ReturnType<GoogleGenAI['live']['connect']>> | null = null;
+    let activeMode: SalesVoiceMode = 'agent_call';
+    let currentSystemInstruction = '';
+    let isClosing = false;
+    let isPausedForHold = false;
+
+    const closeLiveSession = () => {
+      if (liveSession) {
+        try {
+          liveSession.close();
+        } catch {
+          // Ignore close errors on already-closed sessions
+        }
+        liveSession = null;
+      }
+    };
+
+    clientWs.on('close', () => {
+      isClosing = true;
+      closeLiveSession();
+    });
+
+    clientWs.on('error', () => {
+      isClosing = true;
+      closeLiveSession();
+    });
+
+    clientWs.on('message', async (rawData) => {
+      let msg: LiveClientMessage;
+      try {
+        msg = JSON.parse(rawData.toString()) as LiveClientMessage;
+      } catch {
+        safeSendWs(clientWs, { type: 'error', message: 'Invalid WebSocket JSON payload.' });
+        return;
+      }
+
+      if (msg.type === 'stop') {
+        closeLiveSession();
+        safeSendWs(clientWs, { type: 'stopped' });
+        return;
+      }
+
+      if (msg.type === 'start') {
+        closeLiveSession();
+        isPausedForHold = false;
+
+        const mode: SalesVoiceMode =
+          msg.mode === 'transcribe_live' || msg.mode === 'translate_live'
+            ? msg.mode
+            : 'agent_call';
+        activeMode = mode;
+
+        try {
+          assertWithinBudget();
+          const liveAi = getLiveGeminiClient();
+          const voiceName = (msg.voiceName ?? 'Zephyr').trim().slice(0, 64) || 'Zephyr';
+
+          if (mode === 'transcribe_live') {
+            liveSession = await liveAi.live.connect({
+              model: LIVE_TRANSCRIBE_MODEL,
+              config: {
+                responseModalities: [Modality.TEXT],
+                inputAudioTranscription: {
+                  languageCodes: [],
+                },
+              },
+              callbacks: {
+                onopen: () => {
+                  safeSendWs(clientWs, {
+                    type: 'ready',
+                    mode,
+                    model: LIVE_TRANSCRIBE_MODEL,
+                  });
+                },
+                onmessage: (message: LiveServerMessage) => {
+                  const content = message.serverContent;
+                  if (content?.interimInputTranscription?.text) {
+                    safeSendWs(clientWs, {
+                      type: 'interim_transcript',
+                      text: content.interimInputTranscription.text,
+                    });
+                  }
+                  if (content?.inputTranscription?.text) {
+                    safeSendWs(clientWs, {
+                      type: 'input_transcript',
+                      text: content.inputTranscription.text,
+                    });
+                  }
+                },
+                onerror: (err) => {
+                  safeSendWs(clientWs, {
+                    type: 'error',
+                    message: err?.message || 'Live transcription session error.',
+                  });
+                },
+                onclose: () => {
+                  if (!isClosing) {
+                    safeSendWs(clientWs, { type: 'stopped' });
+                  }
+                },
+              },
+            });
+            return;
+          }
+
+          if (mode === 'translate_live') {
+            const targetLanguageCode =
+              (msg.targetLanguageCode ?? 'es').trim().replace(/[^a-zA-Z\-]/g, '').slice(0, 12) ||
+              'es';
+            const useMirror = Boolean(msg.mirrorVoice);
+
+            liveSession = await liveAi.live.connect({
+              model: LIVE_TRANSLATE_MODEL,
+              config: {
+                responseModalities: [Modality.AUDIO],
+                inputAudioTranscription: {},
+                outputAudioTranscription: {},
+                translationConfig: {
+                  targetLanguageCode,
+                  echoTargetLanguage: false,
+                },
+                ...(!useMirror
+                  ? {
+                      speechConfig: {
+                        voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+                      },
+                    }
+                  : {}),
+              },
+              callbacks: {
+                onopen: () => {
+                  safeSendWs(clientWs, {
+                    type: 'ready',
+                    mode,
+                    model: LIVE_TRANSLATE_MODEL,
+                    targetLanguageCode,
+                  });
+                },
+                onmessage: (message: LiveServerMessage) => {
+                  const content = message.serverContent;
+                  if (content?.inputTranscription?.text) {
+                    safeSendWs(clientWs, {
+                      type: 'input_transcript',
+                      text: content.inputTranscription.text,
+                    });
+                  }
+                  if (content?.outputTranscription?.text) {
+                    safeSendWs(clientWs, {
+                      type: 'output_transcript',
+                      text: content.outputTranscription.text,
+                    });
+                  }
+                  for (const part of content?.modelTurn?.parts ?? []) {
+                    if (part.inlineData?.data) {
+                      safeSendWs(clientWs, { type: 'audio', data: part.inlineData.data });
+                    }
+                  }
+                  if (content?.interrupted) {
+                    safeSendWs(clientWs, { type: 'interrupted' });
+                  }
+                },
+                onerror: (err) => {
+                  safeSendWs(clientWs, {
+                    type: 'error',
+                    message: err?.message || 'Live translation session error.',
+                  });
+                },
+                onclose: () => {
+                  if (!isClosing) {
+                    safeSendWs(clientWs, { type: 'stopped' });
+                  }
+                },
+              },
+            });
+            return;
+          }
+
+          // Default mode: 'agent_call' (Pine AI-style Autonomous Sales Voice Agent via gemini-4-live)
+          const missionId: SalesVoiceMissionId =
+            msg.missionId === 'price_negotiation' ||
+            msg.missionId === 'proposal_closing' ||
+            msg.missionId === 'ivr_gatekeeper' ||
+            msg.missionId === 'demo_booking'
+              ? msg.missionId
+              : 'cold_outreach';
+
+          const safeOffer: SalesOfferProfile = msg.offer ?? {
+            productName: 'Agent Kova',
+            valueProposition: 'Autonomous AI sales and operations workspace.',
+            targetIcp: 'B2B growth teams',
+            geography: 'Global',
+            pricePoint: '',
+            senderName: 'Alex',
+            senderRole: 'Senior Account Executive',
+            bookingLink: '',
+          };
+
+          currentSystemInstruction = buildLiveSalesSystemInstruction({
+            offer: safeOffer,
+            lead: msg.lead ?? null,
+            missionId,
+            customObjective: msg.customObjective,
+            negotiationFloor: msg.negotiationFloor,
+            targetPhone: msg.targetPhone,
+          });
+
+          liveSession = await liveAi.live.connect({
+            model: LIVE_VOICE_CALL_MODEL,
+            config: {
+              responseModalities: [Modality.AUDIO],
+              speechConfig: {
+                voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+              },
+              thinkingConfig: {
+                thinkingLevel: ThinkingLevel.LOW,
+              },
+              inputAudioTranscription: {},
+              outputAudioTranscription: {},
+              tools: [{ functionDeclarations: LIVE_SALES_CALL_TOOLS }],
+              systemInstruction: currentSystemInstruction,
+            },
+            callbacks: {
+              onopen: () => {
+                safeSendWs(clientWs, {
+                  type: 'ready',
+                  mode,
+                  model: LIVE_VOICE_CALL_MODEL,
+                  voiceName,
+                });
+              },
+              onmessage: (message: LiveServerMessage) => {
+                const content = message.serverContent;
+                if (content?.inputTranscription?.text) {
+                  safeSendWs(clientWs, {
+                    type: 'input_transcript',
+                    text: content.inputTranscription.text,
+                  });
+                }
+                if (content?.outputTranscription?.text) {
+                  safeSendWs(clientWs, {
+                    type: 'output_transcript',
+                    text: content.outputTranscription.text,
+                  });
+                }
+                for (const part of content?.modelTurn?.parts ?? []) {
+                  if (part.inlineData?.data) {
+                    safeSendWs(clientWs, { type: 'audio', data: part.inlineData.data });
+                  }
+                }
+                if (content?.interrupted) {
+                  safeSendWs(clientWs, { type: 'interrupted' });
+                }
+                const interactionStatus = content?.interactionStatus;
+                if (interactionStatus === InteractionStatus.IN_PROGRESS) {
+                  safeSendWs(clientWs, { type: 'agent_status', status: 'thinking' });
+                } else if (interactionStatus === InteractionStatus.IDLE) {
+                  safeSendWs(clientWs, { type: 'agent_status', status: 'listening' });
+                }
+
+                // Handle non-blocking Pine AI live voice tools
+                for (const call of message.toolCall?.functionCalls ?? []) {
+                  const args = (call.args ?? {}) as Record<string, unknown>;
+                  safeSendWs(clientWs, {
+                    type: 'tool_event',
+                    name: call.name,
+                    args,
+                  });
+                  try {
+                    liveSession?.sendToolResponse({
+                      functionResponses: [
+                        {
+                          id: call.id,
+                          name: call.name,
+                          response: {
+                            status: 'ok',
+                            acknowledged: true,
+                            timestamp: new Date().toISOString(),
+                          },
+                        },
+                      ],
+                    });
+                  } catch {
+                    // Session may have closed mid-tool
+                  }
+                }
+              },
+              onerror: (err) => {
+                safeSendWs(clientWs, {
+                  type: 'error',
+                  message: err?.message || 'Gemini Live voice call encountered an error.',
+                });
+              },
+              onclose: () => {
+                if (!isClosing) {
+                  safeSendWs(clientWs, { type: 'stopped' });
+                }
+              },
+            },
+          });
+        } catch (err) {
+          safeSendWs(clientWs, {
+            type: 'error',
+            message: err instanceof Error ? err.message : 'Unable to start Gemini Live session.',
+          });
+        }
+        return;
+      }
+
+      if (!liveSession) return;
+
+      if (msg.type === 'audio') {
+        if (isPausedForHold) return;
+        if (typeof msg.data !== 'string' || !msg.data || msg.data.length > MAX_AUDIO_CHUNK_BASE64_LEN) {
+          return;
+        }
+        try {
+          liveSession.sendRealtimeInput({
+            audio: { data: msg.data, mimeType: 'audio/pcm;rate=16000' },
+          });
+        } catch {
+          // Ignore send errors on closing socket
+        }
+        return;
+      }
+
+      if (msg.type === 'whisper' && activeMode === 'agent_call') {
+        const note = (msg.instruction ?? '').trim().slice(0, 400);
+        if (!note) return;
+        try {
+          currentSystemInstruction = `${currentSystemInstruction}\n\n[LIVE HUMAN SUPERVISOR WHISPER — FOLLOW IMMEDIATELY]: ${note}`;
+          liveSession.sendContextUpdate({ systemInstruction: currentSystemInstruction });
+          safeSendWs(clientWs, {
+            type: 'system_note',
+            text: `Live whisper applied to agent: "${note}"`,
+          });
+        } catch {
+          safeSendWs(clientWs, {
+            type: 'error',
+            message: 'Unable to apply live whisper to current session.',
+          });
+        }
+        return;
+      }
+
+      if (msg.type === 'dtmf' && activeMode === 'agent_call') {
+        const digit = (msg.digit ?? '').replace(/[^0-9*#]/g, '').slice(0, 1);
+        if (!digit) return;
+        try {
+          liveSession.sendRealtimeInput({
+            text: `[System: Operator sent DTMF keypad tone "${digit}" on the phone line.]`,
+          });
+        } catch {
+          // Ignore
+        }
+        return;
+      }
+
+      if (msg.type === 'hold' && activeMode === 'agent_call') {
+        isPausedForHold = Boolean(msg.active);
+        safeSendWs(clientWs, {
+          type: 'system_note',
+          text: isPausedForHold
+            ? 'Call placed in Hold / Wait mode — microphone streaming paused.'
+            : 'Resumed active listening on the call.',
+        });
+        return;
+      }
+
+      if (msg.type === 'handoff_resume' && activeMode === 'agent_call') {
+        isPausedForHold = Boolean(msg.humanActive);
+        safeSendWs(clientWs, {
+          type: 'system_note',
+          text: isPausedForHold
+            ? 'Human Takeover active — AI agent muted while you speak directly.'
+            : 'Handed call back to AI Voice Agent.',
+        });
+        return;
+      }
+
+      if (msg.type === 'text_turn' && activeMode === 'agent_call') {
+        const text = (msg.text ?? '').trim().slice(0, 600);
+        if (!text) return;
+        try {
+          liveSession.sendRealtimeInput({ text });
+        } catch {
+          // Ignore
+        }
+      }
+    });
+  });
+
+  return wss;
+}

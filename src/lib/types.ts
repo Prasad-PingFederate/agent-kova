@@ -845,6 +845,64 @@ export interface SalesOutreachTouch {
   gmailThreadId?: string;
 }
 
+export type SalesVoiceMode = 'agent_call' | 'transcribe_live' | 'translate_live';
+
+export type SalesVoiceMissionId =
+  | 'cold_outreach'
+  | 'price_negotiation'
+  | 'proposal_closing'
+  | 'ivr_gatekeeper'
+  | 'demo_booking';
+
+export interface SalesVoiceTranscriptEntry {
+  id: string;
+  speaker: 'agent' | 'prospect' | 'system' | 'translation';
+  text: string;
+  timestamp: string;
+  dtmfTone?: string;
+}
+
+export interface SalesVoiceCallAnalysis {
+  outcome: 'meeting_booked' | 'interested_followup' | 'callback_requested' | 'objection_raised' | 'voicemail_or_ivr' | 'not_interested';
+  sentiment: 'positive' | 'neutral' | 'skeptical' | 'negative';
+  summary: string;
+  keyTakeaways: string[];
+  objectionsRaised: string[];
+  actionItems: string[];
+  recommendedStage: SalesStage;
+  followUpEmailSubject: string;
+  followUpEmailBody: string;
+  analyzedAt: string;
+}
+
+export interface SalesVoiceCallLog {
+  id: string;
+  mode: SalesVoiceMode | 'uploaded_recording' | 'pstn_dial';
+  missionId: SalesVoiceMissionId;
+  phoneNumber?: string;
+  voiceName?: string;
+  targetLanguage?: string;
+  modelUsed: string;
+  startedAt: string;
+  endedAt: string;
+  durationSec: number;
+  dtmfSent?: string[];
+  handoffRequested?: boolean;
+  twilioCallSid?: string;
+  transcript: SalesVoiceTranscriptEntry[];
+  rawTranscriptText: string;
+  analysis?: SalesVoiceCallAnalysis;
+}
+
+export interface SalesVoicePresetOption {
+  id: string;
+  displayName: string;
+  description: string;
+  gender?: string;
+  languageCode?: string;
+  accent?: string;
+}
+
 export interface SalesLead {
   id: string;
   companyName: string;
@@ -858,6 +916,7 @@ export interface SalesLead {
   contactName?: string;
   contactRole?: string;
   contactEmail?: string;
+  contactPhone?: string;
   discoveredEmails?: DiscoveredBusinessEmail[];
   contactPageUrl?: string;
   buyingSignalSummary: string;
@@ -869,6 +928,7 @@ export interface SalesLead {
   callPlaybook?: SalesCallPlaybook;
   outreachSequence: SalesOutreachTouch[];
   emailHistory?: SalesEmailLogEntry[];
+  callLogs?: SalesVoiceCallLog[];
   lastGmailThreadId?: string;
   latestReplyAnalysis?: SalesReplyAnalysis;
   hasUnreadReply?: boolean;
@@ -896,6 +956,7 @@ export interface SalesRunResponse {
   durationMs: number;
   tokenUsage?: TokenUsageSummary;
 }
+
 
 
 

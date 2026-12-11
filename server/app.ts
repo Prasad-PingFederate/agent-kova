@@ -25,6 +25,13 @@ import {
 import { runHarnessLoop } from './harnessRunner.ts';
 import { generateMiniApp } from './miniGenerator.ts';
 import { runSalesAgentAction } from './salesRunner.ts';
+import {
+  analyzeSalesCallTranscript,
+  generateLiveCallCoachAdvice,
+  getVoiceGatewayStatus,
+  listLiveVoicePresets,
+  placeTwilioPstnSalesCall,
+} from './salesVoiceGateway.ts';
 import { analyzeDeviceFrame } from './visionAnalyzer.ts';
 import { extractPublicWebpage } from './webReader.ts';
 import {
@@ -1112,6 +1119,187 @@ export function createApiApp(): express.Express {
     } catch (err) {
       const formatted = formatAgentApiError(err);
       console.error('[Kova Sales Agent Error]', err instanceof Error ? err.message : String(err));
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Pine AI-style Sales Voice Desk Endpoints (Gemini 4 Live, 3.5 Transcribe, 3.8 TTS, & Optional Twilio PSTN)
+  app.get('/api/sales/voice/status', (_req, res) => {
+    res.json(getVoiceGatewayStatus());
+  });
+
+  app.get('/api/sales/voice/voices', async (req, res) => {
+    try {
+      const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+      const result = await listLiveVoicePresets(search);
+      res.json(result);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/sales/voice/transcribe', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const audioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64 : '';
+      const rawMime = typeof body.mimeType === 'string' ? body.mimeType.trim() : 'audio/webm';
+      const mimeType = /^audio\/[a-z0-9.+-]+$/i.test(rawMime) ? rawMime : 'audio/webm';
+      if (!audioBase64) {
+        res.status(400).json({ error: 'Upload or record an audio clip first.' });
+        return;
+      }
+
+      const transcribed = await transcribeUploadedAudio({
+        audioBase64,
+        mimeType,
+        prompt:
+          'Transcribe this sales phone call cleanly with speaker labels (Agent / Prospect) where distinguishable, preserving pricing numbers, dates, objections, and email addresses accurately.',
+      });
+
+      let analysis = undefined;
+      if (body.autoAnalyze !== false && body.offer && typeof body.offer === 'object') {
+        try {
+          const analyzed = await analyzeSalesCallTranscript({
+            transcriptText: transcribed.transcript,
+            offer: body.offer as never,
+            lead: body.lead && typeof body.lead === 'object' ? (body.lead as never) : null,
+            missionId: typeof body.missionId === 'string' ? (body.missionId as never) : undefined,
+          });
+          analysis = analyzed.analysis;
+        } catch {
+          // Return transcript cleanly even if secondary analysis fails
+        }
+      }
+
+      res.json({
+        transcript: transcribed.transcript,
+        modelUsed: transcribed.modelUsed,
+        analysis,
+      });
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      console.error('[Sales Voice Transcribe Error]', err instanceof Error ? err.message : String(err));
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/sales/voice/analyze-call', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const transcriptText = typeof body.transcriptText === 'string' ? body.transcriptText : '';
+      if (!transcriptText.trim()) {
+        res.status(400).json({ error: 'Call transcript text is required for analysis.' });
+        return;
+      }
+      const offer = (body.offer && typeof body.offer === 'object'
+        ? body.offer
+        : {
+            productName: 'Our Product',
+            valueProposition: '',
+            targetIcp: '',
+            geography: 'Global',
+            pricePoint: '',
+            senderName: '',
+            senderRole: '',
+            bookingLink: '',
+          }) as never;
+
+      const result = await analyzeSalesCallTranscript({
+        transcriptText,
+        offer,
+        lead: body.lead && typeof body.lead === 'object' ? (body.lead as never) : null,
+        missionId: typeof body.missionId === 'string' ? (body.missionId as never) : undefined,
+      });
+      res.json(result);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/sales/voice/live-coach', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const recentTranscript =
+        typeof body.recentTranscript === 'string' ? body.recentTranscript : '';
+      if (!recentTranscript.trim()) {
+        res.status(400).json({ error: 'Provide recent transcript text for live coaching.' });
+        return;
+      }
+      const offer = (body.offer && typeof body.offer === 'object'
+        ? body.offer
+        : {
+            productName: 'Our Product',
+            valueProposition: '',
+            targetIcp: '',
+            geography: 'Global',
+            pricePoint: '',
+            senderName: '',
+            senderRole: '',
+            bookingLink: '',
+          }) as never;
+
+      const result = await generateLiveCallCoachAdvice({
+        recentTranscript,
+        offer,
+        lead: body.lead && typeof body.lead === 'object' ? (body.lead as never) : null,
+        missionId: typeof body.missionId === 'string' ? (body.missionId as never) : undefined,
+      });
+      res.json(result);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/sales/voice/voicemail', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const script = typeof body.script === 'string' ? body.script.trim() : '';
+      if (!script) {
+        res.status(400).json({ error: 'Provide a voicemail or rehearsal script to synthesize.' });
+        return;
+      }
+
+      if (body.mode === 'rehearsal') {
+        const result = await generatePodcastDialogueTts({
+          script,
+          hostVoice: (typeof body.voiceName === 'string' ? body.voiceName : 'Puck') as never,
+          guestVoice: (typeof body.prospectVoiceName === 'string' ? body.prospectVoiceName : 'Kore') as never,
+          hostStyle: 'Confident, consultative veteran sales executive',
+          guestStyle: 'Busy, pragmatic B2B buyer asking sharp questions',
+        });
+        res.json(result);
+        return;
+      }
+
+      const result = await generateSpeechTts({
+        text: script,
+        voiceName: (typeof body.voiceName === 'string' ? body.voiceName : 'Zephyr') as never,
+        style:
+          typeof body.style === 'string' && body.style.trim()
+            ? body.style.trim()
+            : 'Warm, natural, crisp executive sales voicemail',
+      });
+      res.json(result);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/sales/voice/pstn-dial', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = await placeTwilioPstnSalesCall({
+        toPhone: typeof body.toPhone === 'string' ? body.toPhone : '',
+        openingMessage: typeof body.openingMessage === 'string' ? body.openingMessage : '',
+        dtmfDigits: typeof body.dtmfDigits === 'string' ? body.dtmfDigits : undefined,
+      });
+      res.json(result);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
       res.status(formatted.status).json({ error: formatted.message });
     }
   });

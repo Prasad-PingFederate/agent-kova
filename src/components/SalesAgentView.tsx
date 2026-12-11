@@ -56,6 +56,7 @@ import type {
   SalesOutreachTouch,
   SalesRunResponse,
   SalesStage,
+  SalesVoiceCallLog,
 } from '../lib/types';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import {
@@ -65,9 +66,11 @@ import {
 import { SalesDealRoomPanel } from './sales/SalesDealRoomPanel';
 import { SalesOfferPanel } from './sales/SalesOfferPanel';
 import { SalesReplyInboxPanel } from './sales/SalesReplyInboxPanel';
+import { SalesVoiceDeskPanel } from './sales/SalesVoiceDeskPanel';
 
 const SALES_OFFER_KEY = 'kova_sales_offer_v2';
 const SALES_LEADS_KEY = 'kova_sales_leads_v2';
+const SALES_STANDALONE_CALLS_KEY = 'kova_sales_voice_logs_v1';
 const LEGACY_OFFER_KEY = 'kova_sales_offer_v1';
 const LEGACY_LEADS_KEY = 'kova_sales_leads_v1';
 
@@ -87,8 +90,19 @@ interface SalesAgentViewProps {
   onSendToWorkspace?: (prompt: string, contextBrief: string) => void;
 }
 
-type WorkspaceTab = 'research' | 'outreach' | 'closing' | 'replies' | 'offer';
+type WorkspaceTab = 'research' | 'outreach' | 'voice' | 'closing' | 'replies' | 'offer';
 type OutreachTone = 'consultative' | 'direct' | 'executive' | 'friendly';
+
+function loadStoredStandaloneCallLogs(): SalesVoiceCallLog[] {
+  try {
+    const raw = window.localStorage.getItem(SALES_STANDALONE_CALLS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SalesVoiceCallLog[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 function loadStoredOffer(): SalesOfferProfile {
   try {
@@ -162,6 +176,9 @@ export function SalesAgentView({
 }: SalesAgentViewProps) {
   const [offer, setOffer] = useState<SalesOfferProfile>(() => loadStoredOffer());
   const [leads, setLeads] = useState<SalesLead[]>(() => loadStoredLeads());
+  const [standaloneCallLogs, setStandaloneCallLogs] = useState<SalesVoiceCallLog[]>(() =>
+    loadStoredStandaloneCallLogs(),
+  );
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(() => loadStoredLeads()[0]?.id ?? null);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('research');
 
@@ -224,6 +241,17 @@ export function SalesAgentView({
       // Ignore storage quota errors
     }
   }, [leads]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        SALES_STANDALONE_CALLS_KEY,
+        JSON.stringify(standaloneCallLogs.slice(0, 40)),
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [standaloneCallLogs]);
 
   useEffect(() => {
     if (externalNewLeadTrigger > 0) {
@@ -1482,6 +1510,7 @@ export function SalesAgentView({
               [
                 { id: 'research', label: 'Research & Emails' },
                 { id: 'outreach', label: 'Email Outreach' },
+                { id: 'voice', label: 'Voice Calls' },
                 { id: 'closing', label: 'Deal Room' },
                 {
                   id: 'replies',
@@ -1699,6 +1728,44 @@ export function SalesAgentView({
                 setStatusNotice({ ok: true, text: `Updated lead stage to "${stage}".` });
               }}
               onRequestSendReply={(params) => setPendingSendItems([params])}
+            />
+          )}
+
+          {activeTab === 'voice' && (
+            <SalesVoiceDeskPanel
+              lead={selectedLead}
+              allLeads={leads}
+              offer={offer}
+              standaloneCallLogs={standaloneCallLogs}
+              onUpdateLeadPhone={(leadId, phone) => {
+                updateLead(leadId, (prev) => ({ ...prev, contactPhone: phone }));
+              }}
+              onSaveCallLog={(leadId, log) => {
+                if (leadId) {
+                  updateLead(leadId, (prev) => ({
+                    ...prev,
+                    callLogs: [log, ...(prev.callLogs ?? [])].slice(0, 30),
+                  }));
+                } else {
+                  setStandaloneCallLogs((prev) => [log, ...prev].slice(0, 40));
+                }
+              }}
+              onApplyStage={(leadId, stage) => {
+                updateLead(leadId, (prev) => ({ ...prev, stage }));
+                setStatusNotice({ ok: true, text: `Updated lead stage to "${stage}".` });
+              }}
+              onLoadFollowUpEmail={(params) => {
+                if (params.leadId) setSelectedLeadId(params.leadId);
+                setSelectedTouchId(null);
+                setComposeTo(params.to ?? '');
+                setComposeSubject(params.subject);
+                setComposeBody(params.body);
+                setActiveTab('outreach');
+                setStatusNotice({
+                  ok: true,
+                  text: 'Loaded post-call follow-up email into the Email Outreach composer.',
+                });
+              }}
             />
           )}
 

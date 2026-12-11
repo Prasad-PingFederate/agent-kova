@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import { createApiApp } from './server/app.ts';
+import { attachSalesVoiceWebSocket } from './server/salesVoiceGateway.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -13,6 +14,7 @@ const isProduction = process.env.NODE_ENV === 'production';
 async function startServer() {
   const app = createApiApp();
   const httpServer = http.createServer(app);
+  attachSalesVoiceWebSocket(httpServer);
 
   if (!isProduction) {
     const hmrDisabled = process.env.DISABLE_HMR === 'true';
