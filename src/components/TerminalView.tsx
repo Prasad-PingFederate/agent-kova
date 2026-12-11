@@ -1719,6 +1719,110 @@ export function TerminalView({
         return;
       }
 
+      if (cmd === 'secrets') {
+        setIsBusy(true);
+        const id = appendEntry({ kind: 'output', text: 'Checking server-side Secrets status...' });
+        try {
+          const res = await fetch('/api/secrets/status');
+          const raw = await res.text();
+          const data = JSON.parse(raw) as {
+            configuredCount?: number;
+            secrets?: Array<{ envVar: string; label: string; configured: boolean }>;
+            error?: string;
+          };
+          if (!res.ok || !Array.isArray(data.secrets)) {
+            throw new Error(data.error || `HTTP ${res.status}`);
+          }
+          const lines = [
+            `Server Secrets (${data.configuredCount ?? 0} configured · manage in Settings → Secrets or .env):`,
+            ...data.secrets.map(
+              (s) =>
+                `  [${s.configured ? 'SET' : '---'}] ${s.envVar.padEnd(26, ' ')} ${s.label}`,
+            ),
+          ];
+          updateEntry(id, { kind: 'success', text: lines.join('\n') });
+        } catch (err) {
+          updateEntry(id, {
+            kind: 'error',
+            text: err instanceof Error ? err.message : 'Unable to check server secrets.',
+          });
+        } finally {
+          setIsBusy(false);
+        }
+        return;
+      }
+
+      if (cmd === 'api') {
+        const methodArg = (args[0] ?? '').toUpperCase();
+        const isMethod = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(methodArg);
+        const method = isMethod ? methodArg : 'GET';
+        const urlArg = isMethod ? args[1] : args[0];
+        const secretArg = isMethod ? args[2] : args[1];
+        const jsonArg = isMethod ? args.slice(3).join(' ') : args.slice(2).join(' ');
+
+        if (!urlArg) {
+          appendEntry({
+            kind: 'warn',
+            text: 'Usage: api [GET|POST] <https://url> [SECRET_ENV_VAR] [jsonBody]\nExample: api GET https://api.github.com/zen GITHUB_TOKEN',
+          });
+          return;
+        }
+        setIsBusy(true);
+        const id = appendEntry({
+          kind: 'stream',
+          text: `Proxying ${method} ${urlArg}${secretArg ? ` with ${secretArg}` : ''}...`,
+        });
+        try {
+          let parsedBody: unknown;
+          if (jsonArg.trim()) {
+            try {
+              parsedBody = JSON.parse(jsonArg);
+            } catch {
+              parsedBody = jsonArg;
+            }
+          }
+          const res = await fetch('/api/integrations/proxy', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              url: urlArg,
+              method,
+              secretEnvVar: secretArg && secretArg !== '-' ? secretArg : undefined,
+              body: parsedBody,
+            }),
+          });
+          const raw = await res.text();
+          const data = JSON.parse(raw) as {
+            statusCode?: number;
+            durationMs?: number;
+            url?: string;
+            secretEnvVarUsed?: string | null;
+            bodyText?: string;
+            error?: string;
+          };
+          if (!res.ok) {
+            throw new Error(data.error || `HTTP ${res.status}`);
+          }
+          updateEntry(id, {
+            kind: 'success',
+            text: [
+              `HTTP ${data.statusCode} · ${data.durationMs ?? 0}ms${data.secretEnvVarUsed ? ` · Secret: ${data.secretEnvVarUsed}` : ''}`,
+              `URL: ${data.url ?? urlArg}`,
+              '',
+              (data.bodyText ?? '').slice(0, 2200),
+            ].join('\n'),
+          });
+        } catch (err) {
+          updateEntry(id, {
+            kind: 'error',
+            text: err instanceof Error ? err.message : 'Proxied API request failed.',
+          });
+        } finally {
+          setIsBusy(false);
+        }
+        return;
+      }
+
       if (cmd === 'local') {
         const sub = args[0]?.toLowerCase() ?? 'status';
         if (sub === 'token') {

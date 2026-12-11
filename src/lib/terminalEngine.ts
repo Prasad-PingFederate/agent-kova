@@ -263,6 +263,18 @@ export const TERMINAL_COMMANDS: TerminalCommandSpec[] = [
     category: 'system',
     subcommands: ['status', 'token', 'exec'],
   },
+  {
+    name: 'secrets',
+    usage: 'secrets',
+    summary: 'List server-side API secret variable status (configured/not set, zero values shown)',
+    category: 'system',
+  },
+  {
+    name: 'api',
+    usage: 'api <GET|POST> <https://url> [SECRET_ENV_VAR] [jsonBody]',
+    summary: 'Call any public HTTPS API via Kova server proxy using a configured server Secret',
+    category: 'system',
+  },
 ];
 
 export const ALLOWED_TERMINAL_COMMANDS = new Set(TERMINAL_COMMANDS.map((c) => c.name));

@@ -7,6 +7,7 @@ import {
   PRIMARY_FREE_MODEL,
 } from './agentRunner.ts';
 import { assertWithinBudget, recordGeminiUsage } from './budgetGuard.ts';
+import { getGeminiOrGoogleApiKey } from './secretsProxy.ts';
 import {
   parsePodcastScript,
   sanitizeSvgMarkup,
@@ -20,10 +21,10 @@ const FREE_TRANSCRIBE_MODEL = 'gemini-3.5-transcribe';
 let cachedTtsAi: GoogleGenAI | null = null;
 
 function getTtsClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = getGeminiOrGoogleApiKey();
   if (!apiKey) {
     throw new Error(
-      'GEMINI_API_KEY is not configured on the server. Add your Gemini API key in Settings > Secrets.',
+      'GEMINI_API_KEY (or GOOGLE_API_KEY) is not configured on the server. Add your key in Settings > Secrets.',
     );
   }
   if (!cachedTtsAi) {

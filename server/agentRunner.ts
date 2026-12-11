@@ -32,6 +32,11 @@ import { assertWithinBudget, recordGeminiUsage } from './budgetGuard.ts';
 import { buildMultimodalUserParts } from '../src/lib/chatAttachments.ts';
 import { describeToolStartAction, type AgentLiveEvent } from '../src/lib/liveActivity.ts';
 import { extractPublicWebpage } from './webReader.ts';
+import {
+  executeExternalApiProxy,
+  getGeminiOrGoogleApiKey,
+  getServerSecretsStatus,
+} from './secretsProxy.ts';
 import type {
   AgentRunMutations,
   AgentRunRequest,
@@ -64,10 +69,10 @@ export const THINKING_MAP: Record<ThinkingDepth, ThinkingLevel> = {
 let cachedClient: GoogleGenAI | null = null;
 
 export function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = getGeminiOrGoogleApiKey();
   if (!apiKey) {
     throw new Error(
-      'GEMINI_API_KEY is not configured on the server. Add your Gemini API key in Settings > Secrets.',
+      'GEMINI_API_KEY (or GOOGLE_API_KEY) is not configured on the server. Add your key in Settings > Secrets.',
     );
   }
   if (!cachedClient) {
@@ -451,6 +456,48 @@ export const WEB_EXTRACT_DECLARATION: FunctionDeclaration = {
   },
 };
 
+export const SECRETS_LIST_DECLARATION: FunctionDeclaration = {
+  name: 'secrets_list',
+  description:
+    'Check which server-side API secret variable names (e.g., GOOGLE_API_KEY, OPENAI_API_KEY, GITHUB_TOKEN, CUSTOM_API_KEY) are configured in Settings > Secrets (returns availability metadata only, never secret values).',
+  parameters: {
+    type: Type.OBJECT,
+    properties: {},
+  },
+};
+
+export const EXTERNAL_API_CALL_DECLARATION: FunctionDeclaration = {
+  name: 'external_api_call',
+  description:
+    'Call any public HTTPS external REST API through Kova’s server-side proxy while securely injecting a server secret from process.env (e.g., GOOGLE_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, GITHUB_TOKEN, SLACK_BOT_TOKEN, NOTION_API_KEY, STRIPE_SECRET_KEY, CUSTOM_API_KEY). Never leaks secret values.',
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      url: {
+        type: Type.STRING,
+        description: 'Public https:// endpoint URL to call.',
+      },
+      method: {
+        type: Type.STRING,
+        description: 'HTTP method: GET, POST, PUT, PATCH, or DELETE (defaults to GET).',
+      },
+      secretEnvVar: {
+        type: Type.STRING,
+        description: 'Optional server secret env variable name (e.g., GOOGLE_API_KEY, OPENAI_API_KEY, GITHUB_TOKEN).',
+      },
+      authMode: {
+        type: Type.STRING,
+        description: 'Optional auth placement: bearer, x-api-key, x-goog-api-key, anthropic, query-key, custom-header, or none.',
+      },
+      bodyJson: {
+        type: Type.STRING,
+        description: 'Optional JSON string request payload for POST/PUT/PATCH calls.',
+      },
+    },
+    required: ['url'],
+  },
+};
+
 export async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
   let attempt = 0;
   let lastError: unknown;
@@ -671,7 +718,12 @@ export async function runKovaAgent(
     options.maxTurns ??
     (isSubagent ? 3 : webSearchMode === 'deep' ? MAX_DEEP_SEARCH_TURNS : MAX_AGENT_TURNS);
 
-  const declarations: FunctionDeclaration[] = [...BASE_FUNCTION_DECLARATIONS, WEB_EXTRACT_DECLARATION];
+  const declarations: FunctionDeclaration[] = [
+    ...BASE_FUNCTION_DECLARATIONS,
+    WEB_EXTRACT_DECLARATION,
+    SECRETS_LIST_DECLARATION,
+    EXTERNAL_API_CALL_DECLARATION,
+  ];
   if (!isSubagent) {
     declarations.push(DELEGATE_TASK_DECLARATION);
     if (webSearchMode !== 'off') {
@@ -1281,6 +1333,63 @@ export async function runKovaAgent(
               headings: extracted.headings.slice(0, 15),
               links: extracted.links.slice(0, 20),
               textContent: extracted.textContent.slice(0, 6500),
+            };
+            break;
+          }
+
+          case 'secrets_list': {
+            const status = getServerSecretsStatus();
+            label = `Checked server secrets (${status.configuredCount} configured)`;
+            inputSummary = 'server secrets status';
+            outputSummary = `${status.configuredCount} of ${status.secrets.length} API secrets configured`;
+            resultPayload = {
+              configuredCount: status.configuredCount,
+              secrets: status.secrets.map((s) => ({
+                envVar: s.envVar,
+                label: s.label,
+                category: s.category,
+                authMode: s.authMode,
+                configured: s.configured,
+                defaultBaseUrl: s.defaultBaseUrl,
+              })),
+            };
+            break;
+          }
+
+          case 'external_api_call': {
+            const url = String(args.url ?? '').trim();
+            const method = String(args.method ?? 'GET').toUpperCase() as
+              | 'GET'
+              | 'POST'
+              | 'PUT'
+              | 'PATCH'
+              | 'DELETE';
+            const secretEnvVar = args.secretEnvVar ? String(args.secretEnvVar).trim() : undefined;
+            const authMode = args.authMode ? String(args.authMode).trim() : undefined;
+            let parsedBody: unknown;
+            if (typeof args.bodyJson === 'string' && args.bodyJson.trim()) {
+              try {
+                parsedBody = JSON.parse(args.bodyJson);
+              } catch {
+                parsedBody = args.bodyJson;
+              }
+            }
+            const proxyRes = await executeExternalApiProxy({
+              url,
+              method,
+              secretEnvVar,
+              authMode: authMode as never,
+              body: parsedBody,
+            });
+            label = `API ${method} ${new URL(proxyRes.url).hostname} (${proxyRes.statusCode})`;
+            inputSummary = `${method} ${url}${secretEnvVar ? ` [${secretEnvVar}]` : ''}`;
+            outputSummary = `HTTP ${proxyRes.statusCode} in ${proxyRes.durationMs}ms`;
+            resultPayload = {
+              ok: proxyRes.ok,
+              statusCode: proxyRes.statusCode,
+              url: proxyRes.url,
+              secretEnvVarUsed: proxyRes.secretEnvVarUsed,
+              body: proxyRes.bodyJson ?? proxyRes.bodyText.slice(0, 8000),
             };
             break;
           }

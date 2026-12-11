@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Cpu, Download, FileCode2, Laptop, RotateCcw, Save, ShieldCheck } from 'lucide-react';
 import { formatActiveModelBadge } from '../lib/localLlm';
+import { SecretsHubPanel } from './SecretsHubPanel';
 import type {
   AgentSoul,
   AutonomyMode,
@@ -362,7 +363,15 @@ export function SoulConfigView({
                 </label>
               </div>
             </section>
+          </div>
+        </form>
 
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-8">
+            <SecretsHubPanel />
+          </div>
+
+          <div className="lg:col-span-4 space-y-6">
             <section className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3.5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
@@ -554,7 +563,7 @@ export function SoulConfigView({
               </div>
             </section>
           </div>
-        </form>
+        </div>
       </div>
     </div>
   );

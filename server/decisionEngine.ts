@@ -9,16 +9,17 @@ import type {
   ThinkingDepth,
 } from '../src/lib/types.ts';
 import { assertWithinBudget, recordGeminiUsage } from './budgetGuard.ts';
+import { getGeminiOrGoogleApiKey } from './secretsProxy.ts';
 
 export const DECISIONS_MODEL = 'gemini-decision-1';
 
 let cachedDecisionsClient: GoogleGenAI | null = null;
 
 export function getDecisionsClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = getGeminiOrGoogleApiKey();
   if (!apiKey) {
     throw new Error(
-      'GEMINI_API_KEY is not configured on the server. Add your Gemini API key in Settings > Secrets.',
+      'GEMINI_API_KEY (or GOOGLE_API_KEY) is not configured on the server. Add your key in Settings > Secrets.',
     );
   }
   if (!cachedDecisionsClient) {

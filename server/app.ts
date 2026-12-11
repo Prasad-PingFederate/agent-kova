@@ -32,6 +32,12 @@ import {
   generateSvgArtwork,
   transcribeUploadedAudio,
 } from './creativeStudio.ts';
+import {
+  executeExternalApiProxy,
+  getGeminiOrGoogleApiKey,
+  getServerSecretsStatus,
+  invokeExternalCloudLlm,
+} from './secretsProxy.ts';
 import { formatAgentApiError, generateEntityId } from '../src/lib/agentEngine.ts';
 import { auditProjectDefects } from '../src/lib/codeAnalyzer.ts';
 import { validatePublicWebsiteUrl } from '../src/lib/salesEngine.ts';
@@ -92,7 +98,7 @@ export function createApiApp(): express.Express {
     res.json({
       status: 'ok',
       agent: 'Kova',
-      geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      geminiConfigured: Boolean(getGeminiOrGoogleApiKey()),
     });
   });
 
@@ -904,7 +910,7 @@ export function createApiApp(): express.Express {
       );
 
       // If Gemini API key is not configured or budget is locked, fall back cleanly to deterministic compaction
-      if (!process.env.GEMINI_API_KEY?.trim()) {
+      if (!getGeminiOrGoogleApiKey()) {
         const fallback = buildDeterministicCompactionSummary({ messages, files, focus });
         const tokensAfter = estimateTextTokens(fallback) + 12;
         res.json({
@@ -1228,6 +1234,90 @@ export function createApiApp(): express.Express {
     } catch (err) {
       const formatted = formatAgentApiError(err);
       res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Server-side Secrets & Any-API Integration Hub (never exposes raw API keys to the client)
+  app.get('/api/secrets/status', (_req, res) => {
+    res.json(getServerSecretsStatus());
+  });
+
+  app.post('/api/integrations/proxy', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        url?: unknown;
+        method?: unknown;
+        secretEnvVar?: unknown;
+        authMode?: unknown;
+        customHeaderName?: unknown;
+        queryParamName?: unknown;
+        headers?: unknown;
+        body?: unknown;
+      };
+      if (typeof body.url !== 'string' || !body.url.trim()) {
+        res.status(400).json({ error: 'Provide a public https:// endpoint URL.' });
+        return;
+      }
+      const result = await executeExternalApiProxy({
+        url: body.url,
+        method: typeof body.method === 'string' ? (body.method.toUpperCase() as never) : 'GET',
+        secretEnvVar: typeof body.secretEnvVar === 'string' ? body.secretEnvVar : undefined,
+        authMode: typeof body.authMode === 'string' ? (body.authMode as never) : undefined,
+        customHeaderName:
+          typeof body.customHeaderName === 'string' ? body.customHeaderName : undefined,
+        queryParamName: typeof body.queryParamName === 'string' ? body.queryParamName : undefined,
+        headers:
+          body.headers && typeof body.headers === 'object'
+            ? (body.headers as Record<string, string>)
+            : undefined,
+        body: body.body,
+      });
+      res.json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'External API proxy request failed.';
+      const isClientError =
+        msg.includes('https://') ||
+        msg.includes('blocked') ||
+        msg.includes('not permitted') ||
+        msg.includes('not configured') ||
+        msg.includes('not allowed') ||
+        msg.includes('Invalid API URL') ||
+        msg.includes('Provide a valid');
+      res.status(isClientError ? 400 : 502).json({ error: msg });
+    }
+  });
+
+  app.post('/api/integrations/llm', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        secretEnvVar?: unknown;
+        model?: unknown;
+        prompt?: unknown;
+        systemPrompt?: unknown;
+      };
+      if (typeof body.secretEnvVar !== 'string' || !body.secretEnvVar.trim()) {
+        res.status(400).json({ error: 'Select a configured LLM secret variable (e.g. OPENAI_API_KEY).' });
+        return;
+      }
+      if (typeof body.prompt !== 'string' || !body.prompt.trim()) {
+        res.status(400).json({ error: 'Enter a prompt to run against the external API.' });
+        return;
+      }
+      const result = await invokeExternalCloudLlm({
+        secretEnvVar: body.secretEnvVar,
+        model: typeof body.model === 'string' ? body.model : undefined,
+        prompt: body.prompt,
+        systemPrompt: typeof body.systemPrompt === 'string' ? body.systemPrompt : undefined,
+      });
+      res.json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'External LLM call failed.';
+      const isClientError =
+        msg.includes('Unsupported') ||
+        msg.includes('not configured') ||
+        msg.includes('Provide a') ||
+        msg.includes('CUSTOM_API_BASE_URL');
+      res.status(isClientError ? 400 : 502).json({ error: msg });
     }
   });
 
