@@ -2,18 +2,28 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
+  Calendar as CalendarIcon,
   Camera,
+  Check,
   CheckSquare,
+  Copy,
+  Download,
+  ExternalLink,
   FileText,
   Folder,
   FolderOpen,
   FolderSearch,
+  Globe,
   Loader2,
+  Mail,
   Monitor,
   MonitorOff,
+  MousePointerClick,
   Play,
+  PlugZap,
   Search,
   Sparkles,
+  Terminal,
   Upload,
   Zap,
 } from 'lucide-react';
@@ -36,8 +46,28 @@ import {
   fetchTaskLists,
   GoogleTasksAuthError,
 } from '../lib/googleTasks';
+import {
+  createCalendarEvent,
+  sendGmailMessage,
+  validateCalendarEventInput,
+  validateEmailComposeInput,
+} from '../lib/googleWorkspace';
+import {
+  buildLocalBridgeRunnerScript,
+  execLocalBridgeCommand,
+  generateBridgeToken,
+  LOCAL_BRIDGE_DEFAULT_URL,
+  probeLocalBridge,
+  type LocalBridgeExecResult,
+  type LocalBridgeHealth,
+} from '../lib/localBridge';
 import { formatInrAmount } from '../lib/budgetMath';
-import type { MonitorObservation, MonitorSuggestedTask, VisionTokenMode } from '../lib/types';
+import type {
+  ComputerUseAction,
+  MonitorObservation,
+  MonitorSuggestedTask,
+  VisionTokenMode,
+} from '../lib/types';
 import { ConfirmActionModal } from './ConfirmActionModal';
 
 interface MonitorViewProps {
@@ -55,13 +85,46 @@ interface DeviceSnapshot {
   coresLabel: string | null;
 }
 
-interface PendingTaskConfirm {
-  task: MonitorSuggestedTask;
-  listId: string;
-  listTitle: string;
+interface WebExtractResponse {
+  url: string;
+  finalUrl: string;
+  statusCode: number;
+  title: string;
+  description: string;
+  headings: string[];
+  links: Array<{ text: string; href: string }>;
+  textContent: string;
+  wordCount: number;
+  fetchedAt: string;
 }
 
-type MonitorTab = 'screen' | 'folders';
+type PendingConfirmAction =
+  | {
+      kind: 'google_task';
+      task: MonitorSuggestedTask;
+      listId: string;
+      listTitle: string;
+    }
+  | {
+      kind: 'gmail_send';
+      to: string;
+      subject: string;
+      body: string;
+    }
+  | {
+      kind: 'calendar_create';
+      summary: string;
+      date: string;
+      startTime: string;
+      endTime: string;
+      description?: string;
+    }
+  | {
+      kind: 'bridge_exec';
+      command: string;
+    };
+
+type MonitorTab = 'screen' | 'browser' | 'folders';
 
 // File System Access API minimal local typing (supported on Chromium desktop)
 interface FsFileHandle {
@@ -83,6 +146,61 @@ function formatTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+async function readSafeJson<T>(res: Response): Promise<T & { error?: string }> {
+  const rawText = await res.text();
+  if (!rawText.trim()) {
+    if (!res.ok) {
+      throw new Error(`Server returned empty response (HTTP ${res.status}).`);
+    }
+    return {} as T & { error?: string };
+  }
+  try {
+    return JSON.parse(rawText) as T & { error?: string };
+  } catch {
+    const snippet = rawText.replace(/\s+/g, ' ').trim().slice(0, 180);
+    throw new Error(
+      res.ok
+        ? `Unexpected server response format: ${snippet}`
+        : `Server error (${res.status}): ${snippet}`,
+    );
+  }
+}
+
+function formatActionTypeLabel(actionType: ComputerUseAction['actionType']): string {
+  switch (actionType) {
+    case 'click':
+      return 'Click';
+    case 'type':
+      return 'Type';
+    case 'scroll':
+      return 'Scroll';
+    case 'hotkey':
+      return 'Hotkey';
+    case 'navigate':
+      return 'Navigate';
+    case 'shell':
+      return 'Shell';
+    case 'workspace_task':
+      return 'Task';
+    case 'workspace_email':
+      return 'Gmail';
+    case 'workspace_event':
+      return 'Calendar';
+    default:
+      return 'Step';
+  }
+}
+
+function triggerDownloadText(filename: string, content: string) {
+  const blob = new Blob([content], { type: 'text/javascript;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 export function MonitorView({
@@ -126,7 +244,6 @@ export function MonitorView({
     window.addEventListener('online', updateOnline);
     window.addEventListener('offline', updateOnline);
 
-    // Optional Battery Status API (supported in Chromium browsers)
     const navWithBattery = navigator as Navigator & {
       getBattery?: () => Promise<{
         level: number;
@@ -161,7 +278,7 @@ export function MonitorView({
           battery.addEventListener?.('chargingchange', updateBattery);
         })
         .catch(() => {
-          // Battery API unavailable or blocked by browser privacy policy
+          // Battery API unavailable or blocked
         });
     }
 
@@ -175,7 +292,7 @@ export function MonitorView({
     };
   }, []);
 
-  // Screen & Snapshot Vision Monitor State
+  // Screen & Snapshot Vision Monitor State (default high-res crisp analysis)
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -187,7 +304,7 @@ export function MonitorView({
     base64: string;
     mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
   } | null>(null);
-  const [tokenMode, setTokenMode] = useState<VisionTokenMode>('eco');
+  const [tokenMode, setTokenMode] = useState<VisionTokenMode>('crisp');
   const [skipIdleFrames, setSkipIdleFrames] = useState(true);
   const [skippedFramesCount, setSkippedFramesCount] = useState(0);
   const [idleSkipNote, setIdleSkipNote] = useState<string | null>(null);
@@ -200,11 +317,28 @@ export function MonitorView({
   const [monitorError, setMonitorError] = useState<string | null>(null);
   const [observations, setObservations] = useState<MonitorObservation[]>([]);
   const [selectedObsId, setSelectedObsId] = useState<string | null>(null);
+  const [selectedStepNum, setSelectedStepNum] = useState<number | null>(null);
+  const [copiedCommandStep, setCopiedCommandStep] = useState<number | null>(null);
 
-  // Google Task confirmation from Monitor suggestions
-  const [pendingTaskConfirm, setPendingTaskConfirm] = useState<PendingTaskConfirm | null>(null);
-  const [taskActionBusy, setTaskActionBusy] = useState(false);
-  const [taskNotice, setTaskNotice] = useState<string | null>(null);
+  // Unified Confirmation Modal State for Tasks / Gmail / Calendar / Local OS Shell
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+
+  // Live Web Agent State
+  const [browserUrlInput, setBrowserUrlInput] = useState('https://example.com');
+  const [browserLoading, setBrowserLoading] = useState(false);
+  const [browserError, setBrowserError] = useState<string | null>(null);
+  const [browserPage, setBrowserPage] = useState<WebExtractResponse | null>(null);
+
+  // Local OS Companion Bridge State (127.0.0.1:47821, session token only)
+  const [bridgeUrl, setBridgeUrl] = useState(LOCAL_BRIDGE_DEFAULT_URL);
+  const [bridgeToken, setBridgeToken] = useState(() => generateBridgeToken());
+  const [bridgeHealth, setBridgeHealth] = useState<LocalBridgeHealth | null>(null);
+  const [bridgeProbing, setBridgeProbing] = useState(false);
+  const [bridgeCommand, setBridgeCommand] = useState('');
+  const [bridgeResult, setBridgeResult] = useState<LocalBridgeExecResult | null>(null);
+  const [bridgeDownloaded, setBridgeDownloaded] = useState(false);
 
   // Local Folder & File Finder State
   const folderInputRef = useRef<HTMLInputElement | null>(null);
@@ -276,7 +410,6 @@ export function MonitorView({
         };
       }
 
-      // Attach stream once video element mounts/updates
       requestAnimationFrame(() => {
         if (videoRef.current && streamRef.current) {
           videoRef.current.srcObject = streamRef.current;
@@ -328,7 +461,6 @@ export function MonitorView({
     [],
   );
 
-  // Re-encode uploaded snapshot when user switches token preset
   useEffect(() => {
     if (!isSharingScreen && rawSnapshotDataUrlRef.current) {
       compressImageDataUrl(rawSnapshotDataUrlRef.current, tokenMode, 'image/jpeg');
@@ -358,19 +490,16 @@ export function MonitorView({
     reader.readAsDataURL(file);
   };
 
-  const extractFingerprint = useCallback(
-    (source: CanvasImageSource): number[] => {
-      const fpCanvas = document.createElement('canvas');
-      fpCanvas.width = FINGERPRINT_WIDTH;
-      fpCanvas.height = FINGERPRINT_HEIGHT;
-      const fpCtx = fpCanvas.getContext('2d');
-      if (!fpCtx) return [];
-      fpCtx.drawImage(source, 0, 0, FINGERPRINT_WIDTH, FINGERPRINT_HEIGHT);
-      const imageData = fpCtx.getImageData(0, 0, FINGERPRINT_WIDTH, FINGERPRINT_HEIGHT);
-      return computeFingerprintFromRgba(imageData.data);
-    },
-    [],
-  );
+  const extractFingerprint = useCallback((source: CanvasImageSource): number[] => {
+    const fpCanvas = document.createElement('canvas');
+    fpCanvas.width = FINGERPRINT_WIDTH;
+    fpCanvas.height = FINGERPRINT_HEIGHT;
+    const fpCtx = fpCanvas.getContext('2d');
+    if (!fpCtx) return [];
+    fpCtx.drawImage(source, 0, 0, FINGERPRINT_WIDTH, FINGERPRINT_HEIGHT);
+    const imageData = fpCtx.getImageData(0, 0, FINGERPRINT_WIDTH, FINGERPRINT_HEIGHT);
+    return computeFingerprintFromRgba(imageData.data);
+  }, []);
 
   const captureCurrentFrame = useCallback((): {
     base64: string;
@@ -462,7 +591,7 @@ export function MonitorView({
           }),
         });
 
-        const payload = (await res.json()) as MonitorObservation & { error?: string };
+        const payload = await readSafeJson<MonitorObservation>(res);
         if (!res.ok) {
           throw new Error(payload.error || `Monitor request failed (${res.status})`);
         }
@@ -472,6 +601,7 @@ export function MonitorView({
         }
         setObservations((prev) => [payload, ...prev].slice(0, 20));
         setSelectedObsId(payload.id);
+        setSelectedStepNum(payload.computerActions?.[0]?.stepNumber ?? null);
       } catch (err) {
         setMonitorError(err instanceof Error ? err.message : 'Unable to analyze captured frame.');
       } finally {
@@ -489,7 +619,6 @@ export function MonitorView({
     ],
   );
 
-  // Auto-monitor interval while live screen sharing is active
   useEffect(() => {
     if (!isSharingScreen || autoIntervalSec === 0) return;
     const id = window.setInterval(() => {
@@ -499,28 +628,32 @@ export function MonitorView({
   }, [isSharingScreen, autoIntervalSec, analyzeNow]);
 
   const sessionMonitorTokens = useMemo(
-    () =>
-      observations.reduce((sum, obs) => sum + (obs.tokenUsage?.totalTokens ?? 0), 0),
+    () => observations.reduce((sum, obs) => sum + (obs.tokenUsage?.totalTokens ?? 0), 0),
     [observations],
   );
   const sessionMonitorCostInr = useMemo(
-    () =>
-      observations.reduce((sum, obs) => sum + (obs.tokenUsage?.costInr ?? 0), 0),
+    () => observations.reduce((sum, obs) => sum + (obs.tokenUsage?.costInr ?? 0), 0),
     [observations],
   );
 
-  // Prepare confirmation dialog before adding a suggested task to Google Tasks
-  const handlePrepareAddTask = async (task: MonitorSuggestedTask) => {
-    setTaskNotice(null);
-    setMonitorError(null);
+  const ensureGoogleToken = async (purpose: string): Promise<string | null> => {
     let token = googleAccessToken;
     if (!token) {
       token = await onRequestGoogleSignIn();
       if (!token) {
-        setMonitorError('Sign in with Google to add suggested tasks to Google Tasks.');
-        return;
+        setMonitorError(`Sign in with Google to ${purpose}.`);
+        return null;
       }
     }
+    return token;
+  };
+
+  // Prepare confirmation dialog for Google Task
+  const handlePrepareAddTask = async (task: MonitorSuggestedTask) => {
+    setActionNotice(null);
+    setMonitorError(null);
+    const token = await ensureGoogleToken('add suggested tasks to Google Tasks');
+    if (!token) return;
     try {
       const lists = await fetchTaskLists(token);
       const defaultList = lists[0];
@@ -528,7 +661,8 @@ export function MonitorView({
         setMonitorError('No Google Task lists were found in your account.');
         return;
       }
-      setPendingTaskConfirm({
+      setPendingConfirm({
+        kind: 'google_task',
         task,
         listId: defaultList.id,
         listTitle: defaultList.title,
@@ -541,26 +675,168 @@ export function MonitorView({
     }
   };
 
-  const handleConfirmAddTask = async () => {
-    if (!pendingTaskConfirm || !googleAccessToken) return;
-    setTaskActionBusy(true);
+  const handlePrepareSendEmail = async (draft: { to: string; subject: string; body: string }) => {
+    setActionNotice(null);
+    setMonitorError(null);
+    const checked = validateEmailComposeInput(draft);
+    if (!checked.ok || !checked.data) {
+      setMonitorError(checked.error || 'Proposed email is missing recipient, subject, or body.');
+      return;
+    }
+    const token = await ensureGoogleToken('send emails via Gmail');
+    if (!token) return;
+    setPendingConfirm({
+      kind: 'gmail_send',
+      to: checked.data.to,
+      subject: checked.data.subject,
+      body: checked.data.body,
+    });
+  };
+
+  const handlePrepareCreateEvent = async (evt: {
+    summary: string;
+    date: string;
+    startTime: string;
+    endTime: string;
+    description?: string;
+  }) => {
+    setActionNotice(null);
+    setMonitorError(null);
+    const checked = validateCalendarEventInput(evt);
+    if (!checked.ok) {
+      setMonitorError(checked.error || 'Proposed Calendar event fields are invalid.');
+      return;
+    }
+    const token = await ensureGoogleToken('schedule Google Calendar events');
+    if (!token) return;
+    setPendingConfirm({
+      kind: 'calendar_create',
+      ...evt,
+    });
+  };
+
+  const handleInspectWebUrl = async (targetUrl: string) => {
+    const cleaned = targetUrl.trim();
+    if (!cleaned) return;
+    setBrowserUrlInput(cleaned);
+    setBrowserError(null);
+    setBrowserLoading(true);
     try {
-      await createGoogleTask(googleAccessToken, pendingTaskConfirm.listId, {
-        title: pendingTaskConfirm.task.title,
-        notes: pendingTaskConfirm.task.notes,
+      const res = await fetch('/api/web/extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: cleaned }),
       });
-      setTaskNotice(
-        `Added "${pendingTaskConfirm.task.title}" to Google Tasks (${pendingTaskConfirm.listTitle}).`,
-      );
-      setPendingTaskConfirm(null);
+      const data = await readSafeJson<WebExtractResponse>(res);
+      if (!res.ok) {
+        throw new Error(data.error || `Web extractor failed (${res.status}).`);
+      }
+      setBrowserPage(data);
+    } catch (err) {
+      setBrowserError(err instanceof Error ? err.message : 'Unable to fetch webpage.');
+    } finally {
+      setBrowserLoading(false);
+    }
+  };
+
+  const handleProbeBridge = async () => {
+    setBridgeProbing(true);
+    try {
+      const health = await probeLocalBridge(bridgeToken, bridgeUrl);
+      setBridgeHealth(health);
+    } finally {
+      setBridgeProbing(false);
+    }
+  };
+
+  const handleExecuteComputerStep = async (step: ComputerUseAction) => {
+    setSelectedStepNum(step.stepNumber);
+    if (step.actionType === 'navigate' && step.value) {
+      setActiveTab('browser');
+      await handleInspectWebUrl(step.value);
+      return;
+    }
+    if (step.actionType === 'shell' && step.value) {
+      if (bridgeHealth?.ok) {
+        setPendingConfirm({ kind: 'bridge_exec', command: step.value });
+      } else {
+        setBridgeCommand(step.value);
+        setActiveTab('browser');
+        setActionNotice(
+          `Prepared command "${step.value}". Start & connect Kova Local OS Bridge below to run it on your machine.`,
+        );
+      }
+      return;
+    }
+    if (step.actionType === 'workspace_task') {
+      await handlePrepareAddTask({
+        title: step.targetLabel,
+        notes: step.rationale || step.value || '',
+      });
+      return;
+    }
+    if (step.actionType === 'workspace_email' && activeObservation?.proposedEmail) {
+      await handlePrepareSendEmail(activeObservation.proposedEmail);
+      return;
+    }
+    if (step.actionType === 'workspace_event' && activeObservation?.proposedEvent) {
+      await handlePrepareCreateEvent(activeObservation.proposedEvent);
+    }
+  };
+
+  const handleConfirmPendingAction = async () => {
+    if (!pendingConfirm) return;
+    setConfirmBusy(true);
+    try {
+      if (pendingConfirm.kind === 'google_task') {
+        if (!googleAccessToken) throw new Error('Google session missing.');
+        await createGoogleTask(googleAccessToken, pendingConfirm.listId, {
+          title: pendingConfirm.task.title,
+          notes: pendingConfirm.task.notes,
+        });
+        setActionNotice(
+          `Added "${pendingConfirm.task.title}" to Google Tasks (${pendingConfirm.listTitle}).`,
+        );
+      } else if (pendingConfirm.kind === 'gmail_send') {
+        if (!googleAccessToken) throw new Error('Google session missing.');
+        await sendGmailMessage(googleAccessToken, {
+          to: pendingConfirm.to,
+          subject: pendingConfirm.subject,
+          body: pendingConfirm.body,
+        });
+        setActionNotice(`Email sent to ${pendingConfirm.to} via Gmail.`);
+      } else if (pendingConfirm.kind === 'calendar_create') {
+        if (!googleAccessToken) throw new Error('Google session missing.');
+        await createCalendarEvent(googleAccessToken, {
+          summary: pendingConfirm.summary,
+          date: pendingConfirm.date,
+          startTime: pendingConfirm.startTime,
+          endTime: pendingConfirm.endTime,
+          description: pendingConfirm.description,
+        });
+        setActionNotice(`Scheduled "${pendingConfirm.summary}" on Google Calendar.`);
+      } else if (pendingConfirm.kind === 'bridge_exec') {
+        const result = await execLocalBridgeCommand(
+          bridgeToken,
+          pendingConfirm.command,
+          bridgeUrl,
+        );
+        setBridgeResult(result);
+        setActionNotice(
+          result.ok
+            ? `Executed "${pendingConfirm.command}" on local OS bridge (exit 0).`
+            : `Command exited with code ${result.exitCode}.`,
+        );
+      }
+      setPendingConfirm(null);
     } catch (err) {
       if (err instanceof GoogleTasksAuthError) {
         onClearGoogleToken();
       }
-      setMonitorError(err instanceof Error ? err.message : 'Failed to create Google Task.');
-      setPendingTaskConfirm(null);
+      setMonitorError(err instanceof Error ? err.message : 'Action failed.');
+      setPendingConfirm(null);
     } finally {
-      setTaskActionBusy(false);
+      setConfirmBusy(false);
     }
   };
 
@@ -622,7 +898,6 @@ export function MonitorView({
         if (err instanceof Error && err.name === 'AbortError') {
           return;
         }
-        // In cross-origin iframes showDirectoryPicker may throw SecurityError; fall back seamlessly to webkitdirectory input
         folderInputRef.current?.click();
         return;
       }
@@ -709,11 +984,20 @@ export function MonitorView({
     deviceInfo.batteryLabel,
     deviceInfo.screenLabel,
     deviceInfo.coresLabel,
+    bridgeHealth?.ok ? 'OS Bridge Connected' : null,
   ].filter((v): v is string => Boolean(v));
+
+  const targetPins = useMemo(
+    () =>
+      (activeObservation?.computerActions ?? []).filter(
+        (a) => typeof a.xPercent === 'number' && typeof a.yPercent === 'number',
+      ),
+    [activeObservation?.computerActions],
+  );
 
   return (
     <div className="h-full overflow-y-auto px-4 sm:px-6 py-5">
-      <div className="max-w-5xl mx-auto space-y-5">
+      <div className="max-w-6xl mx-auto space-y-5">
         {/* Clean Mode Switcher + Device Snapshot */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 border-b border-slate-200 dark:border-slate-800 pb-3.5">
           <div
@@ -733,7 +1017,21 @@ export function MonitorView({
               }`}
             >
               <Monitor className="w-4 h-4 shrink-0" aria-hidden="true" />
-              Screen Vision
+              Computer-Use Vision
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'browser'}
+              onClick={() => setActiveTab('browser')}
+              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'browser'
+                  ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] dark:bg-[#3B82F6]/15 dark:text-[#93C5FD] font-semibold'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              <Globe className="w-4 h-4 shrink-0" aria-hidden="true" />
+              Web Agent &amp; OS Bridge
             </button>
             <button
               type="button"
@@ -761,10 +1059,23 @@ export function MonitorView({
           </div>
         </div>
 
-        {/* SCREEN & CAMERA VISION TAB */}
+        {monitorError && (
+          <div className="flex items-start gap-2.5 px-4 py-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-xl text-sm text-red-700 dark:text-red-300">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span className="flex-1 min-w-0 break-words">{monitorError}</span>
+          </div>
+        )}
+
+        {actionNotice && (
+          <div className="flex items-start gap-2.5 px-4 py-3 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60 rounded-xl text-sm text-emerald-800 dark:text-emerald-300">
+            <CheckSquare className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span className="flex-1 min-w-0 break-words">{actionNotice}</span>
+          </div>
+        )}
+
+        {/* SCREEN & COMPUTER-USE VISION TAB */}
         {activeTab === 'screen' && (
           <div className="space-y-5">
-            {/* Hidden file inputs for universal screenshot upload & mobile camera capture */}
             <input
               ref={fileInputRef}
               type="file"
@@ -787,36 +1098,22 @@ export function MonitorView({
               }}
             />
 
-            {monitorError && (
-              <div className="flex items-start gap-2.5 px-4 py-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-xl text-sm text-red-700 dark:text-red-300">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                <span className="flex-1 min-w-0 break-words">{monitorError}</span>
-              </div>
-            )}
-
-            {taskNotice && (
-              <div className="flex items-start gap-2.5 px-4 py-3 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60 rounded-xl text-sm text-emerald-800 dark:text-emerald-300">
-                <CheckSquare className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                <span className="flex-1 min-w-0 break-words">{taskNotice}</span>
-              </div>
-            )}
-
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              {/* Left Column: Capture Controls & Live Preview */}
+              {/* Left Column: Capture Controls, Live Stage & Click Target Overlay */}
               <div className="lg:col-span-7 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                 <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                      Opt-In Screen & Device Capture
+                      Opt-In Screen &amp; Computer-Use Capture
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Share a window on desktop or capture a photo/screenshot on mobile for visual step-by-step guidance.
+                      Share a screen or upload a screenshot to receive interactive UI click targets, OS commands, and Google Workspace actions.
                     </p>
                   </div>
                 </div>
 
-                {/* Capture Stage */}
                 <div className="p-4 space-y-4">
+                  {/* Stage + SVG Target Coordinate Overlay */}
                   <div className="relative aspect-video w-full rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden flex items-center justify-center">
                     {isSharingScreen ? (
                       <video
@@ -845,6 +1142,50 @@ export function MonitorView({
                           Nothing is recorded or monitored until you explicitly share a screen or select an image below.
                         </p>
                       </div>
+                    )}
+
+                    {/* Interactive Computer-Use Coordinate Markers (0-1000 normalized grid mapped onto 16:9 stage) */}
+                    {(isSharingScreen || snapshotPreviewUrl) && targetPins.length > 0 && (
+                      <svg
+                        viewBox="0 0 1600 900"
+                        preserveAspectRatio="xMidYMid meet"
+                        aria-label="Computer-use interactive targets"
+                        className="absolute inset-0 w-full h-full pointer-events-none"
+                      >
+                        {targetPins.map((pin) => {
+                          const cx = Math.min(1560, Math.max(40, (pin.xPercent ?? 500) * 1.6));
+                          const cy = Math.min(860, Math.max(40, (pin.yPercent ?? 500) * 0.9));
+                          const isSelected = selectedStepNum === pin.stepNumber;
+                          return (
+                            <g
+                              key={pin.stepNumber}
+                              onClick={() => setSelectedStepNum(pin.stepNumber)}
+                              className="pointer-events-auto cursor-pointer"
+                            >
+                              <circle
+                                cx={cx}
+                                cy={cy}
+                                r={isSelected ? 24 : 20}
+                                fill={isSelected ? '#1D4ED8' : '#0F172A'}
+                                fillOpacity="0.92"
+                                stroke="#FFFFFF"
+                                strokeWidth="3.5"
+                              />
+                              <text
+                                x={cx}
+                                y={cy + 7}
+                                textAnchor="middle"
+                                fill="#FFFFFF"
+                                fontSize="20"
+                                fontWeight="700"
+                                fontFamily="monospace"
+                              >
+                                {pin.stepNumber}
+                              </text>
+                            </g>
+                          );
+                        })}
+                      </svg>
                     )}
                   </div>
 
@@ -889,31 +1230,30 @@ export function MonitorView({
                     </button>
                   </div>
 
-                  {/* Focus Goal + Analyze Controls */}
+                  {/* Goal + High-Res Inspection Controls */}
                   <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
                     <div>
                       <label
                         htmlFor="monitor-goal-input"
                         className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
                       >
-                        What should Kova watch for or help you do?
+                        What task should Kova execute or guide you through?
                       </label>
                       <input
                         id="monitor-goal-input"
                         type="text"
                         value={goal}
                         onChange={(e) => setGoal(e.target.value)}
-                        placeholder="e.g. Spot terminal errors, summarize open emails, or guide next click steps..."
+                        placeholder="e.g. Fix the terminal error, schedule the meeting shown, reply to this email..."
                         className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30 focus:border-[#1D4ED8]"
                       />
                     </div>
 
-                    {/* Token-Saver Quality Mode & Smart Idle Skip */}
                     <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-200">
                           <Zap className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
-                          <span>Vision Token Mode</span>
+                          <span>Vision Resolution Mode</span>
                         </div>
 
                         <div
@@ -921,7 +1261,7 @@ export function MonitorView({
                           aria-label="Vision token quality mode"
                           className="inline-flex items-center p-0.5 bg-slate-200/80 dark:bg-slate-800 rounded-md"
                         >
-                          {(['eco', 'balanced', 'crisp'] as const).map((mode) => (
+                          {(['crisp', 'balanced', 'eco'] as const).map((mode) => (
                             <button
                               key={mode}
                               type="button"
@@ -947,7 +1287,7 @@ export function MonitorView({
                             onChange={(e) => setSkipIdleFrames(e.target.checked)}
                             className="h-3.5 w-3.5 accent-[#1D4ED8]"
                           />
-                          <span>Skip unchanged frames (0 tok)</span>
+                          <span>Skip unchanged frames</span>
                         </label>
                       </div>
 
@@ -1001,7 +1341,7 @@ export function MonitorView({
                 </div>
               </div>
 
-              {/* Right Column: Structured Computer-Use Findings */}
+              {/* Right Column: Structured Computer-Use Findings & Executable Action Queue */}
               <div className="lg:col-span-5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                 <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -1018,8 +1358,7 @@ export function MonitorView({
                     )}
                     {(sessionMonitorTokens > 0 || skippedFramesCount > 0) && (
                       <span className="text-slate-400 dark:text-slate-500">
-                        ({sessionMonitorTokens.toLocaleString('en-US')} session tok ·{' '}
-                        {formatInrAmount(sessionMonitorCostInr)}
+                        ({sessionMonitorTokens.toLocaleString('en-US')} tok
                         {skippedFramesCount > 0 ? ` · ${skippedFramesCount} skipped` : ''})
                       </span>
                     )}
@@ -1037,7 +1376,7 @@ export function MonitorView({
                         Ready for visual inspection
                       </p>
                       <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-xs mx-auto">
-                        Capture your screen or upload a screenshot to receive detected blockers, step-by-step next actions, and one-click Google Tasks suggestions.
+                        Share a window or upload a screenshot to inspect UI click targets, runnable OS commands, Gmail replies, Calendar invites, and Google Tasks.
                       </p>
                     </div>
                   ) : (
@@ -1069,19 +1408,184 @@ export function MonitorView({
                         </div>
                       )}
 
-                      {activeObservation.suggestedActions.length > 0 && (
-                        <div className="space-y-1.5">
-                          <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                            Suggested Next Steps
-                          </h3>
-                          <ol className="list-decimal list-inside space-y-1 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                            {activeObservation.suggestedActions.map((step, idx) => (
-                              <li key={idx}>{step}</li>
-                            ))}
-                          </ol>
+                      {/* Executable Computer-Use Action Queue */}
+                      {activeObservation.computerActions &&
+                        activeObservation.computerActions.length > 0 && (
+                          <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                            <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                              <MousePointerClick className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
+                              Interactive Action Queue
+                            </h3>
+                            <div className="space-y-2">
+                              {activeObservation.computerActions.map((step) => {
+                                const isSelected = selectedStepNum === step.stepNumber;
+                                return (
+                                  <div
+                                    key={step.stepNumber}
+                                    onClick={() => setSelectedStepNum(step.stepNumber)}
+                                    className={`p-2.5 rounded-lg border transition-colors cursor-pointer space-y-1.5 ${
+                                      isSelected
+                                        ? 'border-[#1D4ED8] bg-[#1D4ED8]/5 dark:bg-[#3B82F6]/10'
+                                        : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60'
+                                    }`}
+                                  >
+                                    <div className="flex items-start justify-between gap-2">
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-1.5">
+                                          <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-slate-900 dark:bg-[#1D4ED8] text-white font-mono text-[10px] font-bold shrink-0">
+                                            {step.stepNumber}
+                                          </span>
+                                          <span className="text-[11px] font-mono font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
+                                            {formatActionTypeLabel(step.actionType)}
+                                          </span>
+                                          <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                            {step.targetLabel}
+                                          </span>
+                                        </div>
+                                        <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1">
+                                          {step.rationale}
+                                        </p>
+                                      </div>
+
+                                      {typeof step.xPercent === 'number' &&
+                                        typeof step.yPercent === 'number' && (
+                                          <span className="text-[10px] font-mono text-slate-400 shrink-0 tabular-nums">
+                                            ({Math.round(step.xPercent / 10)}%,{Math.round(step.yPercent / 10)}%)
+                                          </span>
+                                        )}
+                                    </div>
+
+                                    {step.value && (
+                                      <div className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                                        <code className="text-[11px] font-mono text-slate-800 dark:text-slate-200 truncate">
+                                          {step.value}
+                                        </code>
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            void navigator.clipboard.writeText(step.value || '');
+                                            setCopiedCommandStep(step.stepNumber);
+                                            setTimeout(() => setCopiedCommandStep(null), 1500);
+                                          }}
+                                          className="text-[10px] text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer shrink-0"
+                                        >
+                                          {copiedCommandStep === step.stepNumber ? 'Copied' : 'Copy'}
+                                        </button>
+                                      </div>
+                                    )}
+
+                                    {(step.actionType === 'navigate' ||
+                                      step.actionType === 'shell' ||
+                                      step.actionType === 'workspace_task' ||
+                                      step.actionType === 'workspace_email' ||
+                                      step.actionType === 'workspace_event') && (
+                                      <div className="pt-0.5 flex items-center justify-end">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            void handleExecuteComputerStep(step);
+                                          }}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md cursor-pointer"
+                                        >
+                                          <Play className="w-3 h-3" aria-hidden="true" />
+                                          {step.actionType === 'navigate'
+                                            ? 'Open in Web Agent'
+                                            : step.actionType === 'shell'
+                                              ? bridgeHealth?.ok
+                                                ? 'Run on OS Bridge'
+                                                : 'Prepare in OS Bridge'
+                                              : step.actionType === 'workspace_task'
+                                                ? 'Add to Google Tasks'
+                                                : step.actionType === 'workspace_email'
+                                                  ? 'Send via Gmail'
+                                                  : 'Add to Calendar'}
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                      {/* Plain Suggested Actions Fallback */}
+                      {activeObservation.suggestedActions.length > 0 &&
+                        (!activeObservation.computerActions ||
+                          activeObservation.computerActions.length === 0) && (
+                          <div className="space-y-1.5">
+                            <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                              Suggested Next Steps
+                            </h3>
+                            <ol className="list-decimal list-inside space-y-1 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                              {activeObservation.suggestedActions.map((step, idx) => (
+                                <li key={idx}>{step}</li>
+                              ))}
+                            </ol>
+                          </div>
+                        )}
+
+                      {/* Proposed Gmail Draft */}
+                      {activeObservation.proposedEmail && (
+                        <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                              <Mail className="w-3.5 h-3.5 text-[#1D4ED8]" aria-hidden="true" />
+                              Proposed Gmail Reply
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handlePrepareSendEmail(activeObservation.proposedEmail!)}
+                              className="px-2.5 py-1 text-[11px] font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md cursor-pointer"
+                            >
+                              Send via Gmail
+                            </button>
+                          </div>
+                          <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5">
+                            <div>
+                              <strong>To:</strong> {activeObservation.proposedEmail.to || '(Set recipient)'}
+                            </div>
+                            <div>
+                              <strong>Subject:</strong> {activeObservation.proposedEmail.subject}
+                            </div>
+                            <p className="pt-1 whitespace-pre-wrap">{activeObservation.proposedEmail.body}</p>
+                          </div>
                         </div>
                       )}
 
+                      {/* Proposed Calendar Event */}
+                      {activeObservation.proposedEvent && (
+                        <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                              <CalendarIcon className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
+                              Proposed Calendar Event
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handlePrepareCreateEvent(activeObservation.proposedEvent!)
+                              }
+                              className="px-2.5 py-1 text-[11px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-md cursor-pointer"
+                            >
+                              Schedule Event
+                            </button>
+                          </div>
+                          <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5">
+                            <div className="font-semibold text-slate-800 dark:text-slate-200">
+                              {activeObservation.proposedEvent.summary}
+                            </div>
+                            <div className="font-mono">
+                              {activeObservation.proposedEvent.date} · {activeObservation.proposedEvent.startTime}–
+                              {activeObservation.proposedEvent.endTime}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Proposed Google Tasks */}
                       {activeObservation.suggestedTasks.length > 0 && (
                         <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
                           <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
@@ -1147,7 +1651,6 @@ export function MonitorView({
                   )}
                 </div>
 
-                {/* Recent Observations Switcher */}
                 {observations.length > 1 && (
                   <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 space-y-1.5">
                     <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -1158,7 +1661,10 @@ export function MonitorView({
                         <button
                           key={obs.id}
                           type="button"
-                          onClick={() => setSelectedObsId(obs.id)}
+                          onClick={() => {
+                            setSelectedObsId(obs.id);
+                            setSelectedStepNum(obs.computerActions?.[0]?.stepNumber ?? null);
+                          }}
                           className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs rounded-md transition-colors cursor-pointer ${
                             obs.id === activeObservation?.id
                               ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium border border-slate-200 dark:border-slate-700'
@@ -1179,6 +1685,298 @@ export function MonitorView({
           </div>
         )}
 
+        {/* WEB AGENT & LOCAL OS BRIDGE TAB */}
+        {activeTab === 'browser' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Left: Live Public Webpage Extractor / Clickable Browser */}
+            <div className="lg:col-span-7 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800">
+                <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Live Web Browser Agent
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Inspect any public website, follow extracted links step-by-step, or hand the structured page directly to Kova.
+                </p>
+              </div>
+
+              <div className="p-4 space-y-4">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleInspectWebUrl(browserUrlInput);
+                  }}
+                  className="flex flex-wrap sm:flex-nowrap gap-2"
+                >
+                  <input
+                    type="url"
+                    aria-label="Website URL to inspect"
+                    value={browserUrlInput}
+                    onChange={(e) => setBrowserUrlInput(e.target.value)}
+                    placeholder="https://docs.example.com"
+                    className="flex-1 min-w-0 px-3 py-2 text-sm font-mono bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                  />
+                  <button
+                    type="submit"
+                    disabled={browserLoading || !browserUrlInput.trim()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg disabled:opacity-50 cursor-pointer shrink-0"
+                  >
+                    {browserLoading ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        Fetching…
+                      </>
+                    ) : (
+                      <>
+                        <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                        Inspect Page
+                      </>
+                    )}
+                  </button>
+                </form>
+
+                {browserError && (
+                  <div className="px-3 py-2.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
+                    {browserError}
+                  </div>
+                )}
+
+                {browserPage ? (
+                  <div className="space-y-4">
+                    <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                          {browserPage.title}
+                        </h3>
+                        <a
+                          href={browserPage.finalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline"
+                        >
+                          Open Tab
+                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        </a>
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                        HTTP {browserPage.statusCode} · {browserPage.wordCount.toLocaleString('en-US')} words ·{' '}
+                        {browserPage.links.length} links
+                      </div>
+                      {browserPage.description && (
+                        <p className="text-xs text-slate-600 dark:text-slate-300">{browserPage.description}</p>
+                      )}
+                    </div>
+
+                    {browserPage.links.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          Navigable Links (click to step to next page)
+                        </div>
+                        <div className="max-h-36 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-lg divide-y divide-slate-100 dark:divide-slate-800">
+                          {browserPage.links.slice(0, 15).map((link, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => void handleInspectWebUrl(link.href)}
+                              className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer"
+                            >
+                              <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                                {link.text}
+                              </span>
+                              <span className="font-mono text-[10px] text-slate-400 truncate max-w-[220px]">
+                                {link.href}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          Extracted Content
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSendToWorkspace(
+                              `Analyze "${browserPage.title}" (${browserPage.finalUrl}) and extract action items.`,
+                              browserPage.textContent.slice(0, 6000),
+                            )
+                          }
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer"
+                        >
+                          Send Page to Workspace
+                          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                      <pre className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-mono text-slate-700 dark:text-slate-300 max-h-64 overflow-y-auto whitespace-pre-wrap">
+                        {browserPage.textContent || 'No readable text extracted.'}
+                      </pre>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+                    Enter any public URL above to inspect its live headings, links, and structured content.
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Right: Real Local OS Companion Bridge */}
+            <div className="lg:col-span-5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Local OS Companion Bridge
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Run real shell commands in your local workspace via loopback bridge.
+                  </p>
+                </div>
+                <span
+                  className={`px-2 py-0.5 text-[11px] font-mono rounded ${
+                    bridgeHealth?.ok
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  {bridgeHealth?.ok ? 'Online' : 'Not Connected'}
+                </span>
+              </div>
+
+              <div className="p-4 space-y-3.5">
+                <div className="grid grid-cols-1 gap-2.5">
+                  <div>
+                    <label
+                      htmlFor="bridge-url-input"
+                      className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
+                    >
+                      Loopback Endpoint
+                    </label>
+                    <input
+                      id="bridge-url-input"
+                      type="text"
+                      value={bridgeUrl}
+                      onChange={(e) => setBridgeUrl(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="bridge-token-input"
+                      className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
+                    >
+                      Session Token (X-Kova-Token)
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        id="bridge-token-input"
+                        type="text"
+                        value={bridgeToken}
+                        onChange={(e) => setBridgeToken(e.target.value)}
+                        className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void navigator.clipboard.writeText(bridgeToken)}
+                        aria-label="Copy bridge token"
+                        className="p-1.5 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const script = buildLocalBridgeRunnerScript({ token: bridgeToken });
+                      triggerDownloadText('kova-local-bridge.mjs', script);
+                      setBridgeDownloaded(true);
+                      setTimeout(() => setBridgeDownloaded(false), 2400);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-[#1D4ED8] dark:hover:bg-[#1E40AF] rounded-lg cursor-pointer"
+                  >
+                    {bridgeDownloaded ? (
+                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    Download kova-local-bridge.mjs
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={bridgeProbing}
+                    onClick={() => void handleProbeBridge()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg cursor-pointer disabled:opacity-50"
+                  >
+                    <PlugZap className="w-3.5 h-3.5" aria-hidden="true" />
+                    {bridgeProbing ? 'Testing…' : 'Test Bridge'}
+                  </button>
+                </div>
+
+                {bridgeHealth && (
+                  <div
+                    className={`px-3 py-2 rounded-lg text-xs border ${
+                      bridgeHealth.ok
+                        ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300'
+                        : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300'
+                    }`}
+                  >
+                    {bridgeHealth.ok
+                      ? `Connected to ${bridgeHealth.hostname} (${bridgeHealth.platform}, Node ${bridgeHealth.nodeVersion}) · CWD: ${bridgeHealth.cwd}`
+                      : bridgeHealth.error || 'Run "node kova-local-bridge.mjs" in your project folder first.'}
+                  </div>
+                )}
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!bridgeCommand.trim()) return;
+                    setPendingConfirm({ kind: 'bridge_exec', command: bridgeCommand.trim() });
+                  }}
+                  className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2"
+                >
+                  <label
+                    htmlFor="bridge-cmd-input"
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  >
+                    Execute Local OS Command (requires confirmation)
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id="bridge-cmd-input"
+                      type="text"
+                      value={bridgeCommand}
+                      onChange={(e) => setBridgeCommand(e.target.value)}
+                      placeholder="e.g. git status || npm test"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!bridgeCommand.trim() || !bridgeHealth?.ok}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg cursor-pointer"
+                    >
+                      <Terminal className="w-3.5 h-3.5" aria-hidden="true" />
+                      Run
+                    </button>
+                  </div>
+                </form>
+
+                {bridgeResult && (
+                  <pre className="p-3 rounded-lg bg-[#0B0F19] text-slate-100 font-mono text-[11px] max-h-48 overflow-y-auto whitespace-pre-wrap">
+                    {`[exit ${bridgeResult.exitCode}] ${bridgeResult.cwd || ''}\n${bridgeResult.stdout}${bridgeResult.stderr ? `\nSTDERR:\n${bridgeResult.stderr}` : ''}`}
+                  </pre>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* LOCAL FOLDER & FILE FINDER TAB */}
         {activeTab === 'folders' && (
           <div className="space-y-4">
@@ -1186,7 +1984,7 @@ export function MonitorView({
               ref={folderInputRef}
               type="file"
               multiple
-              webkitdirectory=""
+              {...({ webkitdirectory: '' } as Record<string, string>)}
               className="hidden"
               onChange={(e) => {
                 handleFallbackFolderInput(e.target.files);
@@ -1208,9 +2006,7 @@ export function MonitorView({
                     Local Device Folder Search
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Grant read-only access to a folder on your laptop or phone to locate subfolders like{' '}
-                    <span className="font-mono text-slate-700 dark:text-slate-300">B4igo_Anti</span>{' '}
-                    directly in your browser. Files stay on your device.
+                    Grant read-only access to a folder on your laptop or phone to locate subfolders and preview files directly in your browser.
                   </p>
                 </div>
 
@@ -1246,7 +2042,7 @@ export function MonitorView({
                         type="text"
                         value={folderSearchQuery}
                         onChange={(e) => setFolderSearchQuery(e.target.value)}
-                        placeholder="Search folders or files (e.g. B4igo_Anti, package.json)..."
+                        placeholder="Search folders or files (e.g. package.json)..."
                         className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30 focus:border-[#1D4ED8]"
                       />
                     </div>
@@ -1362,29 +2158,61 @@ export function MonitorView({
         )}
       </div>
 
-      {/* Explicit Confirmation Modal for Creating a Google Task from Screen Monitor */}
+      {/* Explicit Confirmation Modal for Tasks, Gmail, Calendar & Local OS Commands */}
       <ConfirmActionModal
-        open={Boolean(pendingTaskConfirm)}
-        title="Add Task to Google Tasks"
+        open={Boolean(pendingConfirm)}
+        title={
+          pendingConfirm?.kind === 'google_task'
+            ? 'Add Task to Google Tasks'
+            : pendingConfirm?.kind === 'gmail_send'
+              ? 'Send Email via Gmail'
+              : pendingConfirm?.kind === 'calendar_create'
+                ? 'Schedule Google Calendar Event'
+                : 'Execute Local OS Command'
+        }
         description={
-          pendingTaskConfirm
-            ? `Confirm adding this task to your Google Tasks list "${pendingTaskConfirm.listTitle}"?`
-            : ''
+          pendingConfirm?.kind === 'google_task'
+            ? `Confirm adding this task to your Google Tasks list "${pendingConfirm.listTitle}"?`
+            : pendingConfirm?.kind === 'gmail_send'
+              ? 'Confirm sending this email from your Gmail account?'
+              : pendingConfirm?.kind === 'calendar_create'
+                ? 'Confirm creating this event on your primary Google Calendar?'
+                : 'Confirm executing this command on your local OS bridge?'
         }
         details={
-          pendingTaskConfirm
+          pendingConfirm?.kind === 'google_task'
             ? [
-                `Title: ${pendingTaskConfirm.task.title}`,
-                ...(pendingTaskConfirm.task.notes
-                  ? [`Notes: ${pendingTaskConfirm.task.notes}`]
-                  : []),
+                `Title: ${pendingConfirm.task.title}`,
+                ...(pendingConfirm.task.notes ? [`Notes: ${pendingConfirm.task.notes}`] : []),
               ]
-            : undefined
+            : pendingConfirm?.kind === 'gmail_send'
+              ? [
+                  `To: ${pendingConfirm.to}`,
+                  `Subject: ${pendingConfirm.subject}`,
+                  `Body: ${pendingConfirm.body.slice(0, 140)}`,
+                ]
+              : pendingConfirm?.kind === 'calendar_create'
+                ? [
+                    `Event: ${pendingConfirm.summary}`,
+                    `When: ${pendingConfirm.date} (${pendingConfirm.startTime}–${pendingConfirm.endTime})`,
+                  ]
+                : pendingConfirm?.kind === 'bridge_exec'
+                  ? [`Command: ${pendingConfirm.command}`, `Bridge: ${bridgeUrl}`]
+                  : undefined
         }
-        confirmLabel="Confirm & Add Task"
-        busy={taskActionBusy}
-        onConfirm={() => void handleConfirmAddTask()}
-        onCancel={() => setPendingTaskConfirm(null)}
+        confirmLabel={
+          pendingConfirm?.kind === 'google_task'
+            ? 'Confirm & Add Task'
+            : pendingConfirm?.kind === 'gmail_send'
+              ? 'Send Email'
+              : pendingConfirm?.kind === 'calendar_create'
+                ? 'Create Event'
+                : 'Run Command'
+        }
+        variant={pendingConfirm?.kind === 'bridge_exec' ? 'danger' : 'primary'}
+        busy={confirmBusy}
+        onConfirm={() => void handleConfirmPendingAction()}
+        onCancel={() => setPendingConfirm(null)}
       />
     </div>
   );

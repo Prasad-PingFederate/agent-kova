@@ -35,7 +35,14 @@ import type {
   MemoryItem,
 } from './types';
 
-export const SCOPES = ['https://www.googleapis.com/auth/tasks'] as const;
+export const SCOPES = [
+  'https://www.googleapis.com/auth/tasks',
+  'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/gmail.send',
+  'https://www.googleapis.com/auth/calendar.events',
+  'https://www.googleapis.com/auth/drive.readonly',
+  'https://www.googleapis.com/auth/drive.file',
+] as const;
 
 const app = initializeApp(firebaseConfig);
 const firestoreDatabaseId =

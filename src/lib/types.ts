@@ -16,6 +16,7 @@ export type WorkspaceView =
   | 'terminal'
   | 'sales'
   | 'minis'
+  | 'creative'
   | 'monitor'
   | 'decisions'
   | 'tasks'
@@ -371,6 +372,27 @@ export interface MonitorSuggestedTask {
   notes: string;
 }
 
+export type ComputerUseActionType =
+  | 'click'
+  | 'type'
+  | 'scroll'
+  | 'hotkey'
+  | 'navigate'
+  | 'shell'
+  | 'workspace_task'
+  | 'workspace_email'
+  | 'workspace_event';
+
+export interface ComputerUseAction {
+  stepNumber: number;
+  actionType: ComputerUseActionType;
+  targetLabel: string;
+  xPercent?: number;
+  yPercent?: number;
+  value?: string;
+  rationale: string;
+}
+
 export interface MonitorObservation {
   id: string;
   capturedAt: string;
@@ -380,7 +402,20 @@ export interface MonitorObservation {
   screenSummary: string;
   alerts: string[];
   suggestedActions: string[];
+  computerActions?: ComputerUseAction[];
   suggestedTasks: MonitorSuggestedTask[];
+  proposedEmail?: {
+    to: string;
+    subject: string;
+    body: string;
+  };
+  proposedEvent?: {
+    summary: string;
+    date: string;
+    startTime: string;
+    endTime: string;
+    description?: string;
+  };
   modelUsed: string;
   durationMs: number;
   tokenMode?: VisionTokenMode;

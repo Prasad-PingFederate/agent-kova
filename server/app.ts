@@ -25,6 +25,13 @@ import { runHarnessLoop } from './harnessRunner.ts';
 import { generateMiniApp } from './miniGenerator.ts';
 import { runSalesAgentAction } from './salesRunner.ts';
 import { analyzeDeviceFrame } from './visionAnalyzer.ts';
+import { extractPublicWebpage } from './webReader.ts';
+import {
+  generatePodcastDialogueTts,
+  generateSpeechTts,
+  generateSvgArtwork,
+  transcribeUploadedAudio,
+} from './creativeStudio.ts';
 import { formatAgentApiError, generateEntityId } from '../src/lib/agentEngine.ts';
 import { auditProjectDefects } from '../src/lib/codeAnalyzer.ts';
 import { validatePublicWebsiteUrl } from '../src/lib/salesEngine.ts';
@@ -563,7 +570,7 @@ export function createApiApp(): express.Express {
           : 'image/jpeg';
 
       const tokenMode =
-        body.tokenMode === 'crisp' || body.tokenMode === 'balanced' ? body.tokenMode : 'eco';
+        body.tokenMode === 'eco' || body.tokenMode === 'balanced' ? body.tokenMode : 'crisp';
 
       const observation = await analyzeDeviceFrame({
         imageBase64: body.imageBase64,
@@ -1117,6 +1124,110 @@ export function createApiApp(): express.Express {
       clearTimeout(timer);
       const msg = err instanceof Error ? err.message : String(err);
       res.status(502).json({ error: `Could not reach local endpoint ${parsedTarget.origin}: ${msg}` });
+    }
+  });
+
+  // Live Public Website Extractor (Computer-Use Browser / Terminal curl & browse / Agent web_extract)
+  app.post('/api/web/extract', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as { url?: unknown };
+      if (typeof body.url !== 'string' || !body.url.trim()) {
+        res.status(400).json({ error: 'Provide a public https:// URL to inspect.' });
+        return;
+      }
+      const extracted = await extractPublicWebpage(body.url);
+      res.json(extracted);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Creative Studio: Free-Tier Voice Synthesis (TTS)
+  app.post('/api/creative/tts', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as { text?: unknown; voiceName?: unknown; style?: unknown };
+      if (typeof body.text !== 'string' || !body.text.trim()) {
+        res.status(400).json({ error: 'Enter text to synthesize into speech.' });
+        return;
+      }
+      const result = await generateSpeechTts({
+        text: body.text,
+        voiceName: typeof body.voiceName === 'string' ? (body.voiceName as never) : undefined,
+        style: typeof body.style === 'string' ? body.style : undefined,
+      });
+      res.json(result);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Creative Studio: Dual-Speaker Podcast Dialogue Synthesis
+  app.post('/api/creative/podcast', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        script?: unknown;
+        hostVoice?: unknown;
+        guestVoice?: unknown;
+        hostStyle?: unknown;
+        guestStyle?: unknown;
+      };
+      if (typeof body.script !== 'string' || !body.script.trim()) {
+        res.status(400).json({ error: 'Enter a dialogue script for podcast synthesis.' });
+        return;
+      }
+      const result = await generatePodcastDialogueTts({
+        script: body.script,
+        hostVoice: typeof body.hostVoice === 'string' ? (body.hostVoice as never) : undefined,
+        guestVoice: typeof body.guestVoice === 'string' ? (body.guestVoice as never) : undefined,
+        hostStyle: typeof body.hostStyle === 'string' ? body.hostStyle : undefined,
+        guestStyle: typeof body.guestStyle === 'string' ? body.guestStyle : undefined,
+      });
+      res.json(result);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Creative Studio: SVG Vector Artwork / Diagram Generation
+  app.post('/api/creative/svg', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as { prompt?: unknown; style?: unknown; aspect?: unknown };
+      if (typeof body.prompt !== 'string' || !body.prompt.trim()) {
+        res.status(400).json({ error: 'Describe the artwork or diagram to generate.' });
+        return;
+      }
+      const result = await generateSvgArtwork({
+        prompt: body.prompt,
+        style: typeof body.style === 'string' ? (body.style as never) : undefined,
+        aspect: typeof body.aspect === 'string' ? (body.aspect as never) : undefined,
+      });
+      res.json(result);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Creative Studio: Audio Transcription (gemini-3.5-transcribe)
+  app.post('/api/creative/transcribe', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as { audioBase64?: unknown; mimeType?: unknown; prompt?: unknown };
+      if (typeof body.audioBase64 !== 'string' || !body.audioBase64.trim()) {
+        res.status(400).json({ error: 'Upload an audio file to transcribe.' });
+        return;
+      }
+      const result = await transcribeUploadedAudio({
+        audioBase64: body.audioBase64,
+        mimeType: typeof body.mimeType === 'string' ? body.mimeType : 'audio/mp3',
+        prompt: typeof body.prompt === 'string' ? body.prompt : undefined,
+      });
+      res.json(result);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
 

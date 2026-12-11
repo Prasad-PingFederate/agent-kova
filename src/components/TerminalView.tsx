@@ -25,6 +25,11 @@ import {
   stopOllamaModel,
   warmUpOllamaModel,
 } from '../lib/localLlmClient';
+import {
+  execLocalBridgeCommand,
+  LOCAL_BRIDGE_DEFAULT_URL,
+  probeLocalBridge,
+} from '../lib/localBridge';
 import { evaluateExpression } from '../lib/safeMath';
 import {
   autocompleteTerminalInput,
@@ -138,6 +143,7 @@ export function TerminalView({
   const [historyIndex, setHistoryIndex] = useState<number>(-1);
   const [isBusy, setIsBusy] = useState<boolean>(false);
   const [tabHint, setTabHint] = useState<string>('');
+  const [bridgeToken, setBridgeToken] = useState<string>('');
   const [entries, setEntries] = useState<TerminalEntry[]>(() => [
     {
       id: nextEntryId(),
@@ -716,7 +722,7 @@ export function TerminalView({
         if (sub === 'push' || sub === 'pull') {
           appendEntry({
             kind: 'warn',
-            text: `git ${sub}: Remote GitHub push/pull requires GitHub authentication. Public repos can be imported right now with "git clone <owner/repo>", and all local commits/branches are saved in Kova.`,
+            text: `git ${sub}: Use Code Studio → "Push GitHub" to commit branches & open Pull Requests with a session token, or run "git clone <owner/repo>" to import public repos here.`,
           });
           return;
         }
@@ -1656,6 +1662,141 @@ export function TerminalView({
         return;
       }
 
+      if (cmd === 'browse' || cmd === 'curl') {
+        const urlArg = args[0]?.trim();
+        if (!urlArg) {
+          appendEntry({ kind: 'warn', text: `Usage: ${cmd} <https://url>` });
+          return;
+        }
+        setIsBusy(true);
+        const id = appendEntry({ kind: 'stream', text: `Fetching ${urlArg}...` });
+        try {
+          const res = await fetch('/api/web/extract', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: urlArg }),
+          });
+          const raw = await res.text();
+          let data: {
+            finalUrl?: string;
+            statusCode?: number;
+            title?: string;
+            headings?: string[];
+            links?: Array<{ text: string; href: string }>;
+            textContent?: string;
+            wordCount?: number;
+            error?: string;
+          } = {};
+          try {
+            data = JSON.parse(raw) as typeof data;
+          } catch {
+            throw new Error(raw.trim().slice(0, 180) || `HTTP ${res.status}`);
+          }
+          if (!res.ok) {
+            throw new Error(data.error || `Request failed (${res.status})`);
+          }
+          const lines = [
+            `Title : ${data.title || urlArg}`,
+            `URL   : ${data.finalUrl || urlArg} (HTTP ${data.statusCode ?? 200}, ${data.wordCount ?? 0} words)`,
+            ...(data.headings && data.headings.length > 0
+              ? ['', 'Headings:', ...data.headings.slice(0, 8).map((h) => `  • ${h}`)]
+              : []),
+            ...(data.links && data.links.length > 0
+              ? ['', 'Top Links:', ...data.links.slice(0, 6).map((l) => `  • ${l.text} -> ${l.href}`)]
+              : []),
+            '',
+            (data.textContent || '').slice(0, 1600),
+          ];
+          updateEntry(id, { kind: 'success', text: lines.join('\n') });
+        } catch (err) {
+          updateEntry(id, {
+            kind: 'error',
+            text: err instanceof Error ? err.message : 'Unable to fetch webpage.',
+          });
+        } finally {
+          setIsBusy(false);
+        }
+        return;
+      }
+
+      if (cmd === 'local') {
+        const sub = args[0]?.toLowerCase() ?? 'status';
+        if (sub === 'token') {
+          const tok = args[1]?.trim();
+          if (!tok) {
+            appendEntry({
+              kind: 'warn',
+              text: 'Usage: local token <your-bridge-token>  (get the token from Device Monitor -> Web Agent & OS Bridge)',
+            });
+            return;
+          }
+          setBridgeToken(tok);
+          appendEntry({ kind: 'success', text: 'Local OS Bridge session token updated.' });
+          return;
+        }
+        if (sub === 'status') {
+          const tok = args[1]?.trim() || bridgeToken;
+          if (!tok) {
+            appendEntry({
+              kind: 'warn',
+              text: 'Set your bridge token first with: local token <token> (download kova-local-bridge.mjs from Get Windows Desktop App or Device Monitor).',
+            });
+            return;
+          }
+          setIsBusy(true);
+          const id = appendEntry({ kind: 'output', text: `Probing ${LOCAL_BRIDGE_DEFAULT_URL}...` });
+          try {
+            const health = await probeLocalBridge(tok, LOCAL_BRIDGE_DEFAULT_URL);
+            updateEntry(id, {
+              kind: health.ok ? 'success' : 'error',
+              text: health.ok
+                ? `Connected: ${health.hostname} (${health.platform}, Node ${health.nodeVersion})\nCWD: ${health.cwd}`
+                : health.error || 'Local OS bridge offline.',
+            });
+          } finally {
+            setIsBusy(false);
+          }
+          return;
+        }
+        if (sub === 'exec') {
+          const shellCmd = args.slice(1).join(' ').trim();
+          if (!shellCmd) {
+            appendEntry({ kind: 'warn', text: 'Usage: local exec <shell command>' });
+            return;
+          }
+          if (!bridgeToken) {
+            appendEntry({
+              kind: 'warn',
+              text: 'Set your bridge token first with: local token <token>',
+            });
+            return;
+          }
+          setIsBusy(true);
+          const id = appendEntry({ kind: 'stream', text: `Executing "${shellCmd}" on local bridge...` });
+          try {
+            const res = await execLocalBridgeCommand(bridgeToken, shellCmd, LOCAL_BRIDGE_DEFAULT_URL);
+            updateEntry(id, {
+              kind: res.ok ? 'success' : 'error',
+              text: `${res.stdout}${res.stderr ? `\nSTDERR:\n${res.stderr}` : ''}` || `(exit ${res.exitCode})`,
+              meta: `exit ${res.exitCode} · ${res.cwd || ''}`,
+            });
+          } catch (err) {
+            updateEntry(id, {
+              kind: 'error',
+              text: err instanceof Error ? err.message : 'Local bridge execution failed.',
+            });
+          } finally {
+            setIsBusy(false);
+          }
+          return;
+        }
+        appendEntry({
+          kind: 'warn',
+          text: 'Usage: local <status|token <tok>|exec <command>>',
+        });
+        return;
+      }
+
       appendEntry({
         kind: 'error',
         text: `Command not found: "${cmd}". Type "help" to list supported Kova Terminal commands.`,
@@ -1666,6 +1807,7 @@ export function TerminalView({
       activeProject,
       appendEntry,
       automations,
+      bridgeToken,
       cwd,
       ensureGitRepo,
       getOllamaBaseUrl,

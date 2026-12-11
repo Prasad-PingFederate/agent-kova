@@ -31,6 +31,7 @@ import {
 import { assertWithinBudget, recordGeminiUsage } from './budgetGuard.ts';
 import { buildMultimodalUserParts } from '../src/lib/chatAttachments.ts';
 import { describeToolStartAction, type AgentLiveEvent } from '../src/lib/liveActivity.ts';
+import { extractPublicWebpage } from './webReader.ts';
 import type {
   AgentRunMutations,
   AgentRunRequest,
@@ -434,6 +435,22 @@ export const WEB_RESEARCH_DECLARATION: FunctionDeclaration = {
   },
 };
 
+export const WEB_EXTRACT_DECLARATION: FunctionDeclaration = {
+  name: 'web_extract',
+  description:
+    'Fetch and extract structured text, page title, headings, and clickable links from any live public https:// URL.',
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      url: {
+        type: Type.STRING,
+        description: 'Public https:// URL to fetch and extract.',
+      },
+    },
+    required: ['url'],
+  },
+};
+
 export async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
   let attempt = 0;
   let lastError: unknown;
@@ -654,7 +671,7 @@ export async function runKovaAgent(
     options.maxTurns ??
     (isSubagent ? 3 : webSearchMode === 'deep' ? MAX_DEEP_SEARCH_TURNS : MAX_AGENT_TURNS);
 
-  const declarations: FunctionDeclaration[] = [...BASE_FUNCTION_DECLARATIONS];
+  const declarations: FunctionDeclaration[] = [...BASE_FUNCTION_DECLARATIONS, WEB_EXTRACT_DECLARATION];
   if (!isSubagent) {
     declarations.push(DELEGATE_TASK_DECLARATION);
     if (webSearchMode !== 'off') {
@@ -1239,6 +1256,31 @@ export async function runKovaAgent(
               citations: research.citations.slice(0, 8),
               searchQueries: research.searchQueries,
               fetchedUrls: research.fetchedUrls,
+            };
+            break;
+          }
+
+          case 'web_extract': {
+            const url = String(args.url ?? '').trim();
+            if (!url) {
+              throw new Error('web_extract requires a public https:// url');
+            }
+            const extracted = await extractPublicWebpage(url);
+            fetchedUrlsSet.add(extracted.finalUrl);
+            citationsMap.set(extracted.finalUrl, {
+              title: extracted.title || extracted.finalUrl,
+              uri: extracted.finalUrl,
+            });
+            label = `Extracted webpage: ${extracted.title.slice(0, 48)}`;
+            inputSummary = extracted.finalUrl;
+            outputSummary = `${extracted.wordCount} words · ${extracted.links.length} links`;
+            resultPayload = {
+              title: extracted.title,
+              url: extracted.finalUrl,
+              description: extracted.description,
+              headings: extracted.headings.slice(0, 15),
+              links: extracted.links.slice(0, 20),
+              textContent: extracted.textContent.slice(0, 6500),
             };
             break;
           }

@@ -14,6 +14,7 @@ import {
   MessageSquare,
   Monitor,
   Moon,
+  Palette,
   Plus,
   Scale,
   SlidersHorizontal,
@@ -26,10 +27,11 @@ import {
 } from 'lucide-react';
 import { AutomationsView } from './components/AutomationsView';
 import { CodeStudioView } from './components/CodeStudioView';
+import { CreativeStudioView } from './components/CreativeStudioView';
 import { DecisionModelView } from './components/DecisionModelView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
-import { GoogleTasksView } from './components/GoogleTasksView';
+import { GoogleWorkspaceView } from './components/GoogleWorkspaceView';
 import { LocalLlmModal } from './components/LocalLlmModal';
 import { MemoryVaultView } from './components/MemoryVaultView';
 import { MinisView } from './components/MinisView';
@@ -304,8 +306,9 @@ function KovaAppShell() {
     { id: 'sales', label: 'Sales Agent', icon: Briefcase },
     { id: 'minis', label: 'Sparks', icon: Sparkles, count: workspace.minis.length },
     { id: 'monitor', label: 'Device Monitor', icon: Monitor },
+    { id: 'creative', label: 'Creative Studio', icon: Palette },
     { id: 'decisions', label: 'Decision Model', icon: Scale },
-    { id: 'tasks', label: 'Google Tasks', icon: CheckSquare },
+    { id: 'tasks', label: 'Google Workspace', icon: CheckSquare },
     { id: 'automations', label: 'Scheduled Tasks', icon: Clock, count: workspace.automations.length },
     { id: 'memory', label: 'Memory Vault', icon: Brain, count: workspace.memories.length },
     { id: 'skills', label: 'Skills', icon: Wrench, count: workspace.skills.length },
@@ -319,8 +322,9 @@ function KovaAppShell() {
     sales: 'Sales Agent',
     minis: 'Sparks Studio',
     monitor: 'Device Monitor',
+    creative: 'Creative Studio',
     decisions: 'Decision Model',
-    tasks: 'Google Tasks',
+    tasks: 'Google Workspace',
     automations: 'Scheduled Tasks',
     memory: 'Memory Vault',
     skills: 'Skills Registry',
@@ -331,6 +335,7 @@ function KovaAppShell() {
     switch (activeView) {
       case 'workspace':
       case 'monitor':
+      case 'creative':
       case 'decisions':
         createSession('New Autonomous Mission');
         setActiveArtifactId(null);
@@ -377,6 +382,7 @@ function KovaAppShell() {
     sales: 'Add Website Lead',
     minis: 'New Spark',
     monitor: 'New Mission',
+    creative: 'New Mission',
     decisions: 'New Mission',
     tasks: googleAccessToken ? 'Add Task' : 'Connect Google',
     automations: 'New Scheduled Task',
@@ -786,10 +792,12 @@ function KovaAppShell() {
             />
           )}
 
+          {activeView === 'creative' && <CreativeStudioView />}
+
           {activeView === 'decisions' && <DecisionModelView />}
 
           {activeView === 'tasks' && (
-            <GoogleTasksView
+            <GoogleWorkspaceView
               googleAccessToken={googleAccessToken}
               onRequestGoogleSignIn={handleSignIn}
               onClearGoogleToken={clearGoogleAccessToken}

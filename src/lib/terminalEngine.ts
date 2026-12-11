@@ -244,6 +244,25 @@ export const TERMINAL_COMMANDS: TerminalCommandSpec[] = [
     summary: 'List recent Workspace missions',
     category: 'workspace',
   },
+  {
+    name: 'browse',
+    usage: 'browse <https://url>',
+    summary: 'Fetch & extract structured text, headings, and links from a live public webpage',
+    category: 'workspace',
+  },
+  {
+    name: 'curl',
+    usage: 'curl <https://url>',
+    summary: 'Fetch a public webpage/API response via Kova web extractor',
+    category: 'system',
+  },
+  {
+    name: 'local',
+    usage: 'local <status|token <tok>|exec <cmd>>',
+    summary: 'Connect & execute shell commands on your local OS bridge (127.0.0.1:47821)',
+    category: 'system',
+    subcommands: ['status', 'token', 'exec'],
+  },
 ];
 
 export const ALLOWED_TERMINAL_COMMANDS = new Set(TERMINAL_COMMANDS.map((c) => c.name));

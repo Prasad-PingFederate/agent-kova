@@ -4,6 +4,7 @@ import {
   Download,
   Laptop,
   MonitorDown,
+  PlugZap,
   Server,
   ShieldCheck,
   Terminal,
@@ -11,6 +12,13 @@ import {
   X,
 } from 'lucide-react';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
+import {
+  buildLocalBridgeRunnerScript,
+  generateBridgeToken,
+  LOCAL_BRIDGE_DEFAULT_URL,
+  probeLocalBridge,
+  type LocalBridgeHealth,
+} from '../lib/localBridge';
 import {
   buildWindowsInstallerPs1,
   buildWindowsQuickLauncherCmd,
@@ -38,6 +46,9 @@ export function WindowsDesktopModal({ open, onClose }: WindowsDesktopModalProps)
   const [enableOllamaCors, setEnableOllamaCors] = useState(true);
   const [downloadedTag, setDownloadedTag] = useState<string | null>(null);
   const [installSuccess, setInstallSuccess] = useState(false);
+  const [bridgeToken, setBridgeToken] = useState(() => generateBridgeToken());
+  const [bridgeHealth, setBridgeHealth] = useState<LocalBridgeHealth | null>(null);
+  const [bridgeProbing, setBridgeProbing] = useState(false);
 
   if (!open) return null;
 
@@ -79,6 +90,23 @@ export function WindowsDesktopModal({ open, onClose }: WindowsDesktopModalProps)
     triggerTextFileDownload('Start-Kova-Local-Windows.cmd', cmd);
     setDownloadedTag('selfhost');
     setTimeout(() => setDownloadedTag(null), 2400);
+  };
+
+  const handleDownloadBridge = () => {
+    const script = buildLocalBridgeRunnerScript({ token: bridgeToken });
+    triggerTextFileDownload('kova-local-bridge.mjs', script, 'text/javascript;charset=utf-8');
+    setDownloadedTag('bridge');
+    setTimeout(() => setDownloadedTag(null), 2400);
+  };
+
+  const handleTestBridge = async () => {
+    setBridgeProbing(true);
+    try {
+      const health = await probeLocalBridge(bridgeToken, LOCAL_BRIDGE_DEFAULT_URL);
+      setBridgeHealth(health);
+    } finally {
+      setBridgeProbing(false);
+    }
   };
 
   return (
@@ -235,6 +263,63 @@ export function WindowsDesktopModal({ open, onClose }: WindowsDesktopModalProps)
               )}
               {downloadedTag === 'selfhost' ? 'Downloaded' : 'Download Start-Kova-Local-Windows.cmd'}
             </button>
+          </div>
+
+          {/* Option 4: Local OS Companion Bridge */}
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 inline-flex items-center gap-1.5">
+                <PlugZap className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
+                Option 4 — Local OS Companion Bridge (Real Shell &amp; File Access)
+              </span>
+              {bridgeHealth?.ok && (
+                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                  Connected
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Run <span className="font-mono">node kova-local-bridge.mjs</span> on loopback{' '}
+              <span className="font-mono">127.0.0.1:47821</span> to let Device Monitor and Terminal run authorized shell commands in your local workspace.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadBridge}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-[#1D4ED8] dark:hover:bg-[#1E40AF] rounded-lg cursor-pointer"
+              >
+                {downloadedTag === 'bridge' ? (
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                {downloadedTag === 'bridge' ? 'Downloaded' : 'Download kova-local-bridge.mjs'}
+              </button>
+              <button
+                type="button"
+                disabled={bridgeProbing}
+                onClick={() => void handleTestBridge()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg cursor-pointer disabled:opacity-50"
+              >
+                <PlugZap className="w-3.5 h-3.5" aria-hidden="true" />
+                {bridgeProbing ? 'Testing…' : 'Test Bridge Connection'}
+              </button>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+              <span>Token:</span>
+              <input
+                type="text"
+                aria-label="Local OS bridge session token"
+                value={bridgeToken}
+                onChange={(e) => setBridgeToken(e.target.value)}
+                className="flex-1 min-w-0 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-200"
+              />
+            </div>
+            {bridgeHealth && !bridgeHealth.ok && (
+              <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                {bridgeHealth.error}
+              </p>
+            )}
           </div>
         </div>
 
