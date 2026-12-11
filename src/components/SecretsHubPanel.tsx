@@ -130,6 +130,16 @@ export function SecretsHubPanel() {
 
   const handleRunProxy = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedUrl = endpointUrl.trim();
+    if (!/^https:\/\/[^\s]+$/i.test(trimmedUrl)) {
+      const targetSecret = selectedEnvVar === 'NONE' ? 'your chosen secret' : selectedEnvVar;
+      const sample = secrets.find((s) => s.envVar === selectedEnvVar)?.sampleEndpoint ?? 'https://openrouter.ai/api/v1/models';
+      setProxyError(
+        `Enter a valid https:// API web address (not your API key). Save your key as ${targetSecret} in AI Studio → Settings → Secrets, Vercel → Environment Variables, or .env, then enter an endpoint URL like ${sample}.`,
+      );
+      setProxyResult(null);
+      return;
+    }
     setProxyBusy(true);
     setProxyError(null);
     setProxyResult(null);
@@ -306,11 +316,11 @@ export function SecretsHubPanel() {
       <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F19] px-3.5 py-2.5 flex items-start gap-2 text-[11px] text-slate-600 dark:text-slate-300">
         <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
         <span>
-          To add or rotate an API key (such as <code className="font-mono">GOOGLE_API_KEY</code>,{' '}
-          <code className="font-mono">OPENAI_API_KEY</code>, <code className="font-mono">CUSTOM_API_KEY</code>, or any{' '}
-          <code className="font-mono">KOVA_SECRET_*</code>), save it in <strong>AI Studio → Settings → Secrets</strong>{' '}
-          or your server <code className="font-mono">.env</code> and click <strong>Refresh</strong>. All outbound calls run
-          server-side over HTTPS with private-IP protection and response secret masking.
+          <strong>Where to paste your API key:</strong> Never paste API keys into the Endpoint URL field below. Add{' '}
+          <code className="font-mono">OPENROUTER_API_KEY</code>, <code className="font-mono">HF_TOKEN</code>,{' '}
+          <code className="font-mono">GOOGLE_API_KEY</code>, or any <code className="font-mono">KOVA_SECRET_*</code> in{' '}
+          <strong>AI Studio → Settings → Secrets</strong>, <strong>Vercel → Settings → Environment Variables</strong> (then redeploy), or your local{' '}
+          <code className="font-mono">.env</code> file, and click <strong>Refresh</strong>.
         </span>
       </div>
 
@@ -416,16 +426,19 @@ export function SecretsHubPanel() {
               htmlFor="proxy-endpoint-url"
               className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1"
             >
-              Public HTTPS Endpoint URL
+              Target API Endpoint URL (https:// web address — NOT your API key)
             </label>
             <input
               id="proxy-endpoint-url"
               type="url"
               value={endpointUrl}
               onChange={(e) => setEndpointUrl(e.target.value)}
-              placeholder="https://api.example.com/v1/resource"
+              placeholder="https://openrouter.ai/api/v1/models"
               className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
             />
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+              Auto-fills when you pick a provider above. For OpenRouter/OpenAI/Anthropic chat without typing a URL, use the right-hand LLM Runner.
+            </p>
           </div>
 
           {method !== 'GET' && method !== 'DELETE' && (
@@ -495,7 +508,7 @@ export function SecretsHubPanel() {
             </h3>
           </div>
           <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-            Route a prompt through OpenAI, Anthropic, OpenRouter, Groq, or a custom OpenAI-compatible API whenever its server secret is configured.
+            No Endpoint URL needed — pick OpenRouter, OpenAI, Anthropic, or Groq and send a prompt directly once its key is set in Secrets or Environment Variables.
           </p>
 
           <div>
