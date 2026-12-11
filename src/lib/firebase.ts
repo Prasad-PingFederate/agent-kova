@@ -14,6 +14,7 @@ import {
   getDocFromServer,
   getDocs,
   getFirestore,
+  initializeFirestore,
   limit,
   orderBy,
   query,
@@ -22,6 +23,7 @@ import {
   Timestamp,
   updateDoc,
   where,
+  type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { BLUEPRINT_LIMITS, isValidEntityId, slugifySkillName } from './agentEngine';
@@ -45,10 +47,17 @@ export const SCOPES = [
 ] as const;
 
 const app = initializeApp(firebaseConfig);
-const firestoreDatabaseId =
-  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
-  'ai-studio-549451dc-ffd7-4751-9663-75534c96179b';
-export const db = getFirestore(app, firestoreDatabaseId);
+let dbInstance: Firestore;
+try {
+  dbInstance = initializeFirestore(
+    app,
+    { experimentalAutoDetectLongPolling: true },
+    firebaseConfig.firestoreDatabaseId,
+  );
+} catch {
+  dbInstance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+}
+export const db = dbInstance;
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 for (const scope of SCOPES) {
