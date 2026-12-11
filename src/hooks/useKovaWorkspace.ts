@@ -42,6 +42,11 @@ import {
   readNdjsonAgentStream,
   type LiveActivityState,
 } from '../lib/liveActivity';
+import {
+  DEFAULT_ATTACHMENT_ONLY_PROMPT,
+  sanitizeChatAttachments,
+  toAttachmentRefs,
+} from '../lib/chatAttachments';
 import { runLocalCompaction, runLocalWorkspaceChat } from '../lib/localLlmClient';
 import { createInitialWorkspace, type WorkspaceSnapshot } from '../lib/seedData';
 import type {
@@ -54,6 +59,7 @@ import type {
   AgentSoul,
   AutomationCadence,
   AutomationJob,
+  ChatAttachment,
   CodeAgentResponse,
   CodeVerifyResult,
   ExecutionMode,
@@ -737,14 +743,22 @@ export function useKovaWorkspace() {
       enableWebSearch?: boolean;
       webSearchMode?: WebSearchMode;
       referenceUrls?: string[];
+      attachments?: ChatAttachment[];
       executionMode?: ExecutionMode;
       contextBrief?: string;
     }): Promise<{ ok: boolean; sessionId: string; response?: AgentRunResponse; error?: string }> => {
       const trimmedPrompt = params.prompt.trim();
+      const safeAttachments = sanitizeChatAttachments(params.attachments);
       const targetSessionId = params.sessionId ?? activeSessionId;
-      if (!trimmedPrompt) {
-        return { ok: false, sessionId: targetSessionId, error: 'Enter a mission prompt first.' };
+      if (!trimmedPrompt && safeAttachments.length === 0) {
+        return {
+          ok: false,
+          sessionId: targetSessionId,
+          error: 'Enter a mission prompt or attach a file first.',
+        };
       }
+
+      const effectivePrompt = trimmedPrompt || DEFAULT_ATTACHMENT_ONLY_PROMPT;
 
       setAgentError(null);
       setIsRunningAgent(true);
@@ -755,14 +769,18 @@ export function useKovaWorkspace() {
         sessionId: targetSessionId,
         role: 'user',
         content: trimmedPrompt,
+        attachments: toAttachmentRefs(safeAttachments),
         createdAt: now,
       };
 
       const existingSession = workspace.sessions.find((s) => s.id === targetSessionId);
       const existingMessages = workspace.messagesBySession[targetSessionId] ?? [];
+      const fallbackTitle = safeAttachments.map((a) => a.name).join(', ').slice(0, 72);
       const derivedTitle =
         existingMessages.length === 0
-          ? trimmedPrompt.slice(0, 72) + (trimmedPrompt.length > 72 ? '…' : '')
+          ? trimmedPrompt
+            ? trimmedPrompt.slice(0, 72) + (trimmedPrompt.length > 72 ? '…' : '')
+            : fallbackTitle || 'Attached Files'
           : existingSession?.title ?? 'Autonomous Mission';
 
       setWorkspace((prev) => ({
@@ -821,6 +839,15 @@ export function useKovaWorkspace() {
       setStreamingReply(null);
       setLiveActivity(null);
 
+      const serializedHistory = existingMessages.map((m) => ({
+        role: m.role,
+        content:
+          m.content.trim() ||
+          (m.attachments && m.attachments.length > 0
+            ? `[Attached: ${m.attachments.map((a) => a.name).join(', ')}]`
+            : '…'),
+      }));
+
       try {
         const runtimeConfig = loadLlmRuntimeConfig();
         if (runtimeConfig.engine === 'local_llm') {
@@ -844,8 +871,9 @@ export function useKovaWorkspace() {
             config: runtimeConfig,
             authToken: getLocalAuthToken(),
             soulMarkdown: workspace.soul.soulMarkdown,
-            prompt: trimmedPrompt,
-            history: existingMessages.map((m) => ({ role: m.role, content: m.content })),
+            prompt: effectivePrompt,
+            history: serializedHistory,
+            attachments: safeAttachments.length > 0 ? safeAttachments : undefined,
             contextBrief: params.contextBrief,
             thinkingLevel: params.thinkingLevel ?? workspace.soul.defaultThinkingLevel,
             signal: abortController.signal,
@@ -948,8 +976,8 @@ export function useKovaWorkspace() {
           signal: abortController.signal,
           body: JSON.stringify({
             sessionId: targetSessionId,
-            prompt: trimmedPrompt,
-            history: existingMessages.map((m) => ({ role: m.role, content: m.content })),
+            prompt: effectivePrompt,
+            history: serializedHistory,
             soul: workspace.soul,
             memories: workspace.memories,
             skills: workspace.skills,
@@ -963,6 +991,7 @@ export function useKovaWorkspace() {
               params.webSearchMode ??
               ((params.enableWebSearch ?? workspace.soul.enableWebSearch) ? 'live' : 'off'),
             referenceUrls: params.referenceUrls,
+            attachments: safeAttachments.length > 0 ? safeAttachments : undefined,
             executionMode: params.executionMode ?? 'standard',
             contextBrief: params.contextBrief,
           }),

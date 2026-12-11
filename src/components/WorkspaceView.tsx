@@ -30,6 +30,7 @@ import type {
   AgentMessage,
   AgentSession,
   AgentSkill,
+  ChatAttachment,
   ExecutionMode,
   HarnessEvolutionProposal,
   LlmRuntimeConfig,
@@ -37,6 +38,7 @@ import type {
   ThinkingDepth,
   WebSearchMode,
 } from '../lib/types';
+import { MAX_CHAT_ATTACHMENTS } from '../lib/chatAttachments';
 import { formatActiveModelBadge } from '../lib/localLlm';
 import { getLocalAuthToken, saveLlmRuntimeConfig } from '../lib/llmConfigStore';
 import { pullOllamaModel, type OllamaPullProgress } from '../lib/localLlmClient';
@@ -46,6 +48,12 @@ import { STARTER_MISSIONS } from '../lib/seedData';
 import { formatRelativeDate, sanitizeExternalUrl } from '../lib/agentEngine';
 import { estimateInrCost, formatInrAmount } from '../lib/budgetMath';
 import { ArtifactStudio } from './ArtifactStudio';
+import {
+  ChatAttachmentTrigger,
+  ComposerAttachmentList,
+  MessageAttachmentChips,
+  processDroppedOrPastedFiles,
+} from './ChatAttachmentMenu';
 import { LiveThinkingCard } from './LiveThinkingCard';
 import { MarkdownContent } from './MarkdownContent';
 
@@ -115,6 +123,7 @@ interface WorkspaceViewProps {
     enableWebSearch: boolean;
     webSearchMode: WebSearchMode;
     referenceUrls?: string[];
+    attachments?: ChatAttachment[];
     executionMode: ExecutionMode;
   }) => Promise<unknown>;
 }
@@ -153,6 +162,8 @@ export function WorkspaceView({
   const [urlInput, setUrlInput] = useState('');
   const [urlError, setUrlError] = useState<string | null>(null);
   const [referenceUrls, setReferenceUrls] = useState<string[]>([]);
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [isComposerDragOver, setIsComposerDragOver] = useState(false);
   const [executionMode, setExecutionMode] = useState<ExecutionMode>('standard');
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
   const [expandedThoughts, setExpandedThoughts] = useState<Record<string, boolean>>({});
@@ -260,11 +271,46 @@ export function WorkspaceView({
     }
   };
 
+  const handleAddFiles = async (files: FileList | File[]) => {
+    const { next, errorMessage } = await processDroppedOrPastedFiles(files, attachments);
+    setAttachments(next);
+    if (errorMessage) {
+      setValidationError(errorMessage);
+    } else if (validationError) {
+      setValidationError(null);
+    }
+  };
+
+  const handleCaptureAttachment = (att: ChatAttachment) => {
+    setAttachments((prev) => {
+      if (prev.length >= MAX_CHAT_ATTACHMENTS) {
+        setValidationError(`Maximum ${MAX_CHAT_ATTACHMENTS} files can be attached per message.`);
+        return prev;
+      }
+      setValidationError(null);
+      return [...prev, att];
+    });
+  };
+
+  const handleComposerPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const files: File[] = [];
+    for (const item of Array.from(e.clipboardData?.items ?? [])) {
+      if (item.kind === 'file') {
+        const f = item.getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    if (files.length > 0) {
+      e.preventDefault();
+      void handleAddFiles(files);
+    }
+  };
+
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const cleaned = prompt.trim();
-    if (!cleaned) {
-      setValidationError('Enter a mission or question for Kova to execute.');
+    if (!cleaned && attachments.length === 0) {
+      setValidationError('Enter a mission or attach a file/image for Kova to execute.');
       return;
     }
     if (isRunning) return;
@@ -282,12 +328,15 @@ export function WorkspaceView({
     }
 
     const attached = referenceUrls.length > 0 ? [...referenceUrls] : undefined;
+    const pendingFiles = attachments.length > 0 ? [...attachments] : undefined;
+    setAttachments([]);
     await onSendPrompt({
       prompt: cleaned,
       thinkingLevel,
       enableWebSearch: webSearchMode !== 'off' || Boolean(attached),
       webSearchMode,
       referenceUrls: attached,
+      attachments: pendingFiles,
       executionMode,
     });
   };
@@ -416,7 +465,12 @@ export function WorkspaceView({
                     }
                   >
                     {isUser ? (
-                      <p className="text-[15px] leading-relaxed whitespace-pre-wrap">{msg.content}</p>
+                      <div className="space-y-2">
+                        <MessageAttachmentChips attachments={msg.attachments} />
+                        {msg.content.trim() && (
+                          <p className="text-[15px] leading-relaxed whitespace-pre-wrap">{msg.content}</p>
+                        )}
+                      </div>
                     ) : (
                       <div className="space-y-3.5">
                         {/* Assistant metadata header (zero pills) */}
@@ -1109,7 +1163,36 @@ export function WorkspaceView({
               </div>
             )}
 
-            <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-[#F8F9FA] dark:bg-[#0B0F19] focus-within:border-[#1D4ED8] dark:focus-within:border-[#3B82F6] transition-colors">
+            <div
+              onDragOver={(e) => {
+                if (e.dataTransfer?.types?.includes('Files')) {
+                  e.preventDefault();
+                  setIsComposerDragOver(true);
+                }
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                  setIsComposerDragOver(false);
+                }
+              }}
+              onDrop={(e) => {
+                const files = e.dataTransfer?.files;
+                setIsComposerDragOver(false);
+                if (files && files.length > 0) {
+                  e.preventDefault();
+                  void handleAddFiles(files);
+                }
+              }}
+              className={`rounded-xl border transition-colors ${
+                isComposerDragOver
+                  ? 'border-[#1D4ED8] bg-[#1D4ED8]/5 dark:bg-[#1D4ED8]/10'
+                  : 'border-slate-300 dark:border-slate-700 bg-[#F8F9FA] dark:bg-[#0B0F19] focus-within:border-[#1D4ED8] dark:focus-within:border-[#3B82F6]'
+              }`}
+            >
+              <ComposerAttachmentList
+                attachments={attachments}
+                onRemove={(id) => setAttachments((prev) => prev.filter((item) => item.id !== id))}
+              />
               <textarea
                 aria-label="Mission prompt"
                 value={prompt}
@@ -1117,14 +1200,23 @@ export function WorkspaceView({
                   setPrompt(e.target.value);
                   if (validationError) setValidationError(null);
                 }}
+                onPaste={handleComposerPaste}
                 onKeyDown={handleKeyDown}
                 rows={3}
-                placeholder="Assign a mission to Kova — run Deep Web Research, attach URLs, solve STEM problems, delegate parallel subtasks, or run Harness²…"
+                placeholder="Assign a mission to Kova — upload files or images (+), attach URLs, solve STEM problems, or run Harness²…"
                 className="w-full bg-transparent px-4 pt-3.5 pb-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 resize-none focus:outline-none"
               />
 
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-2.5 pt-1">
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <ChatAttachmentTrigger
+                    attachmentsCount={attachments.length}
+                    disabled={isRunning}
+                    onAddAttachments={handleAddFiles}
+                    onCaptureAttachment={handleCaptureAttachment}
+                    onError={(msg) => setValidationError(msg)}
+                  />
+
                   {/* Execution Strategy Mode */}
                   <div
                     role="group"

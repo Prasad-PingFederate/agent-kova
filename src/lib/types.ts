@@ -189,11 +189,28 @@ export interface CitationLink {
   uri: string;
 }
 
+export type ChatAttachmentKind = 'image' | 'pdf' | 'audio' | 'text' | 'binary';
+
+export interface ChatAttachmentRef {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  kind: ChatAttachmentKind;
+  previewDataUrl?: string;
+}
+
+export interface ChatAttachment extends ChatAttachmentRef {
+  base64Data?: string;
+  textContent?: string;
+}
+
 export interface AgentMessage {
   id: string;
   sessionId: string;
   role: 'user' | 'assistant';
   content: string;
+  attachments?: ChatAttachmentRef[];
   thinkingTrace?: string;
   thinkingLevel?: ThinkingDepth;
   modelUsed?: string;
@@ -326,6 +343,7 @@ export interface AgentRunRequest {
   enableWebSearch: boolean;
   webSearchMode?: WebSearchMode;
   referenceUrls?: string[];
+  attachments?: ChatAttachment[];
   executionMode?: ExecutionMode;
   contextBrief?: string;
 }
@@ -449,6 +467,7 @@ export interface CodeProjectMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  attachments?: ChatAttachmentRef[];
   mode?: CodeAgentMode;
   webSearchMode?: WebSearchMode;
   modelUsed?: string;
@@ -487,6 +506,7 @@ export interface CodeAgentRequest {
   thinkingLevel: ThinkingDepth;
   webSearchMode: WebSearchMode;
   referenceUrls?: string[];
+  attachments?: ChatAttachment[];
   autoRunTests?: boolean;
 }
 

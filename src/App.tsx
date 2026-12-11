@@ -710,6 +710,7 @@ function KovaAppShell() {
                 enableWebSearch,
                 webSearchMode,
                 referenceUrls,
+                attachments,
                 executionMode,
               }) =>
                 runAgentMission({
@@ -719,6 +720,7 @@ function KovaAppShell() {
                   enableWebSearch,
                   webSearchMode,
                   referenceUrls,
+                  attachments,
                   executionMode,
                 })
               }

@@ -35,9 +35,11 @@ import {
   type LocalNetworkPermissionState,
   type ParsedToolCall,
 } from './localLlm.ts';
+import { buildLocalMultimodalPayload } from './chatAttachments.ts';
 import { saveLlmRuntimeConfig } from './llmConfigStore.ts';
 import { describeToolStartAction, type AgentLiveEvent } from './liveActivity.ts';
 import type {
+  ChatAttachment,
   CodeAgentMode,
   CodeAgentResponse,
   CodeVerifyResult,
@@ -50,9 +52,14 @@ import type {
   VirtualProjectFile,
 } from './types.ts';
 
+type OpenAiContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
 interface OpenAiChatMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
-  content: string;
+  content: string | OpenAiContentPart[];
+  ollamaImages?: string[];
   tool_call_id?: string;
   name?: string;
   tool_calls?: Array<{
@@ -60,6 +67,34 @@ interface OpenAiChatMessage {
     type: 'function';
     function: { name: string; arguments: string };
   }>;
+}
+
+function messageContentText(content: string | OpenAiContentPart[]): string {
+  if (typeof content === 'string') return content;
+  return content
+    .map((p) => (p.type === 'text' ? p.text : ''))
+    .filter(Boolean)
+    .join('\n');
+}
+
+function toOpenAiWireMessages(messages: OpenAiChatMessage[]): Array<Record<string, unknown>> {
+  return messages.map((m) => {
+    const { ollamaImages: _omit, ...rest } = m;
+    return rest;
+  });
+}
+
+function toOllamaWireMessages(messages: OpenAiChatMessage[]): Array<Record<string, unknown>> {
+  return messages.map((m) => {
+    const out: Record<string, unknown> = {
+      role: m.role,
+      content: messageContentText(m.content),
+    };
+    if (m.ollamaImages && m.ollamaImages.length > 0) {
+      out.images = m.ollamaImages;
+    }
+    return out;
+  });
 }
 
 const LOCAL_CODE_TOOLS_SCHEMA = [
@@ -619,7 +654,7 @@ async function callLocalChatCompletion(params: {
   const buildBody = (modelId: string, includeTools: boolean): Record<string, unknown> => {
     const body: Record<string, unknown> = {
       model: modelId,
-      messages: params.messages,
+      messages: toOpenAiWireMessages(params.messages),
       temperature: params.config.temperature,
       stream: false,
     };
@@ -688,7 +723,7 @@ async function callLocalChatCompletion(params: {
               targetUrl: candEndpoints.ollamaChatUrl,
               body: {
                 model: activeModel,
-                messages: params.messages.map((m) => ({ role: m.role, content: m.content })),
+                messages: toOllamaWireMessages(params.messages),
                 stream: false,
                 options: { temperature: params.config.temperature },
               },
@@ -783,7 +818,7 @@ async function callLocalChatCompletion(params: {
       if (!res.ok && (res.status === 404 || res.status === 405) && activeEndpoints.ollamaChatUrl) {
         const nativeBody: Record<string, unknown> = {
           model: activeModel,
-          messages: params.messages.map((m) => ({ role: m.role, content: m.content })),
+          messages: toOllamaWireMessages(params.messages),
           stream: false,
           options: { temperature: params.config.temperature },
         };
@@ -862,7 +897,7 @@ async function callLocalChatCompletion(params: {
       toolCalls: finalCalls,
       promptTokens:
         parsedNative.promptTokens ??
-        params.messages.reduce((s, m) => s + estimateTextTokens(m.content), 0),
+        params.messages.reduce((s, m) => s + estimateTextTokens(messageContentText(m.content)), 0),
       outputTokens: parsedNative.outputTokens ?? estimateTextTokens(parsedNative.content),
       resolvedModel: activeModel,
     };
@@ -928,7 +963,7 @@ async function callLocalChatCompletion(params: {
   const promptTokens =
     typeof data.usage?.prompt_tokens === 'number'
       ? data.usage.prompt_tokens
-      : params.messages.reduce((s, m) => s + estimateTextTokens(m.content), 0);
+      : params.messages.reduce((s, m) => s + estimateTextTokens(messageContentText(m.content)), 0);
   const outputTokens =
     typeof data.usage?.completion_tokens === 'number'
       ? data.usage.completion_tokens
@@ -1155,6 +1190,7 @@ export async function runLocalCodeAgent(params: {
   prompt: string;
   files: VirtualProjectFile[];
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  attachments?: ChatAttachment[];
   mode: CodeAgentMode;
   autoRunTests?: boolean;
   onEvent?: (evt: AgentLiveEvent) => void;
@@ -1194,13 +1230,34 @@ export async function runLocalCodeAgent(params: {
     'Always inspect files before editing, keep patches surgical, and explain clearly what you changed.',
   ].join('\n');
 
+  const localAttachments = buildLocalMultimodalPayload({
+    prompt: params.prompt,
+    attachments: params.attachments,
+  });
+
+  const userMessage: OpenAiChatMessage = {
+    role: 'user',
+    content:
+      localAttachments.openaiImageUrls.length > 0 && params.config.provider !== 'ollama'
+        ? [
+            { type: 'text', text: localAttachments.textPrompt },
+            ...localAttachments.openaiImageUrls.map((url) => ({
+              type: 'image_url' as const,
+              image_url: { url },
+            })),
+          ]
+        : localAttachments.textPrompt,
+    ollamaImages:
+      localAttachments.ollamaImages.length > 0 ? localAttachments.ollamaImages : undefined,
+  };
+
   const messages: OpenAiChatMessage[] = [
     { role: 'system', content: systemPrompt },
     ...params.history.slice(-10).map((m) => ({
       role: m.role,
       content: m.content,
     })),
-    { role: 'user', content: params.prompt },
+    userMessage,
   ];
 
   const toolTraces: ToolTraceStep[] = [];
@@ -1558,6 +1615,7 @@ export async function runLocalWorkspaceChat(params: {
   soulMarkdown: string;
   prompt: string;
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  attachments?: ChatAttachment[];
   contextBrief?: string;
   thinkingLevel?: 'LOW' | 'MEDIUM' | 'HIGH' | 'MAX' | string;
   signal?: AbortSignal;
@@ -1576,12 +1634,43 @@ export async function runLocalWorkspaceChat(params: {
     throw new Error(validated.error);
   }
 
+  const localAttachments = buildLocalMultimodalPayload({
+    prompt: params.prompt,
+    attachments: params.attachments,
+  });
+
   const compact = buildCompactLocalChatMessages({
     soulMarkdown: params.soulMarkdown,
-    prompt: params.prompt,
+    prompt: localAttachments.textPrompt,
     history: params.history,
     contextBrief: params.contextBrief,
     thinkingLevel: params.thinkingLevel,
+  });
+
+  const ollamaMessages = compact.messages.map((m, idx) => {
+    const isLastUser = idx === compact.messages.length - 1 && m.role === 'user';
+    return isLastUser && localAttachments.ollamaImages.length > 0
+      ? { role: m.role, content: m.content, images: localAttachments.ollamaImages }
+      : { role: m.role, content: m.content };
+  });
+
+  const openaiMessages: OpenAiChatMessage[] = compact.messages.map((m, idx) => {
+    const isLastUser = idx === compact.messages.length - 1 && m.role === 'user';
+    if (isLastUser && localAttachments.openaiImageUrls.length > 0) {
+      return {
+        role: 'user',
+        content: [
+          { type: 'text', text: m.content },
+          ...localAttachments.openaiImageUrls.map((url) => ({
+            type: 'image_url' as const,
+            image_url: { url },
+          })),
+        ],
+        ollamaImages:
+          localAttachments.ollamaImages.length > 0 ? localAttachments.ollamaImages : undefined,
+      };
+    }
+    return { role: m.role, content: m.content };
   });
 
   const isOllama = params.config.provider === 'ollama';
@@ -1609,7 +1698,7 @@ export async function runLocalWorkspaceChat(params: {
           headers,
           body: JSON.stringify({
             model: modelId,
-            messages: compact.messages,
+            messages: ollamaMessages,
             stream: true,
             keep_alive: compact.keepAlive,
             options: {
@@ -1631,7 +1720,7 @@ export async function runLocalWorkspaceChat(params: {
         headers: buildAuthHeaders(params.authToken),
         body: JSON.stringify({
           model: modelId,
-          messages: compact.messages,
+          messages: toOpenAiWireMessages(openaiMessages),
           temperature: params.config.temperature,
           max_tokens: compact.numPredict,
           stream: true,
@@ -1674,7 +1763,7 @@ export async function runLocalWorkspaceChat(params: {
         if (canUseLoopbackProxy(validated.url)) {
           const fallbackTurn = await callLocalChatCompletion({
             config: params.config,
-            messages: compact.messages,
+            messages: openaiMessages,
             enableTools: false,
             authToken: params.authToken,
           });

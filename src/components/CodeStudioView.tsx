@@ -88,6 +88,7 @@ import { runLocalCodeAgent, runLocalCompaction } from '../lib/localLlmClient';
 import { buildWindowsFixOllamaCorsCmd } from '../lib/windowsDesktopKit';
 import type {
   AgentArtifact,
+  ChatAttachment,
   CodeAgentMode,
   CodeAgentResponse,
   CodeDefect,
@@ -101,6 +102,17 @@ import type {
   VirtualProjectFile,
   WebSearchMode,
 } from '../lib/types';
+import {
+  DEFAULT_ATTACHMENT_ONLY_PROMPT,
+  MAX_CHAT_ATTACHMENTS,
+  toAttachmentRefs,
+} from '../lib/chatAttachments';
+import {
+  ChatAttachmentTrigger,
+  ComposerAttachmentList,
+  MessageAttachmentChips,
+  processDroppedOrPastedFiles,
+} from './ChatAttachmentMenu';
 import { MarkdownContent } from './MarkdownContent';
 
 const PANE_WIDTHS_STORAGE_KEY = 'kova_code_pane_widths_v1';
@@ -1130,10 +1142,35 @@ export function CodeStudioView({
     }
   };
 
+  const [codeAttachments, setCodeAttachments] = useState<ChatAttachment[]>([]);
+  const [isComposerDragOver, setIsComposerDragOver] = useState(false);
+
+  const handleAddCodeAttachments = async (files: FileList | File[]) => {
+    const { next, errorMessage } = await processDroppedOrPastedFiles(files, codeAttachments);
+    setCodeAttachments(next);
+    if (errorMessage) {
+      setAgentError(errorMessage);
+    } else if (agentError) {
+      setAgentError(null);
+    }
+  };
+
+  const handleCaptureCodeAttachment = (att: ChatAttachment) => {
+    setCodeAttachments((prev) => {
+      if (prev.length >= MAX_CHAT_ATTACHMENTS) {
+        setAgentError(`Maximum ${MAX_CHAT_ATTACHMENTS} files can be attached per message.`);
+        return prev;
+      }
+      setAgentError(null);
+      return [...prev, att];
+    });
+  };
+
   const executeCodeAgentPrompt = async (promptText: string, overrideMode?: CodeAgentMode) => {
     const cleaned = promptText.trim();
-    if (!cleaned) {
-      setAgentError('Enter a coding task, slash command (/compact, /fix, /test), or @file mention.');
+    const pendingAttachments = overrideMode ? [] : [...codeAttachments];
+    if (!cleaned && pendingAttachments.length === 0) {
+      setAgentError('Enter a coding task, attach a file/image, use a slash command, or @file mention.');
       return;
     }
     if (isRunningAgent || isCompacting) return;
@@ -1246,8 +1283,9 @@ export function CodeStudioView({
     }
 
     // Resolve @file, @defects, @diff, @repomap mentions
+    const effectiveTaskText = promptToSend || DEFAULT_ATTACHMENT_ONLY_PROMPT;
     const mentions = extractContextMentions({
-      prompt: promptToSend,
+      prompt: effectiveTaskText,
       files: activeProject.files,
       diffs: projectDiffs,
       auditResult,
@@ -1276,12 +1314,16 @@ export function CodeStudioView({
       ),
     );
     setAgentPrompt('');
+    if (!overrideMode) {
+      setCodeAttachments([]);
+    }
 
     const now = new Date().toISOString();
     const userMsg: CodeProjectMessage = {
       id: generateEntityId('cmsg'),
       role: 'user',
       content: cleaned,
+      attachments: toAttachmentRefs(pendingAttachments),
       mode: effectiveMode,
       webSearchMode,
       createdAt: now,
@@ -1290,7 +1332,11 @@ export function CodeStudioView({
     const preRunFiles = activeProject.files.map((f) => ({ ...f }));
     const priorHistory = workingMessages.slice(-8).map((m) => ({
       role: m.role,
-      content: m.content,
+      content:
+        m.content.trim() ||
+        (m.attachments && m.attachments.length > 0
+          ? `[Attached: ${m.attachments.map((a) => a.name).join(', ')}]`
+          : '…'),
     }));
 
     updateActiveProject((proj) => ({
@@ -1310,6 +1356,7 @@ export function CodeStudioView({
           prompt: enrichedPrompt,
           files: preRunFiles,
           history: priorHistory,
+          attachments: pendingAttachments.length > 0 ? pendingAttachments : undefined,
           mode: effectiveMode,
           autoRunTests: true,
           signal: abortController.signal,
@@ -1333,6 +1380,7 @@ export function CodeStudioView({
             thinkingLevel,
             webSearchMode,
             referenceUrls: referenceUrls.length > 0 ? referenceUrls : undefined,
+            attachments: pendingAttachments.length > 0 ? pendingAttachments : undefined,
             autoRunTests: true,
           }),
         });
@@ -2685,7 +2733,10 @@ export function CodeStudioView({
                   }
                 >
                   {isUser ? (
-                    <p className="whitespace-pre-wrap">{msg.content}</p>
+                    <div className="space-y-2">
+                      <MessageAttachmentChips attachments={msg.attachments} />
+                      {msg.content.trim() && <p className="whitespace-pre-wrap">{msg.content}</p>}
+                    </div>
                   ) : (
                     <>
                       <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 pb-1.5 border-b border-slate-200/70 dark:border-slate-800">
@@ -3048,14 +3099,57 @@ export function CodeStudioView({
 
             <form
               onSubmit={(e) => void handleRunCodeAgent(e)}
-              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-[#F8F9FA] dark:bg-[#0B0F19] focus-within:border-[#1D4ED8] transition-colors"
+              onDragOver={(e) => {
+                if (e.dataTransfer?.types?.includes('Files')) {
+                  e.preventDefault();
+                  setIsComposerDragOver(true);
+                }
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                  setIsComposerDragOver(false);
+                }
+              }}
+              onDrop={(e) => {
+                const files = e.dataTransfer?.files;
+                setIsComposerDragOver(false);
+                if (files && files.length > 0) {
+                  e.preventDefault();
+                  void handleAddCodeAttachments(files);
+                }
+              }}
+              className={`rounded-xl border transition-colors ${
+                isComposerDragOver
+                  ? 'border-[#1D4ED8] bg-[#1D4ED8]/5 dark:bg-[#1D4ED8]/10'
+                  : 'border-slate-300 dark:border-slate-700 bg-[#F8F9FA] dark:bg-[#0B0F19] focus-within:border-[#1D4ED8]'
+              }`}
             >
+              <ComposerAttachmentList
+                compact
+                attachments={codeAttachments}
+                onRemove={(id) =>
+                  setCodeAttachments((prev) => prev.filter((item) => item.id !== id))
+                }
+              />
               <textarea
                 aria-label="Coding agent instruction"
                 value={agentPrompt}
                 onChange={(e) => {
                   setAgentPrompt(e.target.value);
                   setPaletteIndex(0);
+                }}
+                onPaste={(e) => {
+                  const files: File[] = [];
+                  for (const item of Array.from(e.clipboardData?.items ?? [])) {
+                    if (item.kind === 'file') {
+                      const f = item.getAsFile();
+                      if (f) files.push(f);
+                    }
+                  }
+                  if (files.length > 0) {
+                    e.preventDefault();
+                    void handleAddCodeAttachments(files);
+                  }
                 }}
                 onKeyDown={(e) => {
                   if (filteredSlashCommands.length > 0) {
@@ -3106,13 +3200,21 @@ export function CodeStudioView({
                 rows={3}
                 placeholder={
                   agentMode === 'plan'
-                    ? 'Type / for commands (/plan, /review, /compact) or @file to inspect (read-only)…'
-                    : 'Type / for commands (/compact, /fix, /test, /model) or @file to ground edits…'
+                    ? 'Type / for commands (/plan, /review, /compact) or attach screenshots/files (+)…'
+                    : 'Type / for commands (/compact, /fix, /test), @file, or attach files/images (+)…'
                 }
                 className="w-full bg-transparent px-3 pt-2.5 pb-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 resize-none focus:outline-none"
               />
             <div className="flex flex-wrap items-center justify-between gap-1.5 px-2.5 pb-2 pt-1">
               <div className="flex flex-wrap items-center gap-1">
+                <ChatAttachmentTrigger
+                  compact
+                  attachmentsCount={codeAttachments.length}
+                  disabled={isRunningAgent}
+                  onAddAttachments={handleAddCodeAttachments}
+                  onCaptureAttachment={handleCaptureCodeAttachment}
+                  onError={(msg) => setAgentError(msg)}
+                />
                 <select
                   aria-label="Coding reasoning depth"
                   value={thinkingLevel}

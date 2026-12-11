@@ -33,6 +33,10 @@ import {
   buildDeterministicCompactionSummary,
   estimateTextTokens,
 } from '../src/lib/contextCompactor.ts';
+import {
+  DEFAULT_ATTACHMENT_ONLY_PROMPT,
+  sanitizeChatAttachments,
+} from '../src/lib/chatAttachments.ts';
 import type { AgentLiveEvent } from '../src/lib/liveActivity.ts';
 import type {
   AgentRunRequest,
@@ -75,7 +79,7 @@ function beginNdjsonStream(req: express.Request, res: express.Response) {
 export function createApiApp(): express.Express {
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '6mb' }));
+  app.use(express.json({ limit: '18mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -117,13 +121,15 @@ export function createApiApp(): express.Express {
   app.post('/api/agent/run', async (req, res) => {
     try {
       const body = req.body as Partial<AgentRunRequest>;
+      const attachments = sanitizeChatAttachments(body?.attachments);
+      const rawPrompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
 
-      if (!body || typeof body.prompt !== 'string' || !body.prompt.trim()) {
-        res.status(400).json({ error: 'A non-empty prompt is required.' });
+      if (!body || (!rawPrompt && attachments.length === 0)) {
+        res.status(400).json({ error: 'A non-empty prompt or file attachment is required.' });
         return;
       }
 
-      if (body.prompt.length > 16000) {
+      if (rawPrompt.length > 16000) {
         res.status(400).json({ error: 'Prompt exceeds maximum length of 16,000 characters.' });
         return;
       }
@@ -158,7 +164,7 @@ export function createApiApp(): express.Express {
 
       const safeRequest: AgentRunRequest = {
         sessionId: typeof body.sessionId === 'string' ? body.sessionId.slice(0, 128) : 'default',
-        prompt: body.prompt.trim(),
+        prompt: rawPrompt || DEFAULT_ATTACHMENT_ONLY_PROMPT,
         history: Array.isArray(body.history)
           ? body.history
               .filter(
@@ -195,6 +201,7 @@ export function createApiApp(): express.Express {
         referenceUrls: Array.isArray(body.referenceUrls)
           ? body.referenceUrls.filter((u): u is string => typeof u === 'string').slice(0, 5)
           : undefined,
+        attachments: attachments.length > 0 ? attachments : undefined,
         executionMode,
         contextBrief:
           typeof body.contextBrief === 'string' && body.contextBrief.trim()
@@ -278,12 +285,14 @@ export function createApiApp(): express.Express {
 
   app.post('/api/agent/stream', async (req, res) => {
     const body = req.body as Partial<AgentRunRequest>;
+    const attachments = sanitizeChatAttachments(body?.attachments);
+    const rawPrompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
 
-    if (!body || typeof body.prompt !== 'string' || !body.prompt.trim()) {
-      res.status(400).json({ error: 'A non-empty prompt is required.' });
+    if (!body || (!rawPrompt && attachments.length === 0)) {
+      res.status(400).json({ error: 'A non-empty prompt or file attachment is required.' });
       return;
     }
-    if (body.prompt.length > 16000) {
+    if (rawPrompt.length > 16000) {
       res.status(400).json({ error: 'Prompt exceeds maximum length of 16,000 characters.' });
       return;
     }
@@ -323,7 +332,7 @@ export function createApiApp(): express.Express {
 
     const safeRequest: AgentRunRequest = {
       sessionId: typeof body.sessionId === 'string' ? body.sessionId.slice(0, 128) : 'default',
-      prompt: body.prompt.trim(),
+      prompt: rawPrompt || DEFAULT_ATTACHMENT_ONLY_PROMPT,
       history: Array.isArray(body.history)
         ? body.history
             .filter(
@@ -360,6 +369,7 @@ export function createApiApp(): express.Express {
       referenceUrls: Array.isArray(body.referenceUrls)
         ? body.referenceUrls.filter((u): u is string => typeof u === 'string').slice(0, 5)
         : undefined,
+      attachments: attachments.length > 0 ? attachments : undefined,
       executionMode,
       contextBrief:
         typeof body.contextBrief === 'string' && body.contextBrief.trim()
@@ -664,11 +674,13 @@ export function createApiApp(): express.Express {
   app.post('/api/code/agent', async (req, res) => {
     try {
       const body = req.body as Partial<CodeAgentRequest>;
-      if (!body || typeof body.prompt !== 'string' || !body.prompt.trim()) {
-        res.status(400).json({ error: 'Provide a coding task or question for Kova Code Agent.' });
+      const attachments = sanitizeChatAttachments(body?.attachments);
+      const rawPrompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
+      if (!body || (!rawPrompt && attachments.length === 0)) {
+        res.status(400).json({ error: 'Provide a coding task or file attachment for Kova Code Agent.' });
         return;
       }
-      if (body.prompt.length > 16000) {
+      if (rawPrompt.length > 16000) {
         res.status(400).json({ error: 'Prompt exceeds maximum length of 16,000 characters.' });
         return;
       }
@@ -701,7 +713,7 @@ export function createApiApp(): express.Express {
           typeof body.projectName === 'string' && body.projectName.trim()
             ? body.projectName.trim().slice(0, 120)
             : 'Kova Code Project',
-        prompt: body.prompt.trim(),
+        prompt: rawPrompt || DEFAULT_ATTACHMENT_ONLY_PROMPT,
         files,
         history: Array.isArray(body.history)
           ? body.history
@@ -725,6 +737,7 @@ export function createApiApp(): express.Express {
         referenceUrls: Array.isArray(body.referenceUrls)
           ? body.referenceUrls.filter((u): u is string => typeof u === 'string').slice(0, 5)
           : undefined,
+        attachments: attachments.length > 0 ? attachments : undefined,
         autoRunTests: body.autoRunTests !== false,
       });
 
@@ -738,11 +751,13 @@ export function createApiApp(): express.Express {
 
   app.post('/api/code/agent/stream', async (req, res) => {
     const body = req.body as Partial<CodeAgentRequest>;
-    if (!body || typeof body.prompt !== 'string' || !body.prompt.trim()) {
-      res.status(400).json({ error: 'Provide a coding task or question for Kova Code Agent.' });
+    const attachments = sanitizeChatAttachments(body?.attachments);
+    const rawPrompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
+    if (!body || (!rawPrompt && attachments.length === 0)) {
+      res.status(400).json({ error: 'Provide a coding task or file attachment for Kova Code Agent.' });
       return;
     }
-    if (body.prompt.length > 16000) {
+    if (rawPrompt.length > 16000) {
       res.status(400).json({ error: 'Prompt exceeds maximum length of 16,000 characters.' });
       return;
     }
@@ -785,7 +800,7 @@ export function createApiApp(): express.Express {
             typeof body.projectName === 'string' && body.projectName.trim()
               ? body.projectName.trim().slice(0, 120)
               : 'Kova Code Project',
-          prompt: body.prompt.trim(),
+          prompt: rawPrompt || DEFAULT_ATTACHMENT_ONLY_PROMPT,
           files,
           history: Array.isArray(body.history)
             ? body.history
@@ -809,6 +824,7 @@ export function createApiApp(): express.Express {
           referenceUrls: Array.isArray(body.referenceUrls)
             ? body.referenceUrls.filter((u): u is string => typeof u === 'string').slice(0, 5)
             : undefined,
+          attachments: attachments.length > 0 ? attachments : undefined,
           autoRunTests: body.autoRunTests !== false,
         },
         { onEvent: stream.emit },

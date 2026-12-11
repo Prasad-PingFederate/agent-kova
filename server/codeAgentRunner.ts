@@ -18,6 +18,7 @@ import {
   normalizeVirtualPath,
 } from '../src/lib/codeDiff.ts';
 import { evaluateExpression } from '../src/lib/safeMath.ts';
+import { buildMultimodalUserParts } from '../src/lib/chatAttachments.ts';
 import { describeToolStartAction, type AgentLiveEvent } from '../src/lib/liveActivity.ts';
 import type {
   CitationLink,
@@ -307,16 +308,15 @@ ${modeDirective}${searchDirective}`;
     parts: [{ text: msg.content.slice(0, 3000) }],
   }));
 
-  const userPromptText =
-    referenceUrls.length > 0
-      ? `${req.prompt.trim()}\n\n[Reference URLs to inspect via URL Context]\n${referenceUrls
-          .map((u) => `- ${u}`)
-          .join('\n')}`
-      : req.prompt.trim();
+  const userParts = buildMultimodalUserParts({
+    prompt: req.prompt,
+    referenceUrls,
+    attachments: req.attachments,
+  }) as Part[];
 
   const contents: Content[] = [
     ...recentHistory,
-    { role: 'user', parts: [{ text: userPromptText }] },
+    { role: 'user', parts: userParts },
   ];
 
   const toolTraces: ToolTraceStep[] = [];
