@@ -27,6 +27,10 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { BLUEPRINT_LIMITS, isValidEntityId, slugifySkillName } from './agentEngine';
+import {
+  formatFirebaseAuthError as formatFirebaseAuthErrorPure,
+  type FormattedAuthError,
+} from './firebaseAuthErrors';
 import type {
   AgentArtifact,
   AgentMessage,
@@ -166,6 +170,16 @@ async function testConnection() {
 
 if (typeof window !== 'undefined') {
   void testConnection();
+}
+
+export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
+export type { FormattedAuthError };
+
+export function formatFirebaseAuthError(
+  error: unknown,
+  currentHostname?: string,
+): FormattedAuthError {
+  return formatFirebaseAuthErrorPure(error, FIREBASE_PROJECT_ID, currentHostname);
 }
 
 export async function signInWithGoogle(): Promise<{

@@ -57,7 +57,7 @@ import {
 import { LiveThinkingCard } from './LiveThinkingCard';
 import { MarkdownContent } from './MarkdownContent';
 
-const EMBLEM_SRC = '/src/assets/images/kova_agent_emblem_1796844536616.jpg';
+const EMBLEM_SRC = '/src/assets/images/agent_kova_logo_1796987745146.jpg';
 
 const DEPTH_OPTIONS: Array<{ value: ThinkingDepth; label: string }> = [
   { value: 'LOW', label: 'Fast' },

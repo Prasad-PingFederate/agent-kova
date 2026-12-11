@@ -172,17 +172,87 @@ export function SoulConfigView({
     URL.revokeObjectURL(url);
   };
 
+  const handleDownloadBrandAsset = async (assetPath: string, filename: string) => {
+    try {
+      const res = await fetch(assetPath);
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      // Fallback to direct anchor download
+      const a = document.createElement('a');
+      a.href = assetPath;
+      a.download = filename;
+      a.click();
+    }
+  };
+
   return (
     <div className="h-full overflow-y-auto px-4 sm:px-8 py-6">
       <div className="max-w-5xl mx-auto space-y-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            Soul & Identity
+            Soul &amp; Identity
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
             Configure Kova’s core persona, operating principles, default reasoning posture, and portable repository exports.
           </p>
         </div>
+
+        {/* Official Brand Logo & Google OAuth Branding Downloads */}
+        <section className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <img
+              src="/agentkova-logo-120x120.png"
+              alt="Agent Kova official logo"
+              referrerPolicy="no-referrer"
+              className="w-14 h-14 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0 object-cover"
+            />
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Agent Kova Brand Logo &amp; OAuth Icon
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                Square PNG ready for Google Cloud Auth Platform Branding (120×120px) and app listings.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                void handleDownloadBrandAsset(
+                  '/agentkova-logo-120x120.png',
+                  'agentkova-logo-120x120.png',
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              Download 120×120 PNG (Google OAuth)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void handleDownloadBrandAsset(
+                  '/pwa-512x512.png',
+                  'agentkova-logo-512x512.png',
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              Download 512×512 PNG
+            </button>
+          </div>
+        </section>
 
         <form onSubmit={handleSave} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Column: Identity & SOUL.md */}

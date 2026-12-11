@@ -6,6 +6,7 @@ import {
   deleteAutomationFromCloud,
   deleteMemoryFromCloud,
   deleteSkillFromCloud,
+  formatFirebaseAuthError,
   getGoogleAccessToken,
   loadUserCloudWorkspace,
   recordAutomationRunToCloud,
@@ -19,6 +20,7 @@ import {
   signInWithGoogle,
   signOutUser,
   subscribeGoogleAccessToken,
+  type FormattedAuthError,
 } from '../lib/firebase';
 import {
   defaultScheduleLabel,
@@ -116,6 +118,7 @@ export function useKovaWorkspace() {
   const [authReady, setAuthReady] = useState(false);
   const [cloudSynced, setCloudSynced] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [authDomainIssue, setAuthDomainIssue] = useState<FormattedAuthError | null>(null);
   const [isRunningAgent, setIsRunningAgent] = useState(false);
   const [runningAutomationId, setRunningAutomationId] = useState<string | null>(null);
   const [agentError, setAgentError] = useState<string | null>(null);
@@ -232,14 +235,23 @@ export function useKovaWorkspace() {
 
   const handleSignIn = useCallback(async (): Promise<string | null> => {
     setSyncNotice(null);
+    setAuthDomainIssue(null);
     try {
       const { accessToken } = await signInWithGoogle();
       return accessToken;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Sign-in cancelled.';
-      setSyncNotice(msg);
+      const formatted = formatFirebaseAuthError(err);
+      if (formatted.isUnauthorizedDomain) {
+        setAuthDomainIssue(formatted);
+      }
+      setSyncNotice(formatted.message);
       return null;
     }
+  }, []);
+
+  const clearSyncNotice = useCallback(() => {
+    setSyncNotice(null);
+    setAuthDomainIssue(null);
   }, []);
 
   const handleSignOut = useCallback(async () => {
@@ -1623,6 +1635,8 @@ export function useKovaWorkspace() {
     authReady,
     cloudSynced,
     syncNotice,
+    authDomainIssue,
+    clearSyncNotice,
     isRunningAgent,
     streamingReply,
     liveActivity,

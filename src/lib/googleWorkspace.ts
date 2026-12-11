@@ -15,6 +15,8 @@ export interface GmailMessageSummary {
   snippet: string;
   bodyText: string;
   unread: boolean;
+  isSent?: boolean;
+  rfcMessageId?: string;
 }
 
 export interface CalendarEventItem {
@@ -91,19 +93,35 @@ export function decodeBase64UrlUtf8(encoded: string): string {
   }
 }
 
+function sanitizeRfcHeaderValue(value?: string): string {
+  return (value ?? '').replace(/[\r\n]+/g, ' ').trim();
+}
+
 export function buildRfc2822RawEmail(input: {
   to: string;
   subject: string;
   body: string;
+  inReplyTo?: string;
+  references?: string;
 }): string {
   const lines = [
-    `To: ${input.to}`,
-    `Subject: ${input.subject}`,
+    `To: ${sanitizeRfcHeaderValue(input.to)}`,
+    `Subject: ${sanitizeRfcHeaderValue(input.subject)}`,
+  ];
+  const inReplyTo = sanitizeRfcHeaderValue(input.inReplyTo);
+  const references = sanitizeRfcHeaderValue(input.references);
+  if (inReplyTo) {
+    lines.push(`In-Reply-To: ${inReplyTo}`);
+  }
+  if (references || inReplyTo) {
+    lines.push(`References: ${references || inReplyTo}`);
+  }
+  lines.push(
     'MIME-Version: 1.0',
     'Content-Type: text/plain; charset="UTF-8"',
     '',
     input.body,
-  ];
+  );
   return encodeBase64UrlUtf8(lines.join('\r\n'));
 }
 
@@ -280,6 +298,7 @@ export async function fetchGmailMessages(
     const headerVal = (name: string) =>
       headers.find((h) => h.name?.toLowerCase() === name.toLowerCase())?.value ?? '';
     const bodyText = extractPlainBodyFromPayload(msg.payload) || msg.snippet || '';
+    const labels = Array.isArray(msg.labelIds) ? msg.labelIds : [];
     return {
       id: msg.id,
       threadId: msg.threadId ?? msg.id,
@@ -289,27 +308,86 @@ export async function fetchGmailMessages(
       date: headerVal('Date') || '',
       snippet: msg.snippet ?? '',
       bodyText: bodyText.slice(0, 8000),
-      unread: Array.isArray(msg.labelIds) && msg.labelIds.includes('UNREAD'),
+      unread: labels.includes('UNREAD'),
+      isSent: labels.includes('SENT'),
+      rfcMessageId: headerVal('Message-ID') || headerVal('Message-Id') || undefined,
+    };
+  });
+}
+
+export async function fetchGmailThread(
+  accessToken: string,
+  threadId: string,
+): Promise<GmailMessageSummary[]> {
+  const cleanId = threadId.trim();
+  if (!cleanId) return [];
+  const data = await googleApiFetch<{
+    id: string;
+    messages?: Array<{
+      id: string;
+      threadId?: string;
+      snippet?: string;
+      labelIds?: string[];
+      payload?: GmailPartPayload & {
+        headers?: Array<{ name?: string; value?: string }>;
+      };
+    }>;
+  }>(accessToken, `${GMAIL_API_BASE}/threads/${encodeURIComponent(cleanId)}?format=full`, {}, 'Gmail');
+
+  return (data.messages ?? []).map((msg) => {
+    const headers = msg.payload?.headers ?? [];
+    const headerVal = (name: string) =>
+      headers.find((h) => h.name?.toLowerCase() === name.toLowerCase())?.value ?? '';
+    const bodyText = extractPlainBodyFromPayload(msg.payload) || msg.snippet || '';
+    const labels = Array.isArray(msg.labelIds) ? msg.labelIds : [];
+    return {
+      id: msg.id,
+      threadId: msg.threadId ?? data.id,
+      subject: headerVal('Subject') || '(No subject)',
+      from: headerVal('From') || 'Unknown sender',
+      to: headerVal('To') || '',
+      date: headerVal('Date') || '',
+      snippet: msg.snippet ?? '',
+      bodyText: bodyText.slice(0, 8000),
+      unread: labels.includes('UNREAD'),
+      isSent: labels.includes('SENT'),
+      rfcMessageId: headerVal('Message-ID') || headerVal('Message-Id') || undefined,
     };
   });
 }
 
 export async function sendGmailMessage(
   accessToken: string,
-  input: { to: string; subject: string; body: string },
+  input: {
+    to: string;
+    subject: string;
+    body: string;
+    threadId?: string;
+    inReplyTo?: string;
+    references?: string;
+  },
 ): Promise<{ id: string; threadId?: string }> {
   const checked = validateEmailComposeInput(input);
   if (!checked.ok || !checked.data) {
     throw new Error(checked.error || 'Invalid email fields.');
   }
-  const raw = buildRfc2822RawEmail(checked.data);
+  const raw = buildRfc2822RawEmail({
+    ...checked.data,
+    inReplyTo: input.inReplyTo,
+    references: input.references,
+  });
+  const payload: { raw: string; threadId?: string } = { raw };
+  const cleanThreadId = (input.threadId ?? '').replace(/[\r\n\s]+/g, '');
+  if (cleanThreadId) {
+    payload.threadId = cleanThreadId;
+  }
   return googleApiFetch<{ id: string; threadId?: string }>(
     accessToken,
     `${GMAIL_API_BASE}/messages/send`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ raw }),
+      body: JSON.stringify(payload),
     },
     'Gmail',
   );

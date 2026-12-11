@@ -688,6 +688,7 @@ export type SalesStage =
   | 'new'
   | 'researched'
   | 'contacted'
+  | 'replied'
   | 'followup'
   | 'meeting'
   | 'won'
@@ -695,10 +696,116 @@ export type SalesStage =
 
 export type SalesOutreachChannel = 'email' | 'followup_1' | 'followup_2' | 'linkedin' | 'call_script';
 
-export type SalesRunAction = 'prospect' | 'research' | 'outreach' | 'objections';
+export type SalesRunAction =
+  | 'prospect'
+  | 'research'
+  | 'outreach'
+  | 'objections'
+  | 'find_emails'
+  | 'analyze_my_site'
+  | 'analyze_reply'
+  | 'qualify'
+  | 'proposal'
+  | 'call_prep';
+
+export type SalesReplyIntent =
+  | 'hot_deal'
+  | 'interested'
+  | 'question'
+  | 'objection'
+  | 'referral'
+  | 'out_of_office'
+  | 'not_interested';
+
+export interface SalesQualificationScorecard {
+  overallScore: number; // 0-100
+  verdict: 'pursue_now' | 'nurture' | 'disqualify';
+  painAndNeed: string;
+  economicBuyer: string;
+  budgetAndRoi: string;
+  timelineAndUrgency: string;
+  championPath: string;
+  competitiveLandscape: string;
+  riskFlags: string[];
+  recommendedClosingMove: string;
+  qualifiedAt: string;
+}
+
+export interface SalesMutualActionStep {
+  step: string;
+  owner: 'Seller' | 'Buyer' | 'Joint';
+  targetWindow: string;
+  completed?: boolean;
+}
+
+export interface SalesProposalDoc {
+  title: string;
+  executiveSummary: string;
+  costOfInaction: string;
+  proposedSolution: string;
+  pricingOptions: Array<{
+    tierName: string;
+    price: string;
+    deliverables: string[];
+  }>;
+  expectedRoi: string;
+  implementationTimeline: string;
+  mutualActionPlan: SalesMutualActionStep[];
+  negotiationGuardrails: string[];
+  closingEmailSubject: string;
+  closingEmailBody: string;
+  generatedAt: string;
+}
+
+export interface SalesCallPlaybook {
+  callObjective: string;
+  permissionOpener: string;
+  discoveryQuestions: string[];
+  valueProofPoints: string[];
+  demoTalkTrack: string[];
+  trialCloseQuestions: string[];
+  nextStepLockIn: string;
+  generatedAt: string;
+}
+
+export interface DiscoveredBusinessEmail {
+  email: string;
+  sourceUrl: string;
+  sourceType: 'mailto' | 'webpage' | 'jsonld' | 'search';
+  label?: string;
+  confidence: 'high' | 'medium';
+}
+
+export interface SalesEmailLogEntry {
+  id: string;
+  direction: 'outbound' | 'inbound';
+  from: string;
+  to: string;
+  subject: string;
+  body: string;
+  snippet?: string;
+  timestamp: string;
+  gmailMessageId?: string;
+  gmailThreadId?: string;
+  rfcMessageId?: string;
+}
+
+export interface SalesReplyAnalysis {
+  intent: SalesReplyIntent;
+  dealTemperature: 'hot' | 'warm' | 'cold';
+  confidence: number;
+  summary: string;
+  buyerNeeds: string[];
+  recommendedStage: SalesStage;
+  nextBestAction: string;
+  suggestedSubject: string;
+  suggestedReplyBody: string;
+  analyzedAt: string;
+}
 
 export interface SalesOfferProfile {
   productName: string;
+  productUrl?: string;
   valueProposition: string;
   targetIcp: string;
   geography: string;
@@ -715,6 +822,7 @@ export interface SalesObjectionCounter {
 
 export interface SalesResearchDossier {
   summary: string;
+  howWeHelp?: string;
   goodPoints: string[];
   gapsAndCons: string[];
   buyingSignals: string[];
@@ -733,6 +841,8 @@ export interface SalesOutreachTouch {
   subject: string;
   body: string;
   sentAt?: string;
+  gmailMessageId?: string;
+  gmailThreadId?: string;
 }
 
 export interface SalesLead {
@@ -743,16 +853,25 @@ export interface SalesLead {
   location: string;
   stage: SalesStage;
   fitScore: number;
+  estimatedDealValue?: string;
   estimatedValueInr?: number;
   contactName?: string;
   contactRole?: string;
   contactEmail?: string;
+  discoveredEmails?: DiscoveredBusinessEmail[];
   contactPageUrl?: string;
   buyingSignalSummary: string;
   notes: string;
   nextFollowUpDate?: string;
   dossier?: SalesResearchDossier;
+  qualification?: SalesQualificationScorecard;
+  proposal?: SalesProposalDoc;
+  callPlaybook?: SalesCallPlaybook;
   outreachSequence: SalesOutreachTouch[];
+  emailHistory?: SalesEmailLogEntry[];
+  lastGmailThreadId?: string;
+  latestReplyAnalysis?: SalesReplyAnalysis;
+  hasUnreadReply?: boolean;
   sources: CitationLink[];
   createdAt: string;
   updatedAt: string;
@@ -762,12 +881,21 @@ export interface SalesRunResponse {
   action: SalesRunAction;
   leads?: Array<Omit<SalesLead, 'id' | 'stage' | 'notes' | 'outreachSequence' | 'createdAt' | 'updatedAt'>>;
   dossier?: SalesResearchDossier;
+  qualification?: SalesQualificationScorecard;
+  proposal?: SalesProposalDoc;
+  callPlaybook?: SalesCallPlaybook;
   outreachSequence?: SalesOutreachTouch[];
   objections?: SalesObjectionCounter[];
+  discoveredEmails?: DiscoveredBusinessEmail[];
+  contactPageUrl?: string;
+  crawledPages?: string[];
+  suggestedOffer?: Partial<SalesOfferProfile>;
+  replyAnalysis?: SalesReplyAnalysis;
   sources: CitationLink[];
   modelUsed: string;
   durationMs: number;
   tokenUsage?: TokenUsageSummary;
 }
+
 
 

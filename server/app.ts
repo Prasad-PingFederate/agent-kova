@@ -1023,14 +1023,28 @@ export function createApiApp(): express.Express {
     }
   });
 
-  // Grounded Autonomous Sales Agent (Live Prospecting, Website Pros/Cons Research, Outreach & Objections)
+  // Grounded Autonomous Sales Agent (Site Analysis, Email Crawler, Prospecting, Research, Outreach & Reply Closer)
   app.post('/api/sales/run', async (req, res) => {
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
-      const validActions = new Set(['prospect', 'research', 'outreach', 'objections']);
+      const validActions = new Set([
+        'prospect',
+        'research',
+        'outreach',
+        'objections',
+        'find_emails',
+        'analyze_my_site',
+        'analyze_reply',
+        'qualify',
+        'proposal',
+        'call_prep',
+      ]);
       const action = String(body.action ?? '').trim();
       if (!validActions.has(action)) {
-        res.status(400).json({ error: 'Invalid sales action. Use prospect, research, outreach, or objections.' });
+        res.status(400).json({
+          error:
+            'Invalid sales action. Use prospect, research, outreach, objections, find_emails, analyze_my_site, analyze_reply, qualify, proposal, or call_prep.',
+        });
         return;
       }
 
@@ -1040,13 +1054,14 @@ export function createApiApp(): express.Express {
 
       const offer = {
         productName: String(rawOffer.productName ?? 'Our Product').trim().slice(0, 160),
+        productUrl: String(rawOffer.productUrl ?? '').trim().slice(0, 240) || undefined,
         valueProposition: String(rawOffer.valueProposition ?? '').trim().slice(0, 500),
         targetIcp: String(rawOffer.targetIcp ?? '').trim().slice(0, 300),
         geography: String(rawOffer.geography ?? 'Global').trim().slice(0, 120),
         pricePoint: String(rawOffer.pricePoint ?? '').trim().slice(0, 120),
         senderName: String(rawOffer.senderName ?? '').trim().slice(0, 80),
         senderRole: String(rawOffer.senderRole ?? '').trim().slice(0, 80),
-        bookingLink: String(rawOffer.bookingLink ?? '').trim().slice(0, 200),
+        bookingLink: String(rawOffer.bookingLink ?? '').trim().slice(0, 240),
       };
 
       const rawTone = String(body.tone ?? 'consultative').trim();
@@ -1055,8 +1070,12 @@ export function createApiApp(): express.Express {
         : 'consultative') as 'consultative' | 'direct' | 'executive' | 'friendly';
 
       const rawWebsiteUrl = typeof body.websiteUrl === 'string' ? body.websiteUrl.slice(0, 400) : undefined;
-      if (action === 'research') {
-        const candidateUrl = rawWebsiteUrl || String((body.lead as Record<string, unknown> | undefined)?.websiteUrl ?? '');
+      if (action === 'research' || action === 'find_emails' || action === 'analyze_my_site') {
+        const candidateUrl =
+          rawWebsiteUrl ||
+          (action === 'analyze_my_site'
+            ? offer.productUrl ?? ''
+            : String((body.lead as Record<string, unknown> | undefined)?.websiteUrl ?? ''));
         const urlCheck = validatePublicWebsiteUrl(candidateUrl);
         if (!urlCheck.ok) {
           res.status(400).json({ error: urlCheck.error });
@@ -1065,13 +1084,28 @@ export function createApiApp(): express.Express {
       }
 
       const result = await runSalesAgentAction({
-        action: action as 'prospect' | 'research' | 'outreach' | 'objections',
+        action: action as
+          | 'prospect'
+          | 'research'
+          | 'outreach'
+          | 'objections'
+          | 'find_emails'
+          | 'analyze_my_site'
+          | 'analyze_reply'
+          | 'qualify'
+          | 'proposal'
+          | 'call_prep',
         offer,
         query: typeof body.query === 'string' ? body.query.slice(0, 500) : undefined,
+        industry: typeof body.industry === 'string' ? body.industry.slice(0, 120) : undefined,
         websiteUrl: rawWebsiteUrl,
         lead: body.lead && typeof body.lead === 'object' ? (body.lead as Record<string, unknown>) : undefined,
         tone,
         maxLeads: typeof body.maxLeads === 'number' ? body.maxLeads : undefined,
+        replyText: typeof body.replyText === 'string' ? body.replyText.slice(0, 6000) : undefined,
+        replySubject: typeof body.replySubject === 'string' ? body.replySubject.slice(0, 220) : undefined,
+        replyFrom: typeof body.replyFrom === 'string' ? body.replyFrom.slice(0, 180) : undefined,
+        threadSummary: typeof body.threadSummary === 'string' ? body.threadSummary.slice(0, 4000) : undefined,
       });
 
       res.json(result);

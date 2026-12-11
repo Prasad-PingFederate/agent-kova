@@ -1,157 +1,342 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
-  Briefcase,
+  ArrowRight,
+  AtSign,
   CalendarClock,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Download,
   ExternalLink,
-  FileText,
   Globe,
+  Inbox,
   Loader2,
   Mail,
-  MessageSquare,
-  Phone,
   Plus,
+  RefreshCw,
   Search,
   Send,
   ShieldAlert,
-  SlidersHorizontal,
   Sparkles,
-  ThumbsUp,
   Trash2,
-  TrendingUp,
+  X,
+  Zap,
 } from 'lucide-react';
+import type { FormattedAuthError } from '../lib/firebase';
+import { GoogleTasksAuthError } from '../lib/googleTasks';
+import {
+  fetchGmailMessages,
+  sendGmailMessage,
+  type GmailMessageSummary,
+} from '../lib/googleWorkspace';
 import {
   buildGmailComposeUrl,
   buildMailtoUrl,
   computePipelineMetrics,
+  computeRevenueForecast,
+  computeVeteranNextActions,
+  DEFAULT_SALES_OFFER,
   exportSalesLeadsToCsv,
+  extractSenderEmail,
+  INDUSTRY_SALES_PLAYBOOKS,
+  matchGmailMessagesToLeads,
   mergeDiscoveredLeads,
   SALES_STAGES,
+  sanitizeEmailAddress,
   validatePublicWebsiteUrl,
 } from '../lib/salesEngine';
-import { loadSalesWorkspace, saveSalesWorkspace } from '../lib/salesStore';
 import type {
   AutomationCadence,
+  DiscoveredBusinessEmail,
+  SalesEmailLogEntry,
   SalesLead,
   SalesOfferProfile,
   SalesOutreachTouch,
   SalesRunResponse,
   SalesStage,
 } from '../lib/types';
+import { GoogleSignInButton } from './GoogleSignInButton';
+import {
+  SalesConfirmSendModal,
+  type PendingEmailSendItem,
+} from './sales/SalesConfirmSendModal';
+import { SalesDealRoomPanel } from './sales/SalesDealRoomPanel';
+import { SalesOfferPanel } from './sales/SalesOfferPanel';
+import { SalesReplyInboxPanel } from './sales/SalesReplyInboxPanel';
+
+const SALES_OFFER_KEY = 'kova_sales_offer_v2';
+const SALES_LEADS_KEY = 'kova_sales_leads_v2';
+const LEGACY_OFFER_KEY = 'kova_sales_offer_v1';
+const LEGACY_LEADS_KEY = 'kova_sales_leads_v1';
 
 interface SalesAgentViewProps {
+  googleAccessToken?: string | null;
+  userEmail?: string;
+  authDomainIssue?: FormattedAuthError | null;
+  onRequestGoogleSignIn?: () => Promise<string | null>;
+  onClearGoogleToken?: () => void;
   externalNewLeadTrigger?: number;
   onAddFollowUpAutomation?: (input: {
     name: string;
     prompt: string;
     cadence: AutomationCadence;
     scheduleLabel: string;
-    autoRun?: boolean;
-  }) => void;
+  }) => { ok: boolean; error?: string };
   onSendToWorkspace?: (prompt: string, contextBrief: string) => void;
 }
 
-type DetailTab = 'research' | 'outreach' | 'objections' | 'playbook';
+type WorkspaceTab = 'research' | 'outreach' | 'closing' | 'replies' | 'offer';
 type OutreachTone = 'consultative' | 'direct' | 'executive' | 'friendly';
 
-const STAGE_BADGE_STYLE: Record<SalesStage, string> = {
-  new: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-  researched: 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300',
-  contacted: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300',
-  followup: 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300',
-  meeting: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300',
-  won: 'bg-emerald-600 text-white',
-  lost: 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300',
-};
+function loadStoredOffer(): SalesOfferProfile {
+  try {
+    const raw =
+      window.localStorage.getItem(SALES_OFFER_KEY) ??
+      window.localStorage.getItem(LEGACY_OFFER_KEY);
+    if (!raw) return DEFAULT_SALES_OFFER;
+    const parsed = JSON.parse(raw) as Partial<SalesOfferProfile>;
+    // Scrub any legacy personal defaults cleanly
+    const cleanSender =
+      parsed.senderName && /^prasad$/i.test(parsed.senderName.trim()) ? '' : parsed.senderName ?? '';
+    const cleanPrice =
+      parsed.pricePoint && /25,000/.test(parsed.pricePoint)
+        ? DEFAULT_SALES_OFFER.pricePoint
+        : parsed.pricePoint ?? DEFAULT_SALES_OFFER.pricePoint;
+    return {
+      ...DEFAULT_SALES_OFFER,
+      ...parsed,
+      senderName: cleanSender,
+      pricePoint: cleanPrice,
+    };
+  } catch {
+    return DEFAULT_SALES_OFFER;
+  }
+}
 
-const QUICK_PROSPECT_SEARCHES = [
-  'B2B SaaS startups in India hiring software & QA engineers',
-  'Fast-growing fintech payment platforms in US and Europe',
-  'Mid-market e-commerce brands scaling customer automation',
-];
+function loadStoredLeads(): SalesLead[] {
+  try {
+    const raw =
+      window.localStorage.getItem(SALES_LEADS_KEY) ??
+      window.localStorage.getItem(LEGACY_LEADS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SalesLead[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function defaultFollowUpDate(daysFromNow = 3): string {
+  const dt = new Date(Date.now() + daysFromNow * 24 * 60 * 60 * 1000);
+  return dt.toISOString().slice(0, 10);
+}
+
+function stageTextClass(stage: SalesStage): string {
+  switch (stage) {
+    case 'won':
+    case 'meeting':
+      return 'text-emerald-700 dark:text-emerald-400';
+    case 'replied':
+      return 'text-[#1D4ED8] dark:text-[#60A5FA]';
+    case 'contacted':
+    case 'followup':
+      return 'text-amber-700 dark:text-amber-400';
+    case 'lost':
+      return 'text-red-600 dark:text-red-400';
+    default:
+      return 'text-slate-600 dark:text-slate-400';
+  }
+}
 
 export function SalesAgentView({
+  googleAccessToken,
+  userEmail,
+  authDomainIssue,
+  onRequestGoogleSignIn,
+  onClearGoogleToken,
   externalNewLeadTrigger = 0,
   onAddFollowUpAutomation,
   onSendToWorkspace,
 }: SalesAgentViewProps) {
-  const initialData = useMemo(() => loadSalesWorkspace(), []);
-  const [offer, setOffer] = useState<SalesOfferProfile>(initialData.offer);
-  const [leads, setLeads] = useState<SalesLead[]>(initialData.leads);
-  const [selectedLeadId, setSelectedLeadId] = useState<string | null>(
-    initialData.leads[0]?.id ?? null,
-  );
-  const [activeTab, setActiveTab] = useState<DetailTab>('research');
-  const [showOfferEditor, setShowOfferEditor] = useState<boolean>(initialData.leads.length === 0);
+  const [offer, setOffer] = useState<SalesOfferProfile>(() => loadStoredOffer());
+  const [leads, setLeads] = useState<SalesLead[]>(() => loadStoredLeads());
+  const [selectedLeadId, setSelectedLeadId] = useState<string | null>(() => loadStoredLeads()[0]?.id ?? null);
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('research');
 
-  // Left-pane prospecting & URL audit inputs
+  // Discovery & filters
+  const [selectedIndustryId, setSelectedIndustryId] = useState('any');
   const [prospectQuery, setProspectQuery] = useState('');
-  const [prospectCount, setProspectCount] = useState<number>(5);
+  const [prospectCount, setProspectCount] = useState(5);
   const [directUrlInput, setDirectUrlInput] = useState('');
-  const [directCompanyInput, setDirectCompanyInput] = useState('');
-  const [stageFilter, setStageFilter] = useState<'all' | SalesStage>('all');
   const [searchFilter, setSearchFilter] = useState('');
+  const [stageFilter, setStageFilter] = useState<'all' | SalesStage>('all');
+  const [showActionDesk, setShowActionDesk] = useState(true);
+  const [domainCopied, setDomainCopied] = useState(false);
 
-  // Right-pane outreach & objection controls
+  // Outreach composer
   const [tone, setTone] = useState<OutreachTone>('consultative');
-  const [customObjectionQuery, setCustomObjectionQuery] = useState('');
+  const [selectedTouchId, setSelectedTouchId] = useState<string | null>(null);
+  const [composeTo, setComposeTo] = useState('');
+  const [composeSubject, setComposeSubject] = useState('');
+  const [composeBody, setComposeBody] = useState('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Async action states
   const [runningAction, setRunningAction] = useState<
-    null | 'prospect' | 'research' | 'outreach' | 'objections'
+    | null
+    | 'prospect'
+    | 'research'
+    | 'find_emails'
+    | 'outreach'
+    | 'objections'
+    | 'analyze_my_site'
+    | 'analyze_reply'
+    | 'sync_gmail'
+    | 'qualify'
+    | 'proposal'
+    | 'call_prep'
+    | 'full_prep'
   >(null);
   const [statusNotice, setStatusNotice] = useState<{ ok: boolean; text: string } | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [customObjectionInput, setCustomObjectionInput] = useState('');
+
+  // Gmail & Confirmation Modal
+  const [pendingSendItems, setPendingSendItems] = useState<PendingEmailSendItem[] | null>(null);
+  const [sendingGmail, setSendingGmail] = useState(false);
+  const [unmatchedInbox, setUnmatchedInbox] = useState<GmailMessageSummary[]>([]);
+
+  const directUrlRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    saveSalesWorkspace({ offer, leads });
-  }, [offer, leads]);
+    try {
+      window.localStorage.setItem(SALES_OFFER_KEY, JSON.stringify(offer));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [offer]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SALES_LEADS_KEY, JSON.stringify(leads));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [leads]);
 
   useEffect(() => {
     if (externalNewLeadTrigger > 0) {
-      setShowOfferEditor(true);
-      const urlEl = document.getElementById('sales-direct-url-input');
-      urlEl?.focus();
+      directUrlRef.current?.focus();
     }
   }, [externalNewLeadTrigger]);
 
   const selectedLead = useMemo(
-    () => leads.find((l) => l.id === selectedLeadId) ?? null,
+    () => leads.find((l) => l.id === selectedLeadId) ?? leads[0] ?? null,
     [leads, selectedLeadId],
   );
 
-  const metrics = useMemo(() => computePipelineMetrics(leads), [leads]);
+  // Keep outreach composer synced when lead or selected touch changes
+  useEffect(() => {
+    if (!selectedLead) {
+      setComposeTo('');
+      setComposeSubject('');
+      setComposeBody('');
+      setSelectedTouchId(null);
+      return;
+    }
+    setComposeTo(selectedLead.contactEmail ?? '');
+    const emailTouches = selectedLead.outreachSequence.filter(
+      (t) => t.channel === 'email' || t.channel === 'followup_1' || t.channel === 'followup_2',
+    );
+    const chosen =
+      emailTouches.find((t) => t.id === selectedTouchId) ??
+      emailTouches[0] ??
+      selectedLead.outreachSequence[0] ??
+      null;
+    if (chosen) {
+      setSelectedTouchId(chosen.id);
+      setComposeSubject(chosen.subject || `Quick idea for ${selectedLead.companyName}`);
+      setComposeBody(chosen.body);
+    } else {
+      setSelectedTouchId(null);
+      setComposeSubject(`Quick idea for ${selectedLead.companyName}`);
+      setComposeBody('');
+    }
+  }, [selectedLead?.id, selectedLead?.contactEmail, selectedLead?.outreachSequence.length]);
 
   const filteredLeads = useMemo(() => {
     const q = searchFilter.trim().toLowerCase();
-    return leads.filter((l) => {
-      if (stageFilter !== 'all' && l.stage !== stageFilter) return false;
+    return leads.filter((lead) => {
+      if (stageFilter !== 'all' && lead.stage !== stageFilter) return false;
       if (!q) return true;
       return (
-        l.companyName.toLowerCase().includes(q) ||
-        l.websiteUrl.toLowerCase().includes(q) ||
-        l.industry.toLowerCase().includes(q) ||
-        l.location.toLowerCase().includes(q)
+        lead.companyName.toLowerCase().includes(q) ||
+        lead.websiteUrl.toLowerCase().includes(q) ||
+        lead.industry.toLowerCase().includes(q) ||
+        (lead.contactEmail ?? '').toLowerCase().includes(q)
       );
     });
-  }, [leads, stageFilter, searchFilter]);
+  }, [leads, searchFilter, stageFilter]);
+
+  const activeIndustry = useMemo(
+    () =>
+      INDUSTRY_SALES_PLAYBOOKS.find((p) => p.id === selectedIndustryId) ??
+      INDUSTRY_SALES_PLAYBOOKS[0],
+    [selectedIndustryId],
+  );
+
+  const metrics = useMemo(() => computePipelineMetrics(leads), [leads]);
+  const forecast = useMemo(() => computeRevenueForecast(leads), [leads]);
+  const nextActions = useMemo(() => computeVeteranNextActions(leads), [leads]);
+
+  const handleSelectIndustry = (industryId: string) => {
+    const prevPlaybook = INDUSTRY_SALES_PLAYBOOKS.find((p) => p.id === selectedIndustryId);
+    const nextPlaybook =
+      INDUSTRY_SALES_PLAYBOOKS.find((p) => p.id === industryId) ?? INDUSTRY_SALES_PLAYBOOKS[0];
+    setSelectedIndustryId(nextPlaybook.id);
+    const currentTrimmed = prospectQuery.trim();
+    const isUsingPresetOrEmpty =
+      !currentTrimmed ||
+      (prevPlaybook && currentTrimmed === prevPlaybook.searchTemplate) ||
+      INDUSTRY_SALES_PLAYBOOKS.some((p) => p.searchTemplate && p.searchTemplate === currentTrimmed);
+    if (isUsingPresetOrEmpty && nextPlaybook.searchTemplate) {
+      setProspectQuery(nextPlaybook.searchTemplate);
+    }
+  };
+
+  const readyToBatchSend = useMemo(() => {
+    const items: PendingEmailSendItem[] = [];
+    for (const lead of leads) {
+      if (lead.stage === 'lost' || lead.stage === 'won') continue;
+      const to = sanitizeEmailAddress(lead.contactEmail);
+      if (!to) continue;
+      const firstUnsent = lead.outreachSequence.find(
+        (t) =>
+          (t.channel === 'email' || t.channel === 'followup_1' || t.channel === 'followup_2') &&
+          !t.sentAt &&
+          t.subject.trim() &&
+          t.body.trim(),
+      );
+      if (!firstUnsent) continue;
+      items.push({
+        leadId: lead.id,
+        companyName: lead.companyName,
+        to,
+        subject: firstUnsent.subject,
+        body: firstUnsent.body,
+        touchId: firstUnsent.id,
+      });
+    }
+    return items;
+  }, [leads]);
 
   const updateLead = (leadId: string, updater: (prev: SalesLead) => SalesLead) => {
     setLeads((prev) =>
-      prev.map((item) =>
-        item.id === leadId ? { ...updater(item), updatedAt: new Date().toISOString() } : item,
+      prev.map((l) =>
+        l.id === leadId ? { ...updater(l), updatedAt: new Date().toISOString() } : l,
       ),
     );
-  };
-
-  const handleCopy = (key: string, text: string) => {
-    navigator.clipboard?.writeText(text).catch(() => {});
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 1800);
   };
 
   const callSalesApi = async (payload: Record<string, unknown>): Promise<SalesRunResponse> => {
@@ -162,15 +347,49 @@ export function SalesAgentView({
     });
     const data = (await res.json().catch(() => ({}))) as SalesRunResponse & { error?: string };
     if (!res.ok) {
-      throw new Error(data.error || `Sales agent request failed (${res.status}).`);
+      throw new Error(data.error || `Sales Agent request failed (${res.status}).`);
     }
     return data;
   };
 
-  const handleFindRealLeads = async (overrideQuery?: string) => {
-    const query = (overrideQuery ?? prospectQuery).trim() || offer.targetIcp.trim();
-    if (!query) {
-      setStatusNotice({ ok: false, text: 'Enter a target market or ICP search query first.' });
+  const handleAnalyzeMySite = async (siteUrl: string) => {
+    setRunningAction('analyze_my_site');
+    setStatusNotice(null);
+    try {
+      const result = await callSalesApi({
+        action: 'analyze_my_site',
+        offer,
+        websiteUrl: siteUrl,
+      });
+      if (result.suggestedOffer) {
+        setOffer((prev) => ({
+          ...prev,
+          ...Object.fromEntries(
+            Object.entries(result.suggestedOffer ?? {}).filter(([, v]) => Boolean(v)),
+          ),
+        }));
+      }
+      setStatusNotice({
+        ok: true,
+        text: `Learned your product positioning and site link from ${siteUrl} (${(result.durationMs / 1000).toFixed(1)}s).`,
+      });
+    } catch (err) {
+      setStatusNotice({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Unable to analyze your website.',
+      });
+    } finally {
+      setRunningAction(null);
+    }
+  };
+
+  const handleFindRealLeads = async () => {
+    const q = prospectQuery.trim() || offer.targetIcp;
+    if (!q) {
+      setStatusNotice({
+        ok: false,
+        text: 'Describe your target businesses (e.g. "B2B SaaS startups in US needing automated QA") or configure My Product & Site first.',
+      });
       return;
     }
     setRunningAction('prospect');
@@ -179,31 +398,75 @@ export function SalesAgentView({
       const result = await callSalesApi({
         action: 'prospect',
         offer,
-        query,
+        query: q,
+        industry: activeIndustry.id !== 'any' ? activeIndustry.label : undefined,
         maxLeads: prospectCount,
       });
-      const discovered = result.leads ?? [];
-      if (discovered.length === 0) {
+      const incoming = result.leads ?? [];
+      if (incoming.length === 0) {
         setStatusNotice({
           ok: false,
-          text: 'No verifiable public companies matched that query. Try broadening the industry or region.',
+          text: 'No verifiable public businesses matched that query. Try broadening the industry or region.',
         });
         return;
       }
-      const { nextLeads, addedCount } = mergeDiscoveredLeads(leads, discovered);
-      setLeads(nextLeads);
-      if (nextLeads.length > 0) {
-        setSelectedLeadId(nextLeads[0].id);
-        setShowOfferEditor(false);
+      const merged = mergeDiscoveredLeads(leads, incoming);
+      setLeads(merged.nextLeads);
+      if (merged.nextLeads[0]) {
+        setSelectedLeadId(merged.nextLeads[0].id);
+        setActiveTab('research');
       }
+      const emailsFoundCount = incoming.filter((l) => Boolean(l.contactEmail)).length;
       setStatusNotice({
         ok: true,
-        text: `Found ${discovered.length} real companies via live web search (${addedCount} newly added to CRM).`,
+        text: `Found ${merged.addedCount} new ${merged.addedCount === 1 ? 'company' : 'companies'} (${emailsFoundCount} with public business emails extracted automatically).`,
       });
     } catch (err) {
       setStatusNotice({
         ok: false,
-        text: err instanceof Error ? err.message : 'Live prospecting failed.',
+        text: err instanceof Error ? err.message : 'Lead discovery failed.',
+      });
+    } finally {
+      setRunningAction(null);
+    }
+  };
+
+  const handleFindEmailsForLead = async (targetLead: SalesLead) => {
+    setRunningAction('find_emails');
+    setStatusNotice(null);
+    try {
+      const result = await callSalesApi({
+        action: 'find_emails',
+        offer,
+        websiteUrl: targetLead.websiteUrl,
+        lead: targetLead,
+      });
+      const found = result.discoveredEmails ?? [];
+      updateLead(targetLead.id, (prev) => {
+        const merged = new Map<string, DiscoveredBusinessEmail>();
+        for (const e of found) merged.set(e.email, e);
+        for (const e of prev.discoveredEmails ?? []) {
+          if (!merged.has(e.email)) merged.set(e.email, e);
+        }
+        const list = Array.from(merged.values());
+        return {
+          ...prev,
+          contactEmail: prev.contactEmail || list[0]?.email,
+          discoveredEmails: list,
+          contactPageUrl: prev.contactPageUrl || result.contactPageUrl,
+        };
+      });
+      setStatusNotice({
+        ok: true,
+        text:
+          found.length > 0
+            ? `Found ${found.length} public business ${found.length === 1 ? 'email' : 'emails'} across ${result.crawledPages?.length || 1} page(s) for ${targetLead.companyName}.`
+            : `Crawled ${targetLead.websiteUrl} — no public email address was published on their pages. Check their contact page link or enter a recipient email manually.`,
+      });
+    } catch (err) {
+      setStatusNotice({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Business email scan failed.',
       });
     } finally {
       setRunningAction(null);
@@ -223,17 +486,29 @@ export function SalesAgentView({
       if (!result.dossier) {
         throw new Error('Website research did not return a structured dossier.');
       }
-      updateLead(targetLead.id, (prev) => ({
-        ...prev,
-        industry: prev.industry === 'Pending Research' ? 'Researched Account' : prev.industry,
-        dossier: result.dossier,
-        stage: prev.stage === 'new' ? 'researched' : prev.stage,
-        sources: result.sources.length > 0 ? result.sources : prev.sources,
-      }));
+      const found = result.discoveredEmails ?? [];
+      updateLead(targetLead.id, (prev) => {
+        const merged = new Map<string, DiscoveredBusinessEmail>();
+        for (const e of found) merged.set(e.email, e);
+        for (const e of prev.discoveredEmails ?? []) {
+          if (!merged.has(e.email)) merged.set(e.email, e);
+        }
+        const list = Array.from(merged.values());
+        return {
+          ...prev,
+          industry: prev.industry === 'Pending Research' ? 'Researched Account' : prev.industry,
+          contactEmail: prev.contactEmail || list[0]?.email,
+          discoveredEmails: list,
+          contactPageUrl: prev.contactPageUrl || result.contactPageUrl,
+          dossier: result.dossier,
+          stage: prev.stage === 'new' ? 'researched' : prev.stage,
+          sources: result.sources.length > 0 ? result.sources : prev.sources,
+        };
+      });
       setActiveTab('research');
       setStatusNotice({
         ok: true,
-        text: `Completed Pros vs Cons website research for ${targetLead.companyName} (${(result.durationMs / 1000).toFixed(1)}s).`,
+        text: `Researched ${targetLead.companyName} (${found.length} business ${found.length === 1 ? 'email' : 'emails'} found, ${(result.durationMs / 1000).toFixed(1)}s).`,
       });
     } catch (err) {
       setStatusNotice({
@@ -245,19 +520,17 @@ export function SalesAgentView({
     }
   };
 
-  const handleAddAndResearchUrl = async (e: React.FormEvent) => {
+  const handleAddCompanyWebsite = async (e: React.FormEvent, skipAutoResearch = false) => {
     e.preventDefault();
     const check = validatePublicWebsiteUrl(directUrlInput);
     if (!check.ok) {
       setStatusNotice({ ok: false, text: check.error });
       return;
     }
-    const label =
-      directCompanyInput.trim() ||
-      check.domain
-        .split('.')[0]
-        .replace(/[-_]/g, ' ')
-        .replace(/\b\w/g, (c) => c.toUpperCase());
+    const label = check.domain
+      .split('.')[0]
+      .replace(/[-_]/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase());
 
     const existing = leads.find((l) => {
       const existingCheck = validatePublicWebsiteUrl(l.websiteUrl);
@@ -278,9 +551,11 @@ export function SalesAgentView({
         location: offer.geography || 'Global',
         stage: 'new',
         fitScore: 80,
-        buyingSignalSummary: 'Added manually for website Pros vs Cons analysis.',
+        buyingSignalSummary: 'Added directly for business email discovery and product-fit outreach.',
         notes: '',
         outreachSequence: [],
+        discoveredEmails: [],
+        emailHistory: [],
         sources: [],
         createdAt: now,
         updatedAt: now,
@@ -290,9 +565,15 @@ export function SalesAgentView({
     }
 
     setDirectUrlInput('');
-    setDirectCompanyInput('');
-    setShowOfferEditor(false);
-    await handleResearchLead(target);
+    setActiveTab('research');
+    if (!skipAutoResearch) {
+      await handleResearchLead(target);
+    } else {
+      setStatusNotice({
+        ok: true,
+        text: `Added ${target.companyName} (${target.websiteUrl}). Click "Scan Emails" or "Research Site" to enrich.`,
+      });
+    }
   };
 
   const handleGenerateOutreach = async (targetLead: SalesLead) => {
@@ -313,10 +594,16 @@ export function SalesAgentView({
         ...prev,
         outreachSequence: seq,
       }));
+      const firstEmail = seq.find((t) => t.channel === 'email') ?? seq[0];
+      if (firstEmail) {
+        setSelectedTouchId(firstEmail.id);
+        setComposeSubject(firstEmail.subject);
+        setComposeBody(firstEmail.body);
+      }
       setActiveTab('outreach');
       setStatusNotice({
         ok: true,
-        text: `Generated ${seq.length}-touch email, follow-up, LinkedIn & call sequence for ${targetLead.companyName}.`,
+        text: `Drafted ${seq.length}-touch email & follow-up sequence explaining how ${offer.productName} helps ${targetLead.companyName}.`,
       });
     } catch (err) {
       setStatusNotice({
@@ -336,102 +623,506 @@ export function SalesAgentView({
         action: 'objections',
         offer,
         lead: targetLead,
-        query: customObjectionQuery,
+        query: customObjectionInput.trim() || undefined,
       });
-      const nextCounters = result.objections ?? [];
-      if (nextCounters.length === 0) {
-        throw new Error('No objection rebuttals returned.');
+      const counters = result.objections ?? [];
+      if (counters.length > 0) {
+        updateLead(targetLead.id, (prev) => ({
+          ...prev,
+          dossier: prev.dossier
+            ? { ...prev.dossier, objections: counters }
+            : {
+                summary: prev.buyingSignalSummary,
+                goodPoints: [],
+                gapsAndCons: [],
+                buyingSignals: [],
+                techAndPricingNotes: [],
+                recommendedHook: '',
+                objections: counters,
+                sources: prev.sources,
+                researchedAt: new Date().toISOString(),
+              },
+        }));
       }
-      updateLead(targetLead.id, (prev) => ({
-        ...prev,
-        dossier: prev.dossier
-          ? {
-              ...prev.dossier,
-              objections: [...nextCounters, ...prev.dossier.objections].slice(0, 10),
-            }
-          : {
-              summary: prev.buyingSignalSummary,
-              goodPoints: [],
-              gapsAndCons: [],
-              buyingSignals: [],
-              techAndPricingNotes: [],
-              recommendedHook: '',
-              objections: nextCounters,
-              sources: prev.sources,
-              researchedAt: new Date().toISOString(),
-            },
-      }));
-      setCustomObjectionQuery('');
-      setActiveTab('objections');
+      setCustomObjectionInput('');
       setStatusNotice({
         ok: true,
-        text: `Added ${nextCounters.length} battlecard rebuttals for ${targetLead.companyName}.`,
+        text: `Prepared ${counters.length} objection counters for ${targetLead.companyName}.`,
       });
     } catch (err) {
       setStatusNotice({
         ok: false,
-        text: err instanceof Error ? err.message : 'Objection generation failed.',
+        text: err instanceof Error ? err.message : 'Failed to generate objection counters.',
       });
     } finally {
       setRunningAction(null);
     }
   };
 
-  const handleUpdateTouch = (
-    leadId: string,
-    touchId: string,
-    patch: Partial<SalesOutreachTouch>,
-  ) => {
-    updateLead(leadId, (prev) => ({
-      ...prev,
-      outreachSequence: prev.outreachSequence.map((t) =>
-        t.id === touchId ? { ...t, ...patch } : t,
-      ),
-    }));
+  const handleQualifyLead = async (targetLead: SalesLead) => {
+    setRunningAction('qualify');
+    setStatusNotice(null);
+    try {
+      const result = await callSalesApi({
+        action: 'qualify',
+        offer,
+        lead: targetLead,
+      });
+      if (!result.qualification) {
+        throw new Error('Deal qualification did not return a scorecard.');
+      }
+      const qual = result.qualification;
+      updateLead(targetLead.id, (prev) => ({
+        ...prev,
+        qualification: qual,
+        fitScore: prev.fitScore === 80 ? qual.overallScore : prev.fitScore,
+      }));
+      setStatusNotice({
+        ok: true,
+        text: `MEDDIC/BANT scorecard complete for ${targetLead.companyName}: ${qual.overallScore}/100 (${qual.verdict.replace('_', ' ')}).`,
+      });
+    } catch (err) {
+      setStatusNotice({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Qualification failed.',
+      });
+    } finally {
+      setRunningAction(null);
+    }
   };
 
-  const handleMarkTouchSent = (lead: SalesLead, touch: SalesOutreachTouch) => {
-    const now = new Date().toISOString();
-    const followUpDate = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
-    updateLead(lead.id, (prev) => ({
-      ...prev,
-      stage:
-        prev.stage === 'new' || prev.stage === 'researched'
-          ? 'contacted'
-          : prev.stage === 'contacted'
-            ? 'followup'
-            : prev.stage,
-      nextFollowUpDate: prev.nextFollowUpDate || followUpDate,
-      outreachSequence: prev.outreachSequence.map((t) =>
-        t.id === touch.id ? { ...t, sentAt: now } : t,
-      ),
-    }));
+  const handleGenerateProposal = async (targetLead: SalesLead, customScope?: string) => {
+    setRunningAction('proposal');
+    setStatusNotice(null);
+    try {
+      const result = await callSalesApi({
+        action: 'proposal',
+        offer,
+        lead: targetLead,
+        query: customScope,
+      });
+      if (!result.proposal) {
+        throw new Error('Proposal generator did not return a structured document.');
+      }
+      const prop = result.proposal;
+      updateLead(targetLead.id, (prev) => ({
+        ...prev,
+        proposal: prop,
+      }));
+      setStatusNotice({
+        ok: true,
+        text: `Built executive proposal, 3-tier pricing & Mutual Action Plan for ${targetLead.companyName}.`,
+      });
+    } catch (err) {
+      setStatusNotice({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Proposal generation failed.',
+      });
+    } finally {
+      setRunningAction(null);
+    }
+  };
+
+  const handleGenerateCallPlaybook = async (targetLead: SalesLead, callFocus?: string) => {
+    setRunningAction('call_prep');
+    setStatusNotice(null);
+    try {
+      const result = await callSalesApi({
+        action: 'call_prep',
+        offer,
+        lead: targetLead,
+        query: callFocus,
+      });
+      if (!result.callPlaybook) {
+        throw new Error('Call playbook generator did not return a script.');
+      }
+      const playbook = result.callPlaybook;
+      updateLead(targetLead.id, (prev) => ({
+        ...prev,
+        callPlaybook: playbook,
+      }));
+      setStatusNotice({
+        ok: true,
+        text: `Prepared SPIN/Challenger discovery & demo playbook for ${targetLead.companyName}.`,
+      });
+    } catch (err) {
+      setStatusNotice({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Call playbook generation failed.',
+      });
+    } finally {
+      setRunningAction(null);
+    }
+  };
+
+  const handleFullAccountPrep = async (targetLead: SalesLead) => {
+    setRunningAction('full_prep');
     setStatusNotice({
       ok: true,
-      text: `Marked "${touch.label}" as sent and updated ${lead.companyName} pipeline stage.`,
+      text: `Step 1/3: Crawling ${targetLead.companyName} website & extracting business emails…`,
+    });
+    let enrichedLead = targetLead;
+    try {
+      const researchRes = await callSalesApi({
+        action: 'research',
+        offer,
+        websiteUrl: targetLead.websiteUrl,
+        lead: targetLead,
+      });
+      const found = researchRes.discoveredEmails ?? [];
+      if (researchRes.dossier) {
+        const mergedMap = new Map<string, DiscoveredBusinessEmail>();
+        for (const e of found) mergedMap.set(e.email, e);
+        for (const e of targetLead.discoveredEmails ?? []) {
+          if (!mergedMap.has(e.email)) mergedMap.set(e.email, e);
+        }
+        const mergedEmails = Array.from(mergedMap.values());
+        enrichedLead = {
+          ...targetLead,
+          industry:
+            targetLead.industry === 'Pending Research' ? 'Researched Account' : targetLead.industry,
+          contactEmail: targetLead.contactEmail || mergedEmails[0]?.email,
+          discoveredEmails: mergedEmails,
+          contactPageUrl: targetLead.contactPageUrl || researchRes.contactPageUrl,
+          dossier: researchRes.dossier,
+          stage: targetLead.stage === 'new' ? 'researched' : targetLead.stage,
+          sources: researchRes.sources.length > 0 ? researchRes.sources : targetLead.sources,
+        };
+        updateLead(targetLead.id, () => enrichedLead);
+      }
+
+      setStatusNotice({
+        ok: true,
+        text: `Step 2/3: Running MEDDIC/BANT deal qualification for ${enrichedLead.companyName}…`,
+      });
+      const qualRes = await callSalesApi({
+        action: 'qualify',
+        offer,
+        lead: enrichedLead,
+      });
+      if (qualRes.qualification) {
+        enrichedLead = {
+          ...enrichedLead,
+          qualification: qualRes.qualification,
+          fitScore:
+            enrichedLead.fitScore === 80 ? qualRes.qualification.overallScore : enrichedLead.fitScore,
+        };
+        updateLead(targetLead.id, () => enrichedLead);
+      }
+
+      setStatusNotice({
+        ok: true,
+        text: `Step 3/3: Drafting personalized 5-touch outreach sequence for ${enrichedLead.companyName}…`,
+      });
+      const outreachRes = await callSalesApi({
+        action: 'outreach',
+        offer,
+        lead: enrichedLead,
+        tone,
+      });
+      const seq = outreachRes.outreachSequence ?? [];
+      if (seq.length > 0) {
+        enrichedLead = { ...enrichedLead, outreachSequence: seq };
+        updateLead(targetLead.id, () => enrichedLead);
+        const firstEmail = seq.find((t) => t.channel === 'email') ?? seq[0];
+        if (firstEmail) {
+          setSelectedTouchId(firstEmail.id);
+          setComposeSubject(firstEmail.subject);
+          setComposeBody(firstEmail.body);
+        }
+      }
+
+      setStatusNotice({
+        ok: true,
+        text: `Full Account Prep complete for ${enrichedLead.companyName}: researched site, scored MEDDIC ${enrichedLead.qualification?.overallScore ?? '—'}/100, and drafted ${seq.length} touches.`,
+      });
+    } catch (err) {
+      setStatusNotice({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Full Account Prep interrupted.',
+      });
+    } finally {
+      setRunningAction(null);
+    }
+  };
+
+  const handleToggleMapStep = (leadId: string, stepIndex: number) => {
+    updateLead(leadId, (prev) => {
+      if (!prev.proposal) return prev;
+      return {
+        ...prev,
+        proposal: {
+          ...prev.proposal,
+          mutualActionPlan: prev.proposal.mutualActionPlan.map((step, idx) =>
+            idx === stepIndex ? { ...step, completed: !step.completed } : step,
+          ),
+        },
+      };
+    });
+  };
+
+  const handleLoadProposalEmailInComposer = (targetLead: SalesLead) => {
+    if (!targetLead.proposal) return;
+    setSelectedTouchId(null);
+    setComposeTo(targetLead.contactEmail ?? '');
+    setComposeSubject(targetLead.proposal.closingEmailSubject);
+    setComposeBody(targetLead.proposal.closingEmailBody);
+    setActiveTab('outreach');
+    setStatusNotice({
+      ok: true,
+      text: `Loaded proposal delivery email for ${targetLead.companyName} into the Gmail composer.`,
+    });
+  };
+
+  const handleSyncGmailReplies = async () => {
+    if (!googleAccessToken) {
+      if (onRequestGoogleSignIn) {
+        await onRequestGoogleSignIn();
+      }
+      return;
+    }
+    setRunningAction('sync_gmail');
+    setStatusNotice(null);
+    try {
+      const recentMessages = await fetchGmailMessages(googleAccessToken, 'newer_than:30d', 25);
+      const matched = matchGmailMessagesToLeads(leads, recentMessages, userEmail);
+      setLeads(matched.updatedLeads);
+      setUnmatchedInbox(matched.unmatchedInboxMessages);
+      if (matched.matchedLeadIds[0]) {
+        setSelectedLeadId(matched.matchedLeadIds[0]);
+      }
+      setStatusNotice({
+        ok: true,
+        text:
+          matched.newInboundCount > 0
+            ? `Synced Gmail: found ${matched.newInboundCount} new prospect ${matched.newInboundCount === 1 ? 'reply' : 'replies'} across ${matched.matchedLeadIds.length} lead(s).`
+            : `Synced ${recentMessages.length} recent Gmail messages. No new prospect replies yet (${matched.unmatchedInboxMessages.length} other inbox messages available below).`,
+      });
+    } catch (err) {
+      if (err instanceof GoogleTasksAuthError) {
+        onClearGoogleToken?.();
+      }
+      setStatusNotice({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Unable to sync Gmail inbox.',
+      });
+    } finally {
+      setRunningAction(null);
+    }
+  };
+
+  const handleAnalyzeReply = async (params: {
+    lead: SalesLead | null;
+    replyText: string;
+    replySubject: string;
+    replyFrom: string;
+    threadSummary?: string;
+  }) => {
+    setRunningAction('analyze_reply');
+    setStatusNotice(null);
+    try {
+      const result = await callSalesApi({
+        action: 'analyze_reply',
+        offer,
+        lead: params.lead ?? undefined,
+        replyText: params.replyText,
+        replySubject: params.replySubject,
+        replyFrom: params.replyFrom,
+        threadSummary: params.threadSummary,
+      });
+      if (!result.replyAnalysis) {
+        throw new Error('Reply analyzer did not return a structured assessment.');
+      }
+      if (params.lead) {
+        const analysis = result.replyAnalysis;
+        updateLead(params.lead.id, (prev) => ({
+          ...prev,
+          latestReplyAnalysis: analysis,
+          hasUnreadReply: false,
+        }));
+      }
+      setStatusNotice({
+        ok: true,
+        text: `Classified reply as "${result.replyAnalysis.intent.replace(/_/g, ' ')}" (${result.replyAnalysis.dealTemperature} deal) and drafted a closing response.`,
+      });
+    } catch (err) {
+      setStatusNotice({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Reply analysis failed.',
+      });
+    } finally {
+      setRunningAction(null);
+    }
+  };
+
+  const handleConfirmSendGmail = async () => {
+    if (!pendingSendItems || pendingSendItems.length === 0) return;
+    let token = googleAccessToken ?? null;
+    if (!token && onRequestGoogleSignIn) {
+      token = await onRequestGoogleSignIn();
+    }
+    if (!token) {
+      setStatusNotice({
+        ok: false,
+        text: 'Sign in with Google first to send emails directly from your Gmail account.',
+      });
+      setPendingSendItems(null);
+      return;
+    }
+
+    setSendingGmail(true);
+    setStatusNotice(null);
+    let sentCount = 0;
+    const errors: string[] = [];
+
+    for (const item of pendingSendItems) {
+      try {
+        const sent = await sendGmailMessage(token, {
+          to: item.to,
+          subject: item.subject,
+          body: item.body,
+          threadId: item.threadId,
+          inReplyTo: item.inReplyTo,
+        });
+        sentCount += 1;
+        const now = new Date().toISOString();
+        const logEntry: SalesEmailLogEntry = {
+          id: `sent_${sent.id || Date.now()}`,
+          direction: 'outbound',
+          from: userEmail || offer.senderName || 'Me',
+          to: item.to,
+          subject: item.subject,
+          body: item.body,
+          timestamp: now,
+          gmailMessageId: sent.id,
+          gmailThreadId: sent.threadId || item.threadId,
+        };
+
+        updateLead(item.leadId, (prev) => ({
+          ...prev,
+          contactEmail: prev.contactEmail || item.to,
+          stage:
+            item.threadId && prev.stage === 'replied'
+              ? 'followup'
+              : prev.stage === 'new' || prev.stage === 'researched'
+                ? 'contacted'
+                : prev.stage,
+          nextFollowUpDate: prev.nextFollowUpDate || defaultFollowUpDate(3),
+          lastGmailThreadId: sent.threadId || item.threadId || prev.lastGmailThreadId,
+          hasUnreadReply: false,
+          emailHistory: [...(prev.emailHistory ?? []), logEntry],
+          outreachSequence: prev.outreachSequence.map((t) =>
+            t.id === item.touchId
+              ? {
+                  ...t,
+                  subject: item.subject,
+                  body: item.body,
+                  sentAt: now,
+                  gmailMessageId: sent.id,
+                  gmailThreadId: sent.threadId,
+                }
+              : t,
+          ),
+        }));
+      } catch (err) {
+        if (err instanceof GoogleTasksAuthError) {
+          onClearGoogleToken?.();
+        }
+        errors.push(`${item.companyName}: ${err instanceof Error ? err.message : 'Send failed'}`);
+      }
+    }
+
+    setSendingGmail(false);
+    setPendingSendItems(null);
+
+    if (errors.length === 0) {
+      setStatusNotice({
+        ok: true,
+        text: `Sent ${sentCount} ${sentCount === 1 ? 'email' : 'emails'} via Gmail and logged to pipeline history.`,
+      });
+    } else {
+      setStatusNotice({
+        ok: false,
+        text: `Sent ${sentCount}/${pendingSendItems.length}. Errors: ${errors.join(' · ')}`,
+      });
+    }
+  };
+
+  const handleImportInboxSenderAsLead = (msg: GmailMessageSummary) => {
+    const senderEmail = extractSenderEmail(msg.from);
+    const domain = senderEmail.split('@')[1] || '';
+    const isGenericDomain = /^(gmail|yahoo|outlook|hotmail|icloud|protonmail)\./i.test(domain);
+    const companyName = isGenericDomain
+      ? (msg.from.split('<')[0]?.replace(/"/g, '').trim() || senderEmail)
+      : domain.split('.')[0].replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    const websiteUrl = isGenericDomain ? 'https://example-prospect.com' : `https://${domain}`;
+    const now = new Date().toISOString();
+
+    const newLead: SalesLead = {
+      id: `lead_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      companyName: companyName || 'Inbound Prospect',
+      websiteUrl,
+      industry: 'Inbound Inquiry',
+      location: offer.geography || 'Global',
+      stage: 'replied',
+      fitScore: 85,
+      contactEmail: senderEmail || undefined,
+      discoveredEmails: senderEmail
+        ? [{ email: senderEmail, sourceUrl: websiteUrl, sourceType: 'mailto', confidence: 'high' }]
+        : [],
+      buyingSignalSummary: `Inbound email: "${msg.subject}"`,
+      notes: '',
+      outreachSequence: [],
+      emailHistory: [
+        {
+          id: `gmail_${msg.id}`,
+          direction: 'inbound',
+          from: msg.from,
+          to: msg.to,
+          subject: msg.subject,
+          body: msg.bodyText || msg.snippet,
+          snippet: msg.snippet,
+          timestamp: msg.date ? new Date(msg.date).toISOString() : now,
+          gmailMessageId: msg.id,
+          gmailThreadId: msg.threadId,
+          rfcMessageId: msg.rfcMessageId,
+        },
+      ],
+      lastGmailThreadId: msg.threadId,
+      hasUnreadReply: true,
+      sources: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    setLeads((prev) => [newLead, ...prev]);
+    setUnmatchedInbox((prev) => prev.filter((m) => m.id !== msg.id));
+    setSelectedLeadId(newLead.id);
+    setActiveTab('replies');
+    setStatusNotice({
+      ok: true,
+      text: `Added ${newLead.companyName} (${senderEmail}) from Gmail to your pipeline.`,
     });
   };
 
   const handleScheduleFollowUp = (lead: SalesLead) => {
-    const nextDate =
-      lead.nextFollowUpDate || new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    const nextDate = lead.nextFollowUpDate || defaultFollowUpDate(3);
     updateLead(lead.id, (prev) => ({
       ...prev,
       nextFollowUpDate: nextDate,
-      stage: prev.stage === 'contacted' ? 'followup' : prev.stage,
+      stage: prev.stage === 'new' || prev.stage === 'researched' ? 'followup' : prev.stage,
     }));
     if (onAddFollowUpAutomation) {
       onAddFollowUpAutomation({
         name: `Sales Follow-Up: ${lead.companyName}`,
-        prompt: `Check recent public news for ${lead.companyName} (${lead.websiteUrl}) and draft a crisp follow-up note for ${offer.productName} referencing their key gaps: ${lead.dossier?.gapsAndCons.slice(0, 2).join('; ') || lead.buyingSignalSummary}`,
-        cadence: 'weekly',
-        scheduleLabel: `Follow-up check (${nextDate})`,
-        autoRun: false,
+        cadence: 'daily',
+        scheduleLabel: `Follow-up due ${nextDate}`,
+        prompt: `Prepare a concise follow-up email for ${lead.companyName} (${lead.websiteUrl}, email: ${lead.contactEmail || 'TBD'}) highlighting how ${offer.productName} helps solve: ${lead.dossier?.gapsAndCons.slice(0, 2).join('; ') || lead.buyingSignalSummary}.`,
       });
     }
     setStatusNotice({
       ok: true,
-      text: `Scheduled follow-up reminder for ${lead.companyName} (${nextDate}) in Scheduled Tasks.`,
+      text: `Scheduled follow-up for ${lead.companyName} on ${nextDate}.`,
     });
   };
 
@@ -447,6 +1138,12 @@ export function SalesAgentView({
     URL.revokeObjectURL(url);
   };
 
+  const handleCopyText = (id: string, text: string) => {
+    void navigator.clipboard.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 1600);
+  };
+
   const handleDeleteLead = (leadId: string) => {
     const remaining = leads.filter((l) => l.id !== leadId);
     setLeads(remaining);
@@ -455,63 +1152,139 @@ export function SalesAgentView({
     }
   };
 
+  const handleRequestSendSingle = () => {
+    if (!selectedLead) return;
+    const to = sanitizeEmailAddress(composeTo || selectedLead.contactEmail);
+    if (!to) {
+      setStatusNotice({
+        ok: false,
+        text: 'Enter or discover a valid business email address before sending.',
+      });
+      return;
+    }
+    if (!composeSubject.trim() || !composeBody.trim()) {
+      setStatusNotice({
+        ok: false,
+        text: 'Both email subject and body are required before sending.',
+      });
+      return;
+    }
+    setPendingSendItems([
+      {
+        leadId: selectedLead.id,
+        companyName: selectedLead.companyName,
+        to,
+        subject: composeSubject.trim(),
+        body: composeBody.trim(),
+        touchId: selectedTouchId ?? undefined,
+      },
+    ]);
+  };
+
+  const activeTouch: SalesOutreachTouch | null =
+    selectedLead?.outreachSequence.find((t) => t.id === selectedTouchId) ?? null;
+
   return (
     <div className="h-full flex flex-col lg:flex-row min-h-0 bg-[#F8F9FA] dark:bg-[#0B0F19]">
-      {/* Left Rail: Live Prospecting, Direct URL Audit & CRM Pipeline */}
-      <aside className="w-full lg:w-[355px] shrink-0 flex flex-col min-h-0 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]">
-        {/* Pipeline KPI Strip */}
+      {/* Left Rail: Pipeline Metrics, Company/Email Discovery, Lead Queue */}
+      <aside className="w-full lg:w-[348px] shrink-0 flex flex-col min-h-0 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]">
+        {/* Tabular KPI Strip */}
         <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 grid grid-cols-4 gap-2 text-center">
-          <div className="rounded-lg bg-slate-50 dark:bg-[#0B0F19] py-1.5 px-1 border border-slate-200/80 dark:border-slate-800">
+          <div className="py-1">
             <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
               {metrics.total}
             </div>
-            <div className="text-[10px] text-slate-500 dark:text-slate-400">Leads</div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">Leads</div>
           </div>
-          <div className="rounded-lg bg-slate-50 dark:bg-[#0B0F19] py-1.5 px-1 border border-slate-200/80 dark:border-slate-800">
+          <div className="py-1 border-l border-slate-100 dark:border-slate-800">
             <div className="text-sm font-bold font-mono tabular-nums text-[#1D4ED8] dark:text-[#60A5FA]">
-              {metrics.researched}
+              {metrics.emailsFound}
             </div>
-            <div className="text-[10px] text-slate-500 dark:text-slate-400">Researched</div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">Emails</div>
           </div>
-          <div className="rounded-lg bg-slate-50 dark:bg-[#0B0F19] py-1.5 px-1 border border-slate-200/80 dark:border-slate-800">
+          <div className="py-1 border-l border-slate-100 dark:border-slate-800">
             <div className="text-sm font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400">
-              {metrics.activeOutreach}
+              {metrics.replied}
             </div>
-            <div className="text-[10px] text-slate-500 dark:text-slate-400">Outreach</div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">Replies</div>
           </div>
-          <div className="rounded-lg bg-slate-50 dark:bg-[#0B0F19] py-1.5 px-1 border border-slate-200/80 dark:border-slate-800">
+          <div className="py-1 border-l border-slate-100 dark:border-slate-800">
             <div className="text-sm font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-              {metrics.meetings + metrics.won}
+              {metrics.hotDeals}
             </div>
-            <div className="text-[10px] text-slate-500 dark:text-slate-400">Booked/Won</div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">Deals</div>
           </div>
         </div>
 
-        {/* Live Prospect Finder & Direct Website Audit */}
+        {/* Weighted Revenue Forecast Strip (when priced deals exist) */}
+        {forecast.pricedDealCount > 0 && (
+          <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F19]/60 flex items-center justify-between gap-2 text-[11px]">
+            <div className="min-w-0 truncate">
+              <span className="text-slate-500 dark:text-slate-400">Pipeline </span>
+              <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                {forecast.currency}
+                {forecast.totalPipelineValue.toLocaleString()}
+              </span>
+            </div>
+            <div className="min-w-0 truncate">
+              <span className="text-slate-500 dark:text-slate-400">Weighted </span>
+              <span className="font-mono font-semibold tabular-nums text-[#1D4ED8] dark:text-[#60A5FA]">
+                {forecast.currency}
+                {forecast.weightedForecastValue.toLocaleString()}
+              </span>
+            </div>
+            {forecast.closedWonValue > 0 && (
+              <div className="min-w-0 truncate">
+                <span className="text-slate-500 dark:text-slate-400">Won </span>
+                <span className="font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                  {forecast.currency}
+                  {forecast.closedWonValue.toLocaleString()}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Discovery Controls */}
         <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 space-y-3">
           <div className="space-y-1.5">
             <label
-              htmlFor="sales-prospect-query"
-              className="flex items-center justify-between text-[11px] font-semibold text-slate-700 dark:text-slate-300"
+              htmlFor="sales-industry-select"
+              className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-300"
             >
-              <span className="inline-flex items-center gap-1.5">
-                <Search className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
-                Find Real Leads (Live Web Search)
-              </span>
+              <span>Target Industry Playbook</span>
               <select
-                aria-label="Number of leads to find"
+                aria-label="Number of leads to discover"
                 value={prospectCount}
                 onChange={(e) => setProspectCount(Number(e.target.value))}
-                className="text-[11px] font-mono bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-1.5 py-0.5 text-slate-700 dark:text-slate-200"
+                className="text-[11px] font-mono bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded px-1.5 py-0.5 text-slate-700 dark:text-slate-200"
               >
                 <option value={3}>3 leads</option>
                 <option value={5}>5 leads</option>
                 <option value={8}>8 leads</option>
               </select>
             </label>
-            <div className="flex gap-1.5">
+            <select
+              id="sales-industry-select"
+              value={selectedIndustryId}
+              onChange={(e) => handleSelectIndustry(e.target.value)}
+              className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+            >
+              {INDUSTRY_SALES_PLAYBOOKS.map((ind) => (
+                <option key={ind.id} value={ind.id}>
+                  {ind.label}
+                </option>
+              ))}
+            </select>
+            {activeIndustry.id !== 'any' && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                Buyers: {activeIndustry.targetPersonas}
+              </p>
+            )}
+            <div className="flex gap-1.5 pt-0.5">
               <input
                 id="sales-prospect-query"
+                aria-label="Find companies and business emails query"
                 type="text"
                 value={prospectQuery}
                 onChange={(e) => setProspectQuery(e.target.value)}
@@ -521,7 +1294,7 @@ export function SalesAgentView({
                     void handleFindRealLeads();
                   }
                 }}
-                placeholder="e.g. Fintech startups in India hiring QA…"
+                placeholder="Describe target businesses, industry & region…"
                 className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
               />
               <button
@@ -533,30 +1306,39 @@ export function SalesAgentView({
                 {runningAction === 'prospect' ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                 ) : (
-                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  <Search className="w-3.5 h-3.5" aria-hidden="true" />
                 )}
                 Find
               </button>
             </div>
           </div>
 
-          <form onSubmit={(e) => void handleAddAndResearchUrl(e)} className="space-y-1.5">
+          <form onSubmit={(e) => void handleAddCompanyWebsite(e, false)} className="space-y-1.5">
             <label
               htmlFor="sales-direct-url-input"
-              className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300"
+              className="block text-xs font-medium text-slate-700 dark:text-slate-300"
             >
-              <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-              Research Any Company Website (Pros vs Cons)
+              Add Company Website (Crawl Emails + Research)
             </label>
             <div className="flex gap-1.5">
               <input
+                ref={directUrlRef}
                 id="sales-direct-url-input"
                 type="text"
                 value={directUrlInput}
                 onChange={(e) => setDirectUrlInput(e.target.value)}
                 placeholder="https://company.com"
-                className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-600"
+                className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
               />
+              <button
+                type="button"
+                disabled={runningAction !== null || !directUrlInput.trim()}
+                onClick={(e) => void handleAddCompanyWebsite(e, true)}
+                title="Add to pipeline without waiting for research"
+                className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Add
+              </button>
               <button
                 type="submit"
                 disabled={runningAction !== null || !directUrlInput.trim()}
@@ -567,20 +1349,20 @@ export function SalesAgentView({
                 ) : (
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 )}
-                Research
+                Scan
               </button>
             </div>
           </form>
         </div>
 
-        {/* CRM Filter & Export Toolbar */}
+        {/* Filter & Export Bar */}
         <div className="px-3.5 py-2 border-b border-slate-200 dark:border-slate-800 flex items-center gap-1.5">
           <input
             type="text"
             aria-label="Filter pipeline leads"
             value={searchFilter}
             onChange={(e) => setSearchFilter(e.target.value)}
-            placeholder="Filter leads…"
+            placeholder="Filter leads or emails…"
             className="flex-1 min-w-0 px-2 py-1 text-xs rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F19] text-slate-800 dark:text-slate-200 focus:outline-none focus:border-[#1D4ED8]"
           />
           <select
@@ -600,7 +1382,7 @@ export function SalesAgentView({
             type="button"
             disabled={leads.length === 0}
             onClick={handleExportCsv}
-            title="Export CRM pipeline & Pros/Cons notes to CSV"
+            title="Export CRM pipeline & discovered emails to CSV"
             aria-label="Export pipeline CSV"
             className="p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white disabled:opacity-40 rounded border border-slate-200 dark:border-slate-700 cursor-pointer"
           >
@@ -608,79 +1390,78 @@ export function SalesAgentView({
           </button>
         </div>
 
-        {/* Lead List */}
-        <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
+        {/* Pipeline List */}
+        <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
           {filteredLeads.length === 0 ? (
-            <div className="text-center py-10 px-4 space-y-2">
-              <Briefcase className="w-7 h-7 mx-auto text-slate-300 dark:text-slate-700" aria-hidden="true" />
+            <div className="p-5 text-center space-y-2">
               <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                No leads in pipeline yet
+                No companies in your pipeline yet
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                Search live real companies above or paste any website URL to inspect its Pros vs Cons and draft personalized emails.
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                Configure <strong>My Product &amp; Site</strong>, then search for target companies or paste any company URL above to automatically extract business emails and draft pitches.
               </p>
             </div>
           ) : (
             filteredLeads.map((lead) => {
-              const isSelected = lead.id === selectedLeadId;
-              const stageLabel =
-                SALES_STAGES.find((s) => s.id === lead.stage)?.label ?? lead.stage;
+              const isSelected = lead.id === selectedLead?.id;
               return (
                 <div
                   key={lead.id}
-                  className={`group rounded-xl border p-2.5 transition-colors ${
+                  className={`group px-3.5 py-3 flex items-start justify-between gap-2 transition-colors ${
                     isSelected
-                      ? 'border-[#1D4ED8] bg-[#1D4ED8]/5 dark:border-[#3B82F6] dark:bg-[#3B82F6]/10'
-                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-white dark:bg-[#0D1321]'
+                      ? 'bg-[#1D4ED8]/8 dark:bg-[#3B82F6]/15'
+                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedLeadId(lead.id);
-                        setShowOfferEditor(false);
-                      }}
-                      className="flex-1 min-w-0 text-left cursor-pointer"
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                          {lead.companyName}
-                        </span>
-                        <span className="text-[10px] font-mono font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
-                          {lead.fitScore}% fit
-                        </span>
-                      </div>
-                      <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                        {lead.websiteUrl.replace(/^https?:\/\//, '')}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                        <span
-                          className={`px-1.5 py-0.5 text-[10px] font-medium rounded ${STAGE_BADGE_STYLE[lead.stage]}`}
-                        >
-                          {stageLabel}
-                        </span>
-                        {lead.dossier && (
-                          <span className="text-[10px] text-[#1D4ED8] dark:text-[#60A5FA] font-medium">
-                            Pros/Cons
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedLeadId(lead.id);
+                      if (activeTab === 'offer') setActiveTab('research');
+                    }}
+                    className="flex-1 min-w-0 text-left space-y-1 cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        {lead.companyName}
+                      </span>
+                      <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
+                        {lead.fitScore}%
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-600 dark:text-slate-400 truncate">
+                      {lead.contactEmail || 'No email found yet'}
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className={`font-medium ${stageTextClass(lead.stage)}`}>
+                        {SALES_STAGES.find((s) => s.id === lead.stage)?.label ?? lead.stage}
+                      </span>
+                      {lead.hasUnreadReply && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                            New Reply
                           </span>
-                        )}
-                        {lead.outreachSequence.length > 0 && (
-                          <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
-                            {lead.outreachSequence.length} touches
+                        </>
+                      )}
+                      {lead.latestReplyAnalysis?.intent === 'hot_deal' && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                            Hot Deal
                           </span>
-                        )}
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteLead(lead.id)}
-                      aria-label={`Remove ${lead.companyName}`}
-                      className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 text-slate-400 hover:text-red-500 rounded cursor-pointer shrink-0"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
+                        </>
+                      )}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteLead(lead.id)}
+                    aria-label={`Delete ${lead.companyName}`}
+                    className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
                 </div>
               );
             })
@@ -688,335 +1469,324 @@ export function SalesAgentView({
         </div>
       </aside>
 
-      {/* Right Main Pane: Offer Config + Selected Lead Dossier, Pros/Cons, Emails & Playbook */}
-      <section className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden">
-        {/* Compact Product & Offer Profile Bar */}
-        <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] shrink-0">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                Selling: <span className="text-[#1D4ED8] dark:text-[#60A5FA]">{offer.productName}</span>
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                ICP: {offer.targetIcp} · {offer.geography}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowOfferEditor((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-[#1D4ED8]/50 hover:text-[#1D4ED8] dark:hover:text-[#93C5FD] cursor-pointer shrink-0"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-              {showOfferEditor ? 'Hide Offer Setup' : 'Edit Product & ICP'}
-            </button>
+      {/* Right Main Revenue Workspace */}
+      <section className="flex-1 min-w-0 min-h-0 flex flex-col">
+        {/* Clean Workspace Toolbar */}
+        <div className="px-4 sm:px-5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div
+            role="tablist"
+            aria-label="Sales Agent views"
+            className="flex items-center gap-0.5 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg overflow-x-auto max-w-full"
+          >
+            {(
+              [
+                { id: 'research', label: 'Research & Emails' },
+                { id: 'outreach', label: 'Email Outreach' },
+                { id: 'closing', label: 'Deal Room' },
+                {
+                  id: 'replies',
+                  label:
+                    metrics.replied > 0
+                      ? `Replies & Deals (${metrics.replied})`
+                      : 'Replies & Deals',
+                },
+                { id: 'offer', label: 'My Product' },
+              ] as Array<{ id: WorkspaceTab; label: string }>
+            ).map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
 
-          {showOfferEditor && (
-            <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div>
-                <label
-                  htmlFor="offer-product-name"
-                  className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
-                >
-                  Your Product / Service Name
-                </label>
-                <input
-                  id="offer-product-name"
-                  type="text"
-                  value={offer.productName}
-                  onChange={(e) => setOffer((prev) => ({ ...prev, productName: e.target.value }))}
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+          <div className="flex items-center gap-2 shrink-0">
+            {googleAccessToken ? (
+              <button
+                type="button"
+                disabled={runningAction === 'sync_gmail'}
+                onClick={() => void handleSyncGmailReplies()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap cursor-pointer"
+              >
+                {runningAction === 'sync_gmail' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Inbox className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                )}
+                Sync Gmail Replies
+              </button>
+            ) : (
+              onRequestGoogleSignIn && (
+                <GoogleSignInButton
+                  compact
+                  label="Connect Gmail"
+                  onClick={() => void onRequestGoogleSignIn()}
                 />
-              </div>
-              <div>
-                <label
-                  htmlFor="offer-target-icp"
-                  className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
-                >
-                  Target Customers (ICP)
-                </label>
-                <input
-                  id="offer-target-icp"
-                  type="text"
-                  value={offer.targetIcp}
-                  onChange={(e) => setOffer((prev) => ({ ...prev, targetIcp: e.target.value }))}
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
-                />
-              </div>
-              <div className="md:col-span-2">
-                <label
-                  htmlFor="offer-value-prop"
-                  className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
-                >
-                  Core Value Proposition (What problem you solve & ROI)
-                </label>
-                <textarea
-                  id="offer-value-prop"
-                  rows={2}
-                  value={offer.valueProposition}
-                  onChange={(e) =>
-                    setOffer((prev) => ({ ...prev, valueProposition: e.target.value }))
-                  }
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 resize-none"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label
-                    htmlFor="offer-geo"
-                    className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
-                  >
-                    Target Region
-                  </label>
-                  <input
-                    id="offer-geo"
-                    type="text"
-                    value={offer.geography}
-                    onChange={(e) => setOffer((prev) => ({ ...prev, geography: e.target.value }))}
-                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="offer-price"
-                    className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
-                  >
-                    Price Range
-                  </label>
-                  <input
-                    id="offer-price"
-                    type="text"
-                    value={offer.pricePoint}
-                    onChange={(e) => setOffer((prev) => ({ ...prev, pricePoint: e.target.value }))}
-                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label
-                    htmlFor="offer-sender"
-                    className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
-                  >
-                    Your Name &amp; Role
-                  </label>
-                  <input
-                    id="offer-sender"
-                    type="text"
-                    value={offer.senderName}
-                    onChange={(e) => setOffer((prev) => ({ ...prev, senderName: e.target.value }))}
-                    placeholder="e.g. Alex Rivera, Growth Lead"
-                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="offer-booking"
-                    className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
-                  >
-                    Calendar Booking URL (Optional)
-                  </label>
-                  <input
-                    id="offer-booking"
-                    type="text"
-                    value={offer.bookingLink}
-                    onChange={(e) => setOffer((prev) => ({ ...prev, bookingLink: e.target.value }))}
-                    placeholder="https://cal.com/your-link"
-                    className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
+              )
+            )}
+          </div>
         </div>
 
-        {/* Status Banner */}
+        {/* Firebase Unauthorized Domain Actionable Notice */}
+        {authDomainIssue?.isUnauthorizedDomain && (
+          <div
+            role="alert"
+            className="px-4 sm:px-6 py-2.5 border-b border-amber-300 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/30 text-xs text-amber-950 dark:text-amber-200 flex flex-wrap items-center justify-between gap-3 shrink-0"
+          >
+            <div className="leading-snug">
+              <strong className="font-semibold">Authorize domain for Gmail Sign-In:</strong>{' '}
+              {authDomainIssue.message}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {authDomainIssue.hostname && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(authDomainIssue.hostname!);
+                    setDomainCopied(true);
+                    setTimeout(() => setDomainCopied(false), 1800);
+                  }}
+                  className="px-2.5 py-1 text-[11px] font-medium border border-amber-400/70 dark:border-amber-700 rounded-md hover:bg-amber-100 dark:hover:bg-amber-900/40 cursor-pointer whitespace-nowrap"
+                >
+                  {domainCopied ? 'Copied' : `Copy ${authDomainIssue.hostname}`}
+                </button>
+              )}
+              {authDomainIssue.consoleUrl && (
+                <a
+                  href={authDomainIssue.consoleUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-md whitespace-nowrap"
+                >
+                  Open Firebase Settings
+                  <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Status Notice */}
         {statusNotice && (
           <div
-            role={statusNotice.ok ? 'status' : 'alert'}
-            className={`mx-5 mt-3 px-3.5 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 shrink-0 ${
+            role="status"
+            className={`px-4 sm:px-6 py-2.5 border-b text-xs flex items-center justify-between gap-3 shrink-0 ${
               statusNotice.ok
-                ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300'
-                : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300'
+                ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900 text-emerald-900 dark:text-emerald-200'
+                : 'bg-red-50/80 dark:bg-red-950/30 border-red-200 dark:border-red-900 text-red-900 dark:text-red-200'
             }`}
           >
-            <span>{statusNotice.text}</span>
+            <span className="leading-snug">{statusNotice.text}</span>
             <button
               type="button"
               onClick={() => setStatusNotice(null)}
-              className="text-[11px] font-medium underline cursor-pointer shrink-0"
+              aria-label="Dismiss notification"
+              className="p-0.5 opacity-70 hover:opacity-100 cursor-pointer shrink-0"
             >
-              Dismiss
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
         )}
 
-        {/* Main Detail Area */}
-        <div className="flex-1 overflow-y-auto p-5">
-          {!selectedLead ? (
-            <div className="max-w-3xl mx-auto space-y-6 py-4">
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-6 space-y-4">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-[#1D4ED8]/10 text-[#1D4ED8] dark:bg-[#3B82F6]/15 dark:text-[#60A5FA] flex items-center justify-center shrink-0">
-                    <TrendingUp className="w-5 h-5" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <h1 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                      Kova Autonomous Sales Agent
-                    </h1>
-                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-                      Searches the live web for real companies matching your product, inspects their websites to note down{' '}
-                      <strong className="text-slate-900 dark:text-slate-100">Good Points (Pros) vs Gaps &amp; Pain Points (Cons)</strong>,
-                      writes personalized cold emails + Day 3 / Day 7 follow-ups + LinkedIn DMs + call scripts, and tracks your CRM pipeline without fabricating fake contacts.
-                    </p>
-                  </div>
+        {/* Scrollable Workspace Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 space-y-5">
+          {/* Today's Veteran Action Queue */}
+          {nextActions.length > 0 && activeTab !== 'offer' && (
+            <div className="max-w-5xl rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]">
+              <button
+                type="button"
+                aria-expanded={showActionDesk}
+                onClick={() => setShowActionDesk((v) => !v)}
+                className="w-full px-4 py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer"
+              >
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    Today&apos;s Priority Sales Actions
+                  </span>
+                  <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    ({nextActions.length})
+                  </span>
                 </div>
-
-                <div>
-                  <div className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                    Launch a Live Prospecting Search (1-Click)
-                  </div>
-                  <div className="grid grid-cols-1 gap-2">
-                    {QUICK_PROSPECT_SEARCHES.map((q) => (
+                {showActionDesk ? (
+                  <ChevronUp className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                )}
+              </button>
+              {showActionDesk && (
+                <div className="border-t border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+                  {nextActions.slice(0, 3).map((act) => (
+                    <div
+                      key={act.id}
+                      className="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`font-mono text-[10px] font-semibold uppercase ${
+                              act.priority === 'urgent'
+                                ? 'text-red-600 dark:text-red-400'
+                                : act.priority === 'high'
+                                  ? 'text-amber-700 dark:text-amber-400'
+                                  : 'text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            {act.priority}
+                          </span>
+                          <span className="font-medium text-slate-900 dark:text-slate-100 truncate">
+                            {act.title}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {act.detail}
+                        </p>
+                      </div>
                       <button
-                        key={q}
                         type="button"
-                        disabled={runningAction !== null}
                         onClick={() => {
-                          setProspectQuery(q);
-                          void handleFindRealLeads(q);
+                          setSelectedLeadId(act.leadId);
+                          setActiveTab(act.targetTab);
                         }}
-                        className="text-left px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#1D4ED8]/50 bg-slate-50/70 dark:bg-[#0B0F19] text-xs text-slate-800 dark:text-slate-200 flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        <span>{q}</span>
-                        <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
+                        Open
+                        <ArrowRight className="w-3 h-3" aria-hidden="true" />
                       </button>
-                    ))}
-                  </div>
+                    </div>
+                  ))}
                 </div>
-              </div>
+              )}
+            </div>
+          )}
 
-              {/* Real-World Sales Workflow Matrix */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-1.5">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    1. Real Lead Discovery
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Uses live Google Search grounding to find real operating businesses, official domains, buying signals, and public contact pages.
-                  </p>
-                </div>
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-1.5">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    2. Website Pros vs Cons
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Reads the target site live to capture Good Points (authentic compliments) vs Gaps/Cons (where your product wins) + objections.
-                  </p>
-                </div>
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-1.5">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    3. Email, Follow-Up &amp; CRM
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Generates 5-touch sequences, opens pre-filled in Gmail or Outlook, schedules follow-up reminders, and exports to CSV.
-                  </p>
-                </div>
+          {activeTab === 'offer' && (
+            <SalesOfferPanel
+              offer={offer}
+              analyzingSite={runningAction === 'analyze_my_site'}
+              onChangeOffer={setOffer}
+              onAnalyzeSite={handleAnalyzeMySite}
+            />
+          )}
+
+          {activeTab === 'replies' && (
+            <SalesReplyInboxPanel
+              leads={leads}
+              selectedLead={selectedLead}
+              gmailConnected={Boolean(googleAccessToken)}
+              syncingGmail={runningAction === 'sync_gmail'}
+              analyzingReply={runningAction === 'analyze_reply'}
+              unmatchedInbox={unmatchedInbox}
+              onConnectGmail={() => void onRequestGoogleSignIn?.()}
+              onSyncReplies={handleSyncGmailReplies}
+              onSelectLead={(id) => setSelectedLeadId(id)}
+              onImportInboxSenderAsLead={handleImportInboxSenderAsLead}
+              onAnalyzeReply={handleAnalyzeReply}
+              onApplyRecommendedStage={(leadId, stage) => {
+                updateLead(leadId, (prev) => ({ ...prev, stage }));
+                setStatusNotice({ ok: true, text: `Updated lead stage to "${stage}".` });
+              }}
+              onRequestSendReply={(params) => setPendingSendItems([params])}
+            />
+          )}
+
+          {activeTab === 'closing' && selectedLead && (
+            <SalesDealRoomPanel
+              lead={selectedLead}
+              offer={offer}
+              runningAction={runningAction}
+              onRunQualification={handleQualifyLead}
+              onGenerateProposal={handleGenerateProposal}
+              onGenerateCallPlaybook={handleGenerateCallPlaybook}
+              onToggleMapStep={handleToggleMapStep}
+              onUpdateStage={(leadId, stage) => {
+                updateLead(leadId, (prev) => ({ ...prev, stage }));
+                setStatusNotice({ ok: true, text: `Updated deal stage to "${stage}".` });
+              }}
+              onLoadProposalEmailInComposer={handleLoadProposalEmailInComposer}
+            />
+          )}
+
+          {(activeTab === 'research' || activeTab === 'outreach' || activeTab === 'closing') && !selectedLead && (
+            <div className="max-w-2xl mx-auto py-12 text-center space-y-4">
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                Cross-Industry Autonomous Sales Agent
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                Start by telling Kova about your product website, then search for target companies or paste any business URL on the left. Kova crawls real public business emails, researches how your product helps them, sends outreach via Gmail, reads replies, and drafts closing responses.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('offer')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer whitespace-nowrap"
+                >
+                  <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                  1. Set Up My Product &amp; Site
+                </button>
+                <button
+                  type="button"
+                  onClick={() => directUrlRef.current?.focus()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  2. Add First Company Website
+                </button>
               </div>
             </div>
-          ) : (
-            <div className="max-w-4xl mx-auto space-y-4">
-              {/* Active Lead Header Card */}
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                        {selectedLead.companyName}
-                      </h2>
-                      <span className="px-2 py-0.5 text-[11px] font-mono font-semibold rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900">
-                        {selectedLead.fitScore}% ICP Fit
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-slate-500 dark:text-slate-400">
-                      <a
-                        href={selectedLead.websiteUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-mono text-[#1D4ED8] dark:text-[#60A5FA] hover:underline"
-                      >
-                        {selectedLead.websiteUrl.replace(/^https?:\/\//, '')}
-                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                      </a>
-                      {selectedLead.contactPageUrl && (
+          )}
+
+          {/* TAB 1: RESEARCH & VERIFIED BUSINESS EMAILS */}
+          {activeTab === 'research' && selectedLead && (
+            <div className="max-w-5xl space-y-6">
+              {/* Lead Header & Actions */}
+              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-4">
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                        <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                          {selectedLead.companyName}
+                        </h2>
                         <a
-                          href={selectedLead.contactPageUrl}
+                          href={selectedLead.websiteUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:underline"
+                          className="inline-flex items-center gap-1 text-xs font-mono text-[#1D4ED8] dark:text-[#60A5FA] hover:underline"
                         >
-                          Contact Page
+                          {selectedLead.websiteUrl.replace(/^https?:\/\//i, '')}
                           <ExternalLink className="w-3 h-3" aria-hidden="true" />
                         </a>
-                      )}
-                      <span>
-                        {selectedLead.industry} · {selectedLead.location}
-                      </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
+                        <span>{selectedLead.industry}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{selectedLead.location}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono tabular-nums">Fit {selectedLead.fitScore}/100</span>
+                        {selectedLead.contactRole && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>Buyer: {selectedLead.contactRole}</span>
+                          </>
+                        )}
+                      </div>
                     </div>
-                  </div>
 
-                  {/* Primary Action Buttons */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={runningAction !== null}
-                      onClick={() => void handleResearchLead(selectedLead)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg cursor-pointer"
-                    >
-                      {runningAction === 'research' ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-                      )}
-                      {selectedLead.dossier ? 'Re-Research Site' : 'Research Pros vs Cons'}
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={runningAction !== null}
-                      onClick={() => void handleGenerateOutreach(selectedLead)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg cursor-pointer"
-                    >
-                      {runningAction === 'outreach' ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Mail className="w-3.5 h-3.5" aria-hidden="true" />
-                      )}
-                      Write Emails &amp; Follow-Ups
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleScheduleFollowUp(selectedLead)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-[#1D4ED8]/50 cursor-pointer"
-                    >
-                      <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
-                      Schedule Follow-Up
-                    </button>
-                  </div>
-                </div>
-
-                {/* Editable CRM Fields Row */}
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-                  <div>
-                    <label
-                      htmlFor="lead-stage-select"
-                      className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 mb-1"
-                    >
-                      Pipeline Stage
-                    </label>
                     <select
-                      id="lead-stage-select"
+                      aria-label="Lead CRM stage"
                       value={selectedLead.stage}
                       onChange={(e) =>
                         updateLead(selectedLead.id, (prev) => ({
@@ -1024,7 +1794,7 @@ export function SalesAgentView({
                           stage: e.target.value as SalesStage,
                         }))
                       }
-                      className="w-full px-2 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                      className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-800 dark:text-slate-200 shrink-0"
                     >
                       {SALES_STAGES.map((s) => (
                         <option key={s.id} value={s.id}>
@@ -1034,34 +1804,74 @@ export function SalesAgentView({
                     </select>
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="lead-contact-role"
-                      className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 mb-1"
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={runningAction !== null}
+                      onClick={() => void handleFindEmailsForLead(selectedLead)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap cursor-pointer"
                     >
-                      Target Buyer / Persona
-                    </label>
-                    <input
-                      id="lead-contact-role"
-                      type="text"
-                      value={selectedLead.contactRole ?? ''}
-                      onChange={(e) =>
-                        updateLead(selectedLead.id, (prev) => ({
-                          ...prev,
-                          contactRole: e.target.value,
-                        }))
-                      }
-                      placeholder="e.g. VP Engineering"
-                      className="w-full px-2 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
-                    />
-                  </div>
+                      {runningAction === 'find_emails' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <AtSign className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      Scan Emails
+                    </button>
 
-                  <div>
+                    <button
+                      type="button"
+                      disabled={runningAction !== null}
+                      onClick={() => void handleResearchLead(selectedLead)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap cursor-pointer"
+                    >
+                      {runningAction === 'research' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      Research Site
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={runningAction !== null}
+                      onClick={() => void handleGenerateOutreach(selectedLead)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap cursor-pointer"
+                    >
+                      {runningAction === 'outreach' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      Draft Pitch
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={runningAction !== null}
+                      onClick={() => void handleFullAccountPrep(selectedLead)}
+                      title="Run Website Research + Email Scan + MEDDIC Qualification + 5-Touch Outreach in one workflow"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg whitespace-nowrap cursor-pointer"
+                    >
+                      {runningAction === 'full_prep' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Zap className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      Full Account Prep
+                    </button>
+                  </div>
+                </div>
+
+                {/* Contact Email & Discovered Business Emails */}
+                <div className="pt-4 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="space-y-1">
                     <label
                       htmlFor="lead-contact-email"
-                      className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 mb-1"
+                      className="block text-[11px] font-medium text-slate-500 dark:text-slate-400"
                     >
-                      Verified Contact Email
+                      Primary Business Email
                     </label>
                     <input
                       id="lead-contact-email"
@@ -1073,21 +1883,243 @@ export function SalesAgentView({
                           contactEmail: e.target.value,
                         }))
                       }
-                      placeholder="Verify on Contact Page"
-                      className="w-full px-2 py-1 text-xs font-mono rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                      placeholder="sales@company.com"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
-
-                  <div>
+                  <div className="space-y-1">
                     <label
-                      htmlFor="lead-followup-date"
-                      className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 mb-1"
+                      htmlFor="lead-contact-name"
+                      className="block text-[11px] font-medium text-slate-500 dark:text-slate-400"
                     >
-                      Next Follow-Up Date
+                      Decision Maker / Contact Name
                     </label>
                     <input
-                      id="lead-followup-date"
+                      id="lead-contact-name"
+                      type="text"
+                      value={selectedLead.contactName ?? ''}
+                      onChange={(e) =>
+                        updateLead(selectedLead.id, (prev) => ({
+                          ...prev,
+                          contactName: e.target.value,
+                        }))
+                      }
+                      placeholder="e.g. Jordan Lee, VP Operations"
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="lead-deal-value"
+                      className="block text-[11px] font-medium text-slate-500 dark:text-slate-400"
+                    >
+                      Estimated Deal Value
+                    </label>
+                    <input
+                      id="lead-deal-value"
+                      type="text"
+                      value={selectedLead.estimatedDealValue ?? ''}
+                      onChange={(e) =>
+                        updateLead(selectedLead.id, (prev) => ({
+                          ...prev,
+                          estimatedDealValue: e.target.value,
+                        }))
+                      }
+                      placeholder="e.g. $1,500/mo"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                    />
+                  </div>
+                </div>
+
+                {/* Discovered Public Emails Picker */}
+                {(selectedLead.discoveredEmails?.length ?? 0) > 0 && (
+                  <div className="pt-2 space-y-2">
+                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      Discovered Business Emails ({selectedLead.discoveredEmails!.length}) — click any address to use as recipient
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {selectedLead.discoveredEmails!.map((item) => {
+                        const isPrimary =
+                          sanitizeEmailAddress(selectedLead.contactEmail) === item.email;
+                        return (
+                          <button
+                            key={item.email}
+                            type="button"
+                            onClick={() => {
+                              updateLead(selectedLead.id, (prev) => ({
+                                ...prev,
+                                contactEmail: item.email,
+                              }));
+                              setComposeTo(item.email);
+                            }}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono rounded-md border transition-colors cursor-pointer ${
+                              isPrimary
+                                ? 'border-[#1D4ED8] bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-[#93C5FD]'
+                                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F19] text-slate-700 dark:text-slate-300 hover:border-slate-400'
+                            }`}
+                          >
+                            {isPrimary && <Check className="w-3 h-3" aria-hidden="true" />}
+                            <span>{item.email}</span>
+                            <span className="text-[10px] font-sans text-slate-500 dark:text-slate-400">
+                              ({item.sourceType})
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Research Dossier */}
+              {selectedLead.dossier ? (
+                <div className="space-y-5">
+                  {/* How Our Product Helps Them */}
+                  <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-3">
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Company Overview &amp; How {offer.productName} Helps Them
+                    </h3>
+                    <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                      {selectedLead.dossier.summary}
+                    </p>
+                    {selectedLead.dossier.howWeHelp && (
+                      <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
+                        <div className="text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA] mb-1">
+                          Product Fit &amp; Value Angle
+                        </div>
+                        <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
+                          {selectedLead.dossier.howWeHelp}
+                        </p>
+                      </div>
+                    )}
+                    {selectedLead.dossier.recommendedHook && (
+                      <div className="pt-2 text-xs text-slate-600 dark:text-slate-400">
+                        <strong className="text-slate-900 dark:text-slate-100">Opening Hook: </strong>
+                        {selectedLead.dossier.recommendedHook}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Good Points vs Gaps */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-2.5">
+                      <h3 className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+                        Strengths Observed (Good Points)
+                      </h3>
+                      <ul className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300 list-disc pl-4 leading-relaxed">
+                        {selectedLead.dossier.goodPoints.map((pt, idx) => (
+                          <li key={idx}>{pt}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-2.5">
+                      <h3 className="text-sm font-semibold text-amber-700 dark:text-amber-400">
+                        Gaps &amp; Buying Opportunities
+                      </h3>
+                      <ul className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300 list-disc pl-4 leading-relaxed">
+                        {selectedLead.dossier.gapsAndCons.map((gap, idx) => (
+                          <li key={idx}>{gap}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+
+                  {/* Objection Playbook */}
+                  <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                        <ShieldAlert className="w-4 h-4 text-slate-500" aria-hidden="true" />
+                        Objection Handling Playbook
+                      </h3>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          aria-label="Custom buyer objection"
+                          value={customObjectionInput}
+                          onChange={(e) => setCustomObjectionInput(e.target.value)}
+                          placeholder="Ask a specific objection…"
+                          className="px-2.5 py-1 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                        />
+                        <button
+                          type="button"
+                          disabled={runningAction !== null}
+                          onClick={() => void handleGenerateObjections(selectedLead)}
+                          className="px-3 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap cursor-pointer"
+                        >
+                          Refresh Counters
+                        </button>
+                      </div>
+                    </div>
+
+                    {selectedLead.dossier.objections.length > 0 ? (
+                      <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {selectedLead.dossier.objections.map((obj, idx) => (
+                          <div key={idx} className="py-2.5 space-y-1 text-xs">
+                            <div className="font-semibold text-slate-900 dark:text-slate-100">
+                              “{obj.objection}”
+                            </div>
+                            <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                              {obj.rebuttal}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Click Refresh Counters to prepare tailored rebuttals for {selectedLead.companyName}.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-3">
+                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Buying Signal
+                  </div>
+                  <p className="text-sm text-slate-600 dark:text-slate-400">
+                    {selectedLead.buyingSignalSummary}
+                  </p>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={runningAction !== null}
+                      onClick={() => void handleResearchLead(selectedLead)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                      Run Website Research &amp; Email Extraction
+                    </button>
+                    {onSendToWorkspace && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSendToWorkspace(
+                            `Research ${selectedLead.companyName} (${selectedLead.websiteUrl}) and write a closing proposal showing how ${offer.productName} helps them.`,
+                            `Offer: ${offer.productName} (${offer.productUrl || 'N/A'}) — ${offer.valueProposition}`,
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer whitespace-nowrap"
+                      >
+                        Deep Dive in Workspace
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Rep Notes & Follow-Up */}
+              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="sales-rep-notes"
+                    className="text-sm font-semibold text-slate-900 dark:text-slate-100"
+                  >
+                    Deal Notes &amp; Next Follow-Up
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
                       type="date"
+                      aria-label="Next follow-up date"
                       value={selectedLead.nextFollowUpDate ?? ''}
                       onChange={(e) =>
                         updateLead(selectedLead.id, (prev) => ({
@@ -1095,524 +2127,291 @@ export function SalesAgentView({
                           nextFollowUpDate: e.target.value,
                         }))
                       }
-                      className="w-full px-2 py-1 text-xs font-mono rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                      className="px-2 py-1 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-800 dark:text-slate-200"
                     />
+                    <button
+                      type="button"
+                      onClick={() => handleScheduleFollowUp(selectedLead)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap cursor-pointer"
+                    >
+                      <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
+                      Schedule Follow-Up
+                    </button>
                   </div>
                 </div>
+                <textarea
+                  id="sales-rep-notes"
+                  rows={3}
+                  value={selectedLead.notes}
+                  onChange={(e) =>
+                    updateLead(selectedLead.id, (prev) => ({ ...prev, notes: e.target.value }))
+                  }
+                  placeholder="Record pricing discussed, decision-maker notes, or custom requirements…"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                />
               </div>
+            </div>
+          )}
 
-              {/* Detail Sub-Tabs */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div
-                  role="tablist"
-                  aria-label="Sales lead workspace tabs"
-                  className="inline-flex items-center p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-0.5"
-                >
-                  {(
-                    [
-                      { id: 'research', label: 'Pros vs Cons & Notes', icon: FileText },
-                      {
-                        id: 'outreach',
-                        label: `Emails & Follow-Ups (${selectedLead.outreachSequence.length})`,
-                        icon: Mail,
-                      },
-                      {
-                        id: 'objections',
-                        label: `Objections (${selectedLead.dossier?.objections.length ?? 0})`,
-                        icon: ShieldAlert,
-                      },
-                      { id: 'playbook', label: 'Sales Workflow', icon: CheckCircle2 },
-                    ] as const
-                  ).map((t) => {
-                    const Icon = t.icon;
-                    const active = activeTab === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setActiveTab(t.id)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-white dark:bg-[#111827] text-[#1D4ED8] dark:text-[#60A5FA] shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                        }`}
-                      >
-                        <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                        {t.label}
-                      </button>
-                    );
-                  })}
-                </div>
+          {/* TAB 2: EMAIL OUTREACH & GMAIL SENDER */}
+          {activeTab === 'outreach' && selectedLead && (
+            <div className="max-w-5xl space-y-5">
+              {/* Outreach Controls Bar */}
+              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label htmlFor="sales-tone-select" className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                    Tone
+                  </label>
+                  <select
+                    id="sales-tone-select"
+                    value={tone}
+                    onChange={(e) => setTone(e.target.value as OutreachTone)}
+                    className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-800 dark:text-slate-200"
+                  >
+                    <option value="consultative">Consultative</option>
+                    <option value="direct">Direct &amp; Short</option>
+                    <option value="executive">Executive</option>
+                    <option value="friendly">Friendly</option>
+                  </select>
 
-                {onSendToWorkspace && (
                   <button
                     type="button"
-                    onClick={() =>
-                      onSendToWorkspace(
-                        `Build a deep competitive deal strategy & custom ROI proposal for ${selectedLead.companyName} (${selectedLead.websiteUrl}) selling ${offer.productName}.`,
-                        `Pros: ${selectedLead.dossier?.goodPoints.join('; ') || 'N/A'}\nCons/Gaps: ${selectedLead.dossier?.gapsAndCons.join('; ') || selectedLead.buyingSignalSummary}\nNotes: ${selectedLead.notes}`,
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] cursor-pointer"
+                    disabled={runningAction !== null}
+                    onClick={() => void handleGenerateOutreach(selectedLead)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg whitespace-nowrap cursor-pointer"
                   >
-                    <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-                    Deep Deal Strategy in Workspace
+                    {runningAction === 'outreach' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    {selectedLead.outreachSequence.length > 0
+                      ? 'Regenerate 5-Touch Sequence'
+                      : 'Generate Personalized Pitch'}
+                  </button>
+                </div>
+
+                {readyToBatchSend.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={!googleAccessToken}
+                    onClick={() => setPendingSendItems(readyToBatchSend)}
+                    title={
+                      googleAccessToken
+                        ? `Review and send outreach to ${readyToBatchSend.length} ready leads via Gmail`
+                        : 'Connect Gmail to batch-send emails'
+                    }
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-40 rounded-lg whitespace-nowrap cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                    Batch Send Ready ({readyToBatchSend.length})
                   </button>
                 )}
               </div>
 
-              {/* TAB 1: Pros vs Cons Research Dossier & Notes */}
-              {activeTab === 'research' && (
-                <div className="space-y-4">
-                  {selectedLead.dossier ? (
-                    <>
-                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-2.5">
-                        <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                          Account Intelligence Summary
-                        </div>
-                        <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                          {selectedLead.dossier.summary}
-                        </p>
-                        {selectedLead.dossier.recommendedHook && (
-                          <div className="rounded-lg bg-[#1D4ED8]/5 dark:bg-[#3B82F6]/10 border border-[#1D4ED8]/20 px-3 py-2 text-xs text-slate-800 dark:text-slate-200">
-                            <span className="font-semibold text-[#1D4ED8] dark:text-[#93C5FD]">
-                              Recommended Opening Hook:{' '}
-                            </span>
-                            {selectedLead.dossier.recommendedHook}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Side-by-Side Good Points (Pros) vs Gaps & Pain Points (Cons) */}
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-white dark:bg-[#111827] p-4 space-y-2.5">
-                          <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                            <ThumbsUp className="w-3.5 h-3.5" aria-hidden="true" />
-                            Good Points / Strengths (Pros)
-                          </div>
-                          <ul className="space-y-2 text-xs text-slate-700 dark:text-slate-300">
-                            {selectedLead.dossier.goodPoints.map((pt, i) => (
-                              <li key={i} className="flex items-start gap-2">
-                                <CheckCircle2
-                                  className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0"
-                                  aria-hidden="true"
-                                />
-                                <span className="leading-relaxed">{pt}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-
-                        <div className="rounded-xl border border-amber-200 dark:border-amber-900/70 bg-white dark:bg-[#111827] p-4 space-y-2.5">
-                          <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
-                            <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-                            Gaps &amp; Pain Points (Cons / Where You Win)
-                          </div>
-                          <ul className="space-y-2 text-xs text-slate-700 dark:text-slate-300">
-                            {selectedLead.dossier.gapsAndCons.map((gap, i) => (
-                              <li key={i} className="flex items-start gap-2">
-                                <AlertTriangle
-                                  className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0"
-                                  aria-hidden="true"
-                                />
-                                <span className="leading-relaxed">{gap}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      </div>
-
-                      {/* Signals + Tech/Pricing */}
-                      {(selectedLead.dossier.buyingSignals.length > 0 ||
-                        selectedLead.dossier.techAndPricingNotes.length > 0) && (
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-2">
-                            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                              Live Buying Signals
-                            </div>
-                            <ul className="list-disc pl-4 space-y-1 text-xs text-slate-600 dark:text-slate-300">
-                              {selectedLead.dossier.buyingSignals.map((sig, i) => (
-                                <li key={i}>{sig}</li>
-                              ))}
-                            </ul>
-                          </div>
-                          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-2">
-                            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                              Tech Stack &amp; Pricing Clues
-                            </div>
-                            <ul className="list-disc pl-4 space-y-1 text-xs text-slate-600 dark:text-slate-300">
-                              {selectedLead.dossier.techAndPricingNotes.map((note, i) => (
-                                <li key={i}>{note}</li>
-                              ))}
-                            </ul>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Cited Sources */}
-                      {selectedLead.dossier.sources.length > 0 && (
-                        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-3.5 space-y-2">
-                          <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                            Verified Live Web Sources ({selectedLead.dossier.sources.length})
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {selectedLead.dossier.sources.map((src) => (
-                              <a
-                                key={src.uri}
-                                href={src.uri}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded-md border border-slate-200 dark:border-slate-700 text-[#1D4ED8] dark:text-[#60A5FA] hover:bg-slate-50 dark:hover:bg-slate-800 max-w-[260px] truncate"
-                              >
-                                <span className="truncate">{src.title}</span>
-                                <ExternalLink className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
-                              </a>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] p-6 text-center space-y-2.5">
-                      <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                        Buying Signal: {selectedLead.buyingSignalSummary}
-                      </p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Click <strong>Research Pros vs Cons</strong> above to inspect{' '}
-                        <span className="font-mono">{selectedLead.websiteUrl}</span> live and generate structured Good Points vs Gaps notes.
-                      </p>
-                    </div>
+              {/* Live Editable Email Composer */}
+              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Send Email to {selectedLead.companyName}
+                  </h3>
+                  {activeTouch?.sentAt && (
+                    <span className="inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400 font-medium">
+                      <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      Sent {activeTouch.sentAt.slice(0, 10)}
+                    </span>
                   )}
+                </div>
 
-                  {/* Rep Personal Sales Notes */}
-                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
                     <label
-                      htmlFor="lead-personal-notes"
-                      className="block text-xs font-semibold text-slate-900 dark:text-slate-100"
+                      htmlFor="outreach-to-email"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                     >
-                      My Sales &amp; Discovery Notes (Auto-Saved)
+                      Recipient Business Email
                     </label>
-                    <textarea
-                      id="lead-personal-notes"
-                      rows={4}
-                      value={selectedLead.notes}
-                      onChange={(e) =>
+                    <input
+                      id="outreach-to-email"
+                      type="email"
+                      value={composeTo}
+                      onChange={(e) => {
+                        setComposeTo(e.target.value);
                         updateLead(selectedLead.id, (prev) => ({
                           ...prev,
-                          notes: e.target.value,
-                        }))
-                      }
-                      placeholder="Jot down call takeaways, decision makers, budget timelines, or pros/cons noticed during your review…"
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                          contactEmail: e.target.value,
+                        }));
+                      }}
+                      placeholder="sales@company.com"
+                      className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="outreach-subject"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                    >
+                      Email Subject
+                    </label>
+                    <input
+                      id="outreach-subject"
+                      type="text"
+                      value={composeSubject}
+                      onChange={(e) => setComposeSubject(e.target.value)}
+                      placeholder={`Quick idea for ${selectedLead.companyName}`}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
                 </div>
-              )}
 
-              {/* TAB 2: Multi-Touch Cold Email, Follow-Ups, LinkedIn DM & Call Script */}
-              {activeTab === 'outreach' && (
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] px-4 py-2.5">
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="font-medium text-slate-700 dark:text-slate-300">Tone:</span>
-                      {(['consultative', 'direct', 'executive', 'friendly'] as const).map((t) => (
-                        <button
-                          key={t}
-                          type="button"
-                          onClick={() => setTone(t)}
-                          className={`px-2 py-1 text-[11px] font-medium rounded-md capitalize cursor-pointer ${
-                            tone === t
-                              ? 'bg-[#1D4ED8] text-white'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          {t}
-                        </button>
-                      ))}
-                    </div>
+                <div className="space-y-1">
+                  <label
+                    htmlFor="outreach-body"
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  >
+                    Email Message (Editable)
+                  </label>
+                  <textarea
+                    id="outreach-body"
+                    rows={8}
+                    value={composeBody}
+                    onChange={(e) => setComposeBody(e.target.value)}
+                    placeholder={`Click "Generate Personalized Pitch" above or write your message explaining how ${offer.productName} helps ${selectedLead.companyName}…`}
+                    className="w-full px-3 py-2.5 text-xs leading-relaxed rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      disabled={runningAction !== null}
-                      onClick={() => void handleGenerateOutreach(selectedLead)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg cursor-pointer"
+                      onClick={() =>
+                        handleCopyText('composer', `Subject: ${composeSubject}\n\n${composeBody}`)
+                      }
+                      disabled={!composeBody.trim()}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 rounded-lg cursor-pointer whitespace-nowrap"
                     >
-                      {runningAction === 'outreach' ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      {copiedId === 'composer' ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
                       ) : (
-                        <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                       )}
-                      {selectedLead.outreachSequence.length > 0
-                        ? 'Regenerate Sequence'
-                        : 'Generate 5-Touch Sequence'}
+                      {copiedId === 'composer' ? 'Copied' : 'Copy'}
                     </button>
+
+                    <a
+                      href={buildGmailComposeUrl({
+                        to: composeTo,
+                        subject: composeSubject,
+                        body: composeBody,
+                      })}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap"
+                    >
+                      <Mail className="w-3.5 h-3.5" aria-hidden="true" />
+                      Open Gmail Web
+                    </a>
+
+                    <a
+                      href={buildMailtoUrl({
+                        to: composeTo,
+                        subject: composeSubject,
+                        body: composeBody,
+                      })}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap"
+                    >
+                      Mail App
+                    </a>
                   </div>
 
-                  {selectedLead.outreachSequence.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] p-8 text-center space-y-2">
-                      <Mail className="w-7 h-7 mx-auto text-slate-300 dark:text-slate-700" aria-hidden="true" />
-                      <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                        No outreach drafts generated yet
-                      </p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Generate a personalized Day 0 Cold Email, Day 3 &amp; Day 7 Follow-Ups, LinkedIn DM, and 30s Call Opener grounded in {selectedLead.companyName}&apos;s Pros &amp; Cons.
-                      </p>
-                    </div>
-                  ) : (
-                    selectedLead.outreachSequence.map((touch) => {
-                      const isEmailChannel =
-                        touch.channel === 'email' ||
-                        touch.channel === 'followup_1' ||
-                        touch.channel === 'followup_2';
-                      const gmailUrl = buildGmailComposeUrl({
-                        to: selectedLead.contactEmail,
-                        subject: touch.subject,
-                        body: touch.body,
-                      });
-                      const mailtoUrl = buildMailtoUrl({
-                        to: selectedLead.contactEmail,
-                        subject: touch.subject,
-                        body: touch.body,
-                      });
-                      const copyPayload = isEmailChannel
-                        ? `Subject: ${touch.subject}\n\n${touch.body}`
-                        : touch.body;
+                  <button
+                    type="button"
+                    onClick={handleRequestSendSingle}
+                    disabled={!composeBody.trim() || !composeSubject.trim()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                    Send via Gmail
+                  </button>
+                </div>
+              </div>
 
+              {/* Multi-Touch Sequence List */}
+              {selectedLead.outreachSequence.length > 0 && (
+                <div className="space-y-2.5">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Generated Multi-Touch Sequence ({selectedLead.outreachSequence.length})
+                  </h3>
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-[#111827] divide-y divide-slate-200 dark:divide-slate-800">
+                    {selectedLead.outreachSequence.map((touch) => {
+                      const isCurrent = touch.id === selectedTouchId;
                       return (
                         <div
                           key={touch.id}
-                          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-2.5"
+                          className={`p-4 space-y-2 ${
+                            isCurrent ? 'bg-[#1D4ED8]/5 dark:bg-[#3B82F6]/10' : ''
+                          }`}
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              {touch.channel === 'call_script' ? (
-                                <Phone className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
-                              ) : (
-                                <Mail className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
-                              )}
-                              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                            <div className="flex items-center gap-2 text-xs">
+                              <span className="font-semibold text-slate-900 dark:text-slate-100">
                                 {touch.label}
                               </span>
-                              <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                                Day +{touch.dayOffset}
+                              <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+                              <span className="font-mono text-slate-500 dark:text-slate-400">
+                                Day {touch.dayOffset}
                               </span>
                               {touch.sentAt && (
-                                <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300">
-                                  Sent
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleCopy(touch.id, copyPayload)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                              >
-                                {copiedKey === touch.id ? (
-                                  <Check className="w-3 h-3 text-emerald-500" aria-hidden="true" />
-                                ) : (
-                                  <Copy className="w-3 h-3" aria-hidden="true" />
-                                )}
-                                {copiedKey === touch.id ? 'Copied' : 'Copy'}
-                              </button>
-
-                              {isEmailChannel && (
                                 <>
-                                  <a
-                                    href={gmailUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-[#1D4ED8] hover:bg-[#1E40AF] text-white"
-                                  >
-                                    <Send className="w-3 h-3" aria-hidden="true" />
-                                    Open in Gmail
-                                    <ExternalLink className="w-2.5 h-2.5 opacity-80" aria-hidden="true" />
-                                  </a>
-                                  <a
-                                    href={mailtoUrl}
-                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                                  >
-                                    Mail App
-                                  </a>
+                                  <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+                                  <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                                    Sent
+                                  </span>
                                 </>
                               )}
-
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {(touch.channel === 'email' ||
+                                touch.channel === 'followup_1' ||
+                                touch.channel === 'followup_2') && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedTouchId(touch.id);
+                                    setComposeSubject(touch.subject);
+                                    setComposeBody(touch.body);
+                                  }}
+                                  className="px-2.5 py-1 text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer whitespace-nowrap"
+                                >
+                                  Load in Composer
+                                </button>
+                              )}
                               <button
                                 type="button"
-                                onClick={() => handleMarkTouchSent(selectedLead, touch)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer"
+                                onClick={() =>
+                                  handleCopyText(
+                                    touch.id,
+                                    touch.subject ? `${touch.subject}\n\n${touch.body}` : touch.body,
+                                  )
+                                }
+                                className="px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer whitespace-nowrap"
                               >
-                                <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                                Mark Sent
+                                {copiedId === touch.id ? 'Copied' : 'Copy'}
                               </button>
                             </div>
                           </div>
-
-                          {isEmailChannel && (
-                            <input
-                              type="text"
-                              aria-label={`${touch.label} subject`}
-                              value={touch.subject}
-                              onChange={(e) =>
-                                handleUpdateTouch(selectedLead.id, touch.id, {
-                                  subject: e.target.value,
-                                })
-                              }
-                              className="w-full px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
-                            />
+                          {touch.subject && (
+                            <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
+                              Subject: {touch.subject}
+                            </div>
                           )}
-
-                          <textarea
-                            rows={touch.channel === 'linkedin' ? 3 : 5}
-                            aria-label={`${touch.label} body`}
-                            value={touch.body}
-                            onChange={(e) =>
-                              handleUpdateTouch(selectedLead.id, touch.id, { body: e.target.value })
-                            }
-                            className="w-full px-3 py-2 text-xs leading-relaxed rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-800 dark:text-slate-200"
-                          />
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              )}
-
-              {/* TAB 3: Objection Handling & Battlecard */}
-              {activeTab === 'objections' && (
-                <div className="space-y-3">
-                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-2.5">
-                    <label
-                      htmlFor="custom-objection-input"
-                      className="block text-xs font-semibold text-slate-900 dark:text-slate-100"
-                    >
-                      Prepare Counter-Arguments for Specific Buyer Objections
-                    </label>
-                    <div className="flex gap-2">
-                      <input
-                        id="custom-objection-input"
-                        type="text"
-                        value={customObjectionQuery}
-                        onChange={(e) => setCustomObjectionQuery(e.target.value)}
-                        placeholder="e.g. They said they have an in-house team / security compliance concern / no budget this quarter…"
-                        className="flex-1 min-w-0 px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
-                      />
-                      <button
-                        type="button"
-                        disabled={runningAction !== null}
-                        onClick={() => void handleGenerateObjections(selectedLead)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap"
-                      >
-                        {runningAction === 'objections' ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
-                        )}
-                        Generate Rebuttals
-                      </button>
-                    </div>
-                  </div>
-
-                  {(selectedLead.dossier?.objections ?? []).length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                      Run <strong>Research Pros vs Cons</strong> or click{' '}
-                      <strong>Generate Rebuttals</strong> to build an objection battlecard for{' '}
-                      {selectedLead.companyName}.
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {selectedLead.dossier!.objections.map((obj, idx) => (
-                        <div
-                          key={idx}
-                          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-1.5"
-                        >
-                          <div className="text-xs font-semibold text-amber-700 dark:text-amber-400">
-                            Objection: “{obj.objection}”
-                          </div>
-                          <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                            <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                              Rebuttal:{' '}
-                            </span>
-                            {obj.rebuttal}
+                          <p className="text-xs text-slate-600 dark:text-slate-400 whitespace-pre-wrap leading-relaxed">
+                            {touch.body}
                           </p>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* TAB 4: Complete End-to-End Sales Playbook */}
-              {activeTab === 'playbook' && (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-4">
-                  <div>
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      End-to-End Autonomous Sales Checklist ({selectedLead.companyName})
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Every stage top global AI sales teams (Clay, Apollo, 11x, Gong) run to turn cold accounts into real revenue.
-                    </p>
-                  </div>
-                  <div className="space-y-2.5">
-                    {[
-                      {
-                        step: '1. ICP & Live Discovery',
-                        done: true,
-                        detail: `Verified real domain (${selectedLead.websiteUrl}) with ${selectedLead.fitScore}% fit score.`,
-                      },
-                      {
-                        step: '2. Website Pros vs Cons Dossier',
-                        done: Boolean(selectedLead.dossier),
-                        detail: selectedLead.dossier
-                          ? `${selectedLead.dossier.goodPoints.length} Good Points & ${selectedLead.dossier.gapsAndCons.length} Gaps logged.`
-                          : 'Click "Research Pros vs Cons" to inspect their live site & competitor angles.',
-                      },
-                      {
-                        step: '3. Multi-Touch Email & Follow-Up Sequence',
-                        done: selectedLead.outreachSequence.length > 0,
-                        detail:
-                          selectedLead.outreachSequence.length > 0
-                            ? `${selectedLead.outreachSequence.length} tailored touches ready for Gmail / Outlook / LinkedIn / Phone.`
-                            : 'Click "Write Emails & Follow-Ups" to draft personalized outreach.',
-                      },
-                      {
-                        step: '4. Verified Contact & Send Execution',
-                        done: selectedLead.outreachSequence.some((t) => Boolean(t.sentAt)),
-                        detail:
-                          'Verify decision-maker email on their Contact Page or LinkedIn, open in Gmail, and click Mark Sent.',
-                      },
-                      {
-                        step: '5. Follow-Up Cadence & Objection Prep',
-                        done: Boolean(selectedLead.nextFollowUpDate),
-                        detail: selectedLead.nextFollowUpDate
-                          ? `Next follow-up scheduled for ${selectedLead.nextFollowUpDate}.`
-                          : 'Click "Schedule Follow-Up" to add a recurring check in Kova Scheduled Tasks.',
-                      },
-                    ].map((row) => (
-                      <div
-                        key={row.step}
-                        className="flex items-start gap-2.5 p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F19]"
-                      >
-                        <CheckCircle2
-                          className={`w-4 h-4 mt-0.5 shrink-0 ${
-                            row.done
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-slate-300 dark:text-slate-700'
-                          }`}
-                          aria-hidden="true"
-                        />
-                        <div>
-                          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                            {row.step}
-                          </div>
-                          <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
-                            {row.detail}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -1620,6 +2419,14 @@ export function SalesAgentView({
           )}
         </div>
       </section>
+
+      {/* Mandatory Confirmation Modal before any Gmail API send */}
+      <SalesConfirmSendModal
+        items={pendingSendItems}
+        sending={sendingGmail}
+        onCancel={() => setPendingSendItems(null)}
+        onConfirm={() => void handleConfirmSendGmail()}
+      />
     </div>
   );
 }

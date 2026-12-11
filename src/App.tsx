@@ -53,9 +53,9 @@ import { formatActiveModelBadge, selectBestInstalledModel } from './lib/localLlm
 import { discoverLocalModels, warmUpOllamaModel } from './lib/localLlmClient';
 import type { AgentArtifact, LlmRuntimeConfig, WorkspaceView as ActiveView } from './lib/types';
 
-const EMBLEM_SRC = '/src/assets/images/kova_agent_emblem_1796844536616.jpg';
+const EMBLEM_SRC = '/src/assets/images/agent_kova_logo_1796987745146.jpg';
 const THEME_STORAGE_KEY = 'kova_theme_v1';
-const APP_MODULE_VIEWS: ActiveView[] = ['sales', 'minis', 'monitor', 'creative', 'decisions'];
+const APP_MODULE_VIEWS: ActiveView[] = ['minis', 'monitor', 'creative', 'decisions'];
 
 function KovaAppShell() {
   const {
@@ -69,6 +69,8 @@ function KovaAppShell() {
     clearGoogleAccessToken,
     cloudSynced,
     syncNotice,
+    authDomainIssue,
+    clearSyncNotice,
     isRunningAgent,
     streamingReply,
     liveActivity,
@@ -313,6 +315,7 @@ function KovaAppShell() {
     count?: number;
   }> = [
     { id: 'workspace', label: 'Workspace', icon: MessageSquare, count: workspace.sessions.length },
+    { id: 'sales', label: 'Sales Agent', icon: Briefcase },
     { id: 'code', label: 'Code Studio', icon: Code2 },
     { id: 'terminal', label: 'Terminal', icon: Terminal },
     { id: 'tasks', label: 'Google Workspace', icon: CheckSquare },
@@ -328,7 +331,6 @@ function KovaAppShell() {
     icon: typeof MessageSquare;
     count?: number;
   }> = [
-    { id: 'sales', label: 'Sales Agent', icon: Briefcase },
     { id: 'minis', label: 'Sparks', icon: Sparkles, count: workspace.minis.length },
     { id: 'monitor', label: 'Device Monitor', icon: Monitor },
     { id: 'creative', label: 'Creative Studio', icon: Palette },
@@ -608,10 +610,61 @@ function KovaAppShell() {
 
       {/* Footer: Cloud Sync & Theme Switch */}
       <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2 shrink-0">
-        {syncNotice && (
-          <p className="text-[11px] text-amber-700 dark:text-amber-300 px-2 leading-snug">
-            {syncNotice}
-          </p>
+        {authDomainIssue ? (
+          <div className="p-2.5 rounded-lg border border-amber-300 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 text-[11px] text-amber-900 dark:text-amber-200 space-y-1.5">
+            <div className="flex items-start justify-between gap-2">
+              <span className="font-semibold leading-snug">
+                Authorize <code className="font-mono">{authDomainIssue.hostname}</code> for Google Sign-In
+              </span>
+              <button
+                type="button"
+                onClick={clearSyncNotice}
+                aria-label="Dismiss domain notice"
+                className="p-0.5 opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+              >
+                <X className="w-3 h-3" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="leading-snug text-amber-800 dark:text-amber-300">
+              In Firebase Console → Authentication → Settings → Authorized domains, add{' '}
+              <code className="font-mono">{authDomainIssue.hostname}</code>.
+            </p>
+            <div className="flex items-center gap-2 pt-0.5">
+              {authDomainIssue.consoleUrl && (
+                <a
+                  href={authDomainIssue.consoleUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-[#1D4ED8] dark:text-[#93C5FD] hover:underline"
+                >
+                  Open Firebase Settings
+                </a>
+              )}
+              {authDomainIssue.hostname && (
+                <button
+                  type="button"
+                  onClick={() => void navigator.clipboard.writeText(authDomainIssue.hostname!)}
+                  className="font-medium text-amber-900 dark:text-amber-200 underline cursor-pointer"
+                >
+                  Copy domain
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          syncNotice && (
+            <div className="flex items-start justify-between gap-2 px-2 py-1 text-[11px] text-amber-700 dark:text-amber-300 leading-snug">
+              <span>{syncNotice}</span>
+              <button
+                type="button"
+                onClick={clearSyncNotice}
+                aria-label="Dismiss notice"
+                className="p-0.5 opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+              >
+                <X className="w-3 h-3" aria-hidden="true" />
+              </button>
+            </div>
+          )
         )}
 
         {user ? (
@@ -906,6 +959,11 @@ function KovaAppShell() {
 
           {activeView === 'sales' && (
             <SalesAgentView
+              googleAccessToken={googleAccessToken}
+              userEmail={user?.email ?? undefined}
+              authDomainIssue={authDomainIssue}
+              onRequestGoogleSignIn={handleSignIn}
+              onClearGoogleToken={clearGoogleAccessToken}
               externalNewLeadTrigger={salesCreateTrigger}
               onAddFollowUpAutomation={addAutomation}
               onSendToWorkspace={handleLaunchContextMission}
