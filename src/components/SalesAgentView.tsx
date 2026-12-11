@@ -47,6 +47,7 @@ import {
   sanitizeEmailAddress,
   validatePublicWebsiteUrl,
 } from '../lib/salesEngine';
+import type { SalesMailStatus } from '../lib/salesMailEngine';
 import type {
   AutomationCadence,
   DiscoveredBusinessEmail,
@@ -211,6 +212,7 @@ export function SalesAgentView({
     | 'analyze_my_site'
     | 'analyze_reply'
     | 'sync_gmail'
+    | 'sync_imap'
     | 'qualify'
     | 'proposal'
     | 'call_prep'
@@ -219,12 +221,33 @@ export function SalesAgentView({
   const [statusNotice, setStatusNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [customObjectionInput, setCustomObjectionInput] = useState('');
 
-  // Gmail & Confirmation Modal
+  // Server Mail (SMTP / Brevo / Resend + IMAP) & Gmail Confirmation Modal
+  const [mailStatus, setMailStatus] = useState<SalesMailStatus | null>(null);
+  const [mailTransport, setMailTransport] = useState<'server_smtp' | 'gmail'>('server_smtp');
   const [pendingSendItems, setPendingSendItems] = useState<PendingEmailSendItem[] | null>(null);
   const [sendingGmail, setSendingGmail] = useState(false);
   const [unmatchedInbox, setUnmatchedInbox] = useState<GmailMessageSummary[]>([]);
 
   const directUrlRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/sales/mail/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: SalesMailStatus | null) => {
+        if (!active || !data) return;
+        setMailStatus(data);
+        if (data.configured) {
+          setMailTransport('server_smtp');
+        } else if (googleAccessToken) {
+          setMailTransport('gmail');
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [googleAccessToken]);
 
   useEffect(() => {
     try {
@@ -983,16 +1006,80 @@ export function SalesAgentView({
     }
   };
 
-  const handleConfirmSendGmail = async () => {
-    if (!pendingSendItems || pendingSendItems.length === 0) return;
-    let token = googleAccessToken ?? null;
-    if (!token && onRequestGoogleSignIn) {
-      token = await onRequestGoogleSignIn();
-    }
-    if (!token) {
+  const handleSyncImapReplies = async () => {
+    setRunningAction('sync_imap');
+    setStatusNotice(null);
+    try {
+      const res = await fetch('/api/sales/mail/sync-replies', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ maxMessages: 25 }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        messages?: GmailMessageSummary[];
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || 'Unable to sync IMAP inbox.');
+      }
+      const recentMessages = Array.isArray(data.messages) ? data.messages : [];
+      const matched = matchGmailMessagesToLeads(
+        leads,
+        recentMessages,
+        mailStatus?.fromAddress ?? userEmail,
+      );
+      setLeads(matched.updatedLeads);
+      setUnmatchedInbox(matched.unmatchedInboxMessages);
+      if (matched.matchedLeadIds.length > 0 && !selectedLeadId) {
+        setSelectedLeadId(matched.matchedLeadIds[0]);
+      }
+      setStatusNotice({
+        ok: true,
+        text:
+          matched.newInboundCount > 0
+            ? `Synced IMAP inbox: found ${matched.newInboundCount} new prospect ${matched.newInboundCount === 1 ? 'reply' : 'replies'} across ${matched.matchedLeadIds.length} lead(s).`
+            : `Synced ${recentMessages.length} recent IMAP messages. No new prospect replies yet (${matched.unmatchedInboxMessages.length} other inbox messages available below).`,
+      });
+    } catch (err) {
       setStatusNotice({
         ok: false,
-        text: 'Sign in with Google first to send emails directly from your Gmail account.',
+        text: err instanceof Error ? err.message : 'Unable to sync IMAP inbox.',
+      });
+    } finally {
+      setRunningAction(null);
+    }
+  };
+
+  const activeMailTransportLabel =
+    mailTransport === 'server_smtp'
+      ? mailStatus?.configured
+        ? mailStatus.providerLabel
+        : 'Server Mail (SMTP / Brevo / Resend)'
+      : 'Gmail';
+
+  const handleConfirmSendGmail = async () => {
+    if (!pendingSendItems || pendingSendItems.length === 0) return;
+
+    const useServerMail =
+      mailTransport === 'server_smtp' || (!googleAccessToken && Boolean(mailStatus?.configured));
+
+    let token = googleAccessToken ?? null;
+    if (!useServerMail) {
+      if (!token && onRequestGoogleSignIn) {
+        token = await onRequestGoogleSignIn();
+      }
+      if (!token) {
+        setStatusNotice({
+          ok: false,
+          text: 'Connect Gmail or configure free Server Mail (SMTP_HOST/SMTP_USER/SMTP_PASS, BREVO_API_KEY, or RESEND_API_KEY in Settings → Secrets) before sending.',
+        });
+        setPendingSendItems(null);
+        return;
+      }
+    } else if (!mailStatus?.configured) {
+      setStatusNotice({
+        ok: false,
+        text: 'Server Mail is not configured yet. Add free SMTP (e.g. Brevo 300/day, Resend 100/day, or Gmail App Password) in Settings → Secrets, or switch transport to Gmail.',
       });
       setPendingSendItems(null);
       return;
@@ -1005,25 +1092,53 @@ export function SalesAgentView({
 
     for (const item of pendingSendItems) {
       try {
-        const sent = await sendGmailMessage(token, {
-          to: item.to,
-          subject: item.subject,
-          body: item.body,
-          threadId: item.threadId,
-          inReplyTo: item.inReplyTo,
-        });
+        let messageId = '';
+        let threadId = item.threadId;
+
+        if (useServerMail) {
+          const res = await fetch('/api/sales/mail/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              to: item.to,
+              subject: item.subject,
+              body: item.body,
+              senderName: offer.senderName || undefined,
+              inReplyTo: item.inReplyTo,
+            }),
+          });
+          const data = (await res.json().catch(() => ({}))) as {
+            messageId?: string;
+            error?: string;
+          };
+          if (!res.ok) {
+            throw new Error(data.error || 'Server mail send failed.');
+          }
+          messageId = data.messageId || `smtp_${Date.now()}`;
+        } else {
+          const sent = await sendGmailMessage(token!, {
+            to: item.to,
+            subject: item.subject,
+            body: item.body,
+            threadId: item.threadId,
+            inReplyTo: item.inReplyTo,
+          });
+          messageId = sent.id;
+          threadId = sent.threadId || item.threadId;
+        }
+
         sentCount += 1;
         const now = new Date().toISOString();
         const logEntry: SalesEmailLogEntry = {
-          id: `sent_${sent.id || Date.now()}`,
+          id: `sent_${messageId || Date.now()}`,
           direction: 'outbound',
-          from: userEmail || offer.senderName || 'Me',
+          from: (useServerMail ? mailStatus?.fromAddress : userEmail) || offer.senderName || 'Me',
           to: item.to,
           subject: item.subject,
           body: item.body,
           timestamp: now,
-          gmailMessageId: sent.id,
-          gmailThreadId: sent.threadId || item.threadId,
+          gmailMessageId: messageId,
+          gmailThreadId: threadId,
         };
 
         updateLead(item.leadId, (prev) => ({
@@ -1036,7 +1151,7 @@ export function SalesAgentView({
                 ? 'contacted'
                 : prev.stage,
           nextFollowUpDate: prev.nextFollowUpDate || defaultFollowUpDate(3),
-          lastGmailThreadId: sent.threadId || item.threadId || prev.lastGmailThreadId,
+          lastGmailThreadId: threadId || prev.lastGmailThreadId,
           hasUnreadReply: false,
           emailHistory: [...(prev.emailHistory ?? []), logEntry],
           outreachSequence: prev.outreachSequence.map((t) =>
@@ -1046,8 +1161,8 @@ export function SalesAgentView({
                   subject: item.subject,
                   body: item.body,
                   sentAt: now,
-                  gmailMessageId: sent.id,
-                  gmailThreadId: sent.threadId,
+                  gmailMessageId: messageId,
+                  gmailThreadId: threadId,
                 }
               : t,
           ),
@@ -1066,7 +1181,7 @@ export function SalesAgentView({
     if (errors.length === 0) {
       setStatusNotice({
         ok: true,
-        text: `Sent ${sentCount} ${sentCount === 1 ? 'email' : 'emails'} via Gmail and logged to pipeline history.`,
+        text: `Sent ${sentCount} ${sentCount === 1 ? 'email' : 'emails'} via ${activeMailTransportLabel} and logged to pipeline history.`,
       });
     } else {
       setStatusNotice({
@@ -1543,6 +1658,21 @@ export function SalesAgentView({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {mailStatus?.imapConfigured && (
+              <button
+                type="button"
+                disabled={runningAction === 'sync_imap'}
+                onClick={() => void handleSyncImapReplies()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap cursor-pointer"
+              >
+                {runningAction === 'sync_imap' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Inbox className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
+                )}
+                Sync IMAP
+              </button>
+            )}
             {googleAccessToken ? (
               <button
                 type="button"
@@ -1715,11 +1845,15 @@ export function SalesAgentView({
               leads={leads}
               selectedLead={selectedLead}
               gmailConnected={Boolean(googleAccessToken)}
+              mailStatus={mailStatus}
+              mailTransport={mailTransport}
               syncingGmail={runningAction === 'sync_gmail'}
+              syncingImap={runningAction === 'sync_imap'}
               analyzingReply={runningAction === 'analyze_reply'}
               unmatchedInbox={unmatchedInbox}
               onConnectGmail={() => void onRequestGoogleSignIn?.()}
               onSyncReplies={handleSyncGmailReplies}
+              onSyncImapReplies={handleSyncImapReplies}
               onSelectLead={(id) => setSelectedLeadId(id)}
               onImportInboxSenderAsLead={handleImportInboxSenderAsLead}
               onAnalyzeReply={handleAnalyzeReply}
@@ -1764,6 +1898,19 @@ export function SalesAgentView({
                 setStatusNotice({
                   ok: true,
                   text: 'Loaded post-call follow-up email into the Email Outreach composer.',
+                });
+              }}
+              onInsertCallLinkInEmail={(params) => {
+                if (params.leadId) setSelectedLeadId(params.leadId);
+                if (params.to) setComposeTo(params.to);
+                setComposeSubject((prev) => (prev.trim() ? prev : params.subject));
+                setComposeBody((prev) =>
+                  prev.trim() ? `${prev.trim()}\n\n${params.snippet}` : params.snippet,
+                );
+                setActiveTab('outreach');
+                setStatusNotice({
+                  ok: true,
+                  text: 'Inserted $0 shareable browser call link into your Email Outreach draft.',
                 });
               }}
             />
@@ -2258,22 +2405,46 @@ export function SalesAgentView({
                   </button>
                 </div>
 
-                {readyToBatchSend.length > 1 && (
-                  <button
-                    type="button"
-                    disabled={!googleAccessToken}
-                    onClick={() => setPendingSendItems(readyToBatchSend)}
-                    title={
-                      googleAccessToken
-                        ? `Review and send outreach to ${readyToBatchSend.length} ready leads via Gmail`
-                        : 'Connect Gmail to batch-send emails'
-                    }
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-40 rounded-lg whitespace-nowrap cursor-pointer"
+                <div className="flex flex-wrap items-center gap-2">
+                  <label
+                    htmlFor="sales-mail-transport"
+                    className="text-xs font-medium text-slate-600 dark:text-slate-400"
                   >
-                    <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                    Batch Send Ready ({readyToBatchSend.length})
-                  </button>
-                )}
+                    Mail Sender
+                  </label>
+                  <select
+                    id="sales-mail-transport"
+                    value={mailTransport}
+                    onChange={(e) => setMailTransport(e.target.value as 'server_smtp' | 'gmail')}
+                    className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-800 dark:text-slate-200"
+                  >
+                    <option value="server_smtp">
+                      {mailStatus?.configured
+                        ? `${mailStatus.providerLabel} (Ready · No OAuth)`
+                        : 'Server Mail (SMTP / Brevo / Resend)'}
+                    </option>
+                    <option value="gmail">
+                      {googleAccessToken ? 'Gmail OAuth (Connected)' : 'Gmail OAuth'}
+                    </option>
+                  </select>
+
+                  {readyToBatchSend.length > 1 && (
+                    <button
+                      type="button"
+                      disabled={!googleAccessToken && !mailStatus?.configured}
+                      onClick={() => setPendingSendItems(readyToBatchSend)}
+                      title={
+                        mailStatus?.configured || googleAccessToken
+                          ? `Review and send outreach to ${readyToBatchSend.length} ready leads via ${activeMailTransportLabel}`
+                          : 'Configure Server Mail in Settings → Secrets or connect Gmail to batch-send emails'
+                      }
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-40 rounded-lg whitespace-nowrap cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                      Batch Send Ready ({readyToBatchSend.length})
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Live Editable Email Composer */}
@@ -2399,7 +2570,7 @@ export function SalesAgentView({
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                    Send via Gmail
+                    Send via {mailTransport === 'server_smtp' ? (mailStatus?.configured ? mailStatus.providerLabel : 'Server Mail') : 'Gmail'}
                   </button>
                 </div>
               </div>
@@ -2487,10 +2658,11 @@ export function SalesAgentView({
         </div>
       </section>
 
-      {/* Mandatory Confirmation Modal before any Gmail API send */}
+      {/* Mandatory Confirmation Modal before any outbound email send */}
       <SalesConfirmSendModal
         items={pendingSendItems}
         sending={sendingGmail}
+        transportLabel={activeMailTransportLabel}
         onCancel={() => setPendingSendItems(null)}
         onConfirm={() => void handleConfirmSendGmail()}
       />

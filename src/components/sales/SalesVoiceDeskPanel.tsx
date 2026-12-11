@@ -4,10 +4,12 @@ import {
   Check,
   Copy,
   Download,
+  ExternalLink,
   FileAudio,
   Grid3X3,
   Headphones,
   Languages,
+  Link2,
   Loader2,
   Mail,
   Mic,
@@ -18,12 +20,14 @@ import {
   PhoneForwarded,
   PhoneOff,
   Play,
+  Radio,
   Send,
   Sparkles,
   Upload,
   UserCheck,
   Volume2,
 } from 'lucide-react';
+import { buildCallLinkEmailInviteSnippet } from '../../lib/salesMailEngine';
 import {
   buildVoicemailDropScript,
   computeVoiceDeskStats,
@@ -52,6 +56,13 @@ interface VoiceGatewayStatus {
   geminiConfigured: boolean;
   pstnConfigured: boolean;
   pstnProvider: string | null;
+  activeCarrier?: 'telnyx' | 'plivo' | 'twilio' | null;
+  carriers?: {
+    telnyx: boolean;
+    plivo: boolean;
+    twilio: boolean;
+  };
+  webrtcFreeRoomsEnabled?: boolean;
   models: {
     liveCall: string;
     liveTranscribe: string;
@@ -60,6 +71,13 @@ interface VoiceGatewayStatus {
     ttsLite: string;
     ttsDialogue: string;
   };
+}
+
+interface ShareableCallRoomState {
+  roomId: string;
+  shareUrl: string;
+  productName: string;
+  companyName?: string;
 }
 
 interface LiveCoachSuggestion {
@@ -82,16 +100,31 @@ interface SalesVoiceDeskPanelProps {
     subject: string;
     body: string;
   }) => void;
+  onInsertCallLinkInEmail?: (params: {
+    leadId?: string;
+    to?: string;
+    subject: string;
+    snippet: string;
+  }) => void;
   standaloneCallLogs: SalesVoiceCallLog[];
 }
 
 type StudioSubTab = 'recording' | 'voicemail' | 'history';
 
 const KEYPAD_DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'] as const;
+const WEBRTC_ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+];
 
 function buildLiveWsUrl(): string {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${protocol}//${window.location.host}/api/sales/voice/live`;
+}
+
+function buildWebRtcWsUrl(): string {
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}/api/sales/voice/webrtc`;
 }
 
 function outcomeLabel(outcome: SalesVoiceCallAnalysis['outcome']): string {
@@ -119,6 +152,7 @@ export function SalesVoiceDeskPanel({
   onSaveCallLog,
   onApplyStage,
   onLoadFollowUpEmail,
+  onInsertCallLinkInEmail,
   standaloneCallLogs,
 }: SalesVoiceDeskPanelProps) {
   // Gateway status & dynamic voices
@@ -159,9 +193,23 @@ export function SalesVoiceDeskPanel({
   const [postAnalysis, setPostAnalysis] = useState<SalesVoiceCallAnalysis | null>(null);
   const [analyzingCall, setAnalyzingCall] = useState(false);
 
-  // PSTN Dialing
+  // Low-Cost PSTN Dialing & $0 Shareable WebRTC Rooms
+  const [pstnCarrier, setPstnCarrier] = useState<'auto' | 'telnyx' | 'plivo' | 'twilio'>('auto');
   const [dialingPstn, setDialingPstn] = useState(false);
-  const [pstnResult, setPstnResult] = useState<{ callSid: string; status: string; to: string } | null>(null);
+  const [pstnResult, setPstnResult] = useState<{
+    callSid: string;
+    status: string;
+    to: string;
+    provider?: string;
+  } | null>(null);
+  const [creatingRoom, setCreatingRoom] = useState(false);
+  const [activeRoom, setActiveRoom] = useState<ShareableCallRoomState | null>(null);
+  const [hostWebRtcState, setHostWebRtcState] = useState<'idle' | 'waiting' | 'connected'>('idle');
+  const [hostWebRtcMuted, setHostWebRtcMuted] = useState(false);
+  const hostWsRef = useRef<WebSocket | null>(null);
+  const hostPcRef = useRef<RTCPeerConnection | null>(null);
+  const hostStreamRef = useRef<MediaStream | null>(null);
+  const hostRemoteAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // Lower Studio Tools (Recording Transcription, Voicemail Drop / Rehearsal, Call History)
   const [studioTab, setStudioTab] = useState<StudioSubTab>('recording');
@@ -1036,6 +1084,227 @@ export function SalesVoiceDeskPanel({
     }
   };
 
+  const cleanupHostWebRtc = () => {
+    if (hostPcRef.current) {
+      try {
+        hostPcRef.current.close();
+      } catch {
+        // Ignore
+      }
+      hostPcRef.current = null;
+    }
+    if (hostStreamRef.current) {
+      for (const track of hostStreamRef.current.getTracks()) {
+        track.stop();
+      }
+      hostStreamRef.current = null;
+    }
+    if (hostWsRef.current) {
+      try {
+        if (hostWsRef.current.readyState === WebSocket.OPEN) {
+          hostWsRef.current.send(JSON.stringify({ type: 'hangup' }));
+        }
+        hostWsRef.current.close();
+      } catch {
+        // Ignore
+      }
+      hostWsRef.current = null;
+    }
+    if (hostRemoteAudioRef.current) {
+      hostRemoteAudioRef.current.srcObject = null;
+    }
+    setHostWebRtcState('idle');
+    setHostWebRtcMuted(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      cleanupHostWebRtc();
+    };
+  }, []);
+
+  const handleCreateFreeCallRoom = async () => {
+    setCreatingRoom(true);
+    setVoiceNotice(null);
+    try {
+      const res = await fetch('/api/sales/voice/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          missionId,
+          voiceName,
+          customObjective: customObjective.trim() || undefined,
+          negotiationFloor: negotiationFloor.trim() || undefined,
+          offer,
+          lead: lead
+            ? {
+                companyName: lead.companyName,
+                industry: lead.industry,
+                contactName: lead.contactName,
+                contactRole: lead.contactRole,
+                buyingSignalSummary: lead.buyingSignalSummary,
+                dossier: lead.dossier,
+              }
+            : null,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        room?: {
+          roomId: string;
+          productName: string;
+          companyName?: string;
+        };
+        shareUrl?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.room || !data.shareUrl) {
+        throw new Error(data.error || 'Could not create free call link.');
+      }
+      cleanupHostWebRtc();
+      setActiveRoom({
+        roomId: data.room.roomId,
+        shareUrl: data.shareUrl,
+        productName: data.room.productName,
+        companyName: data.room.companyName,
+      });
+      setVoiceNotice({
+        ok: true,
+        text: `Created $0 browser call room for ${data.room.companyName || data.room.productName}. Share the link or insert it directly into your outreach email.`,
+      });
+    } catch (err) {
+      setVoiceNotice({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Unable to create call room.',
+      });
+    } finally {
+      setCreatingRoom(false);
+    }
+  };
+
+  const handleJoinHostWebRtc = async () => {
+    if (!activeRoom) return;
+    if (hostWebRtcState !== 'idle') {
+      cleanupHostWebRtc();
+      return;
+    }
+    setVoiceNotice(null);
+    let stream: MediaStream;
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error('This browser does not support WebRTC microphone audio.');
+      }
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      hostStreamRef.current = stream;
+    } catch (err) {
+      setVoiceNotice({
+        ok: false,
+        text:
+          err instanceof Error
+            ? `Microphone access required to host WebRTC audio: ${err.message}`
+            : 'Microphone permission denied.',
+      });
+      return;
+    }
+
+    const ws = new WebSocket(buildWebRtcWsUrl());
+    hostWsRef.current = ws;
+    setHostWebRtcState('waiting');
+
+    const startPeerOffer = async () => {
+      if (hostPcRef.current) {
+        try {
+          hostPcRef.current.close();
+        } catch {
+          // Ignore
+        }
+      }
+      const pc = new RTCPeerConnection({ iceServers: WEBRTC_ICE_SERVERS });
+      hostPcRef.current = pc;
+      for (const track of stream.getTracks()) {
+        pc.addTrack(track, stream);
+      }
+      pc.ontrack = (event) => {
+        const [remoteStream] = event.streams;
+        if (hostRemoteAudioRef.current && remoteStream) {
+          hostRemoteAudioRef.current.srcObject = remoteStream;
+          void hostRemoteAudioRef.current.play().catch(() => {});
+        }
+        setHostWebRtcState('connected');
+      };
+      pc.onicecandidate = (event) => {
+        if (event.candidate && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'ice', candidate: event.candidate.toJSON() }));
+        }
+      };
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'connected') {
+          setHostWebRtcState('connected');
+        } else if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
+          setHostWebRtcState('waiting');
+        }
+      };
+
+      const offerDesc = await pc.createOffer();
+      await pc.setLocalDescription(offerDesc);
+      ws.send(JSON.stringify({ type: 'offer', sdp: offerDesc }));
+    };
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: 'join', roomId: activeRoom.roomId, role: 'host' }));
+    };
+
+    ws.onmessage = async (event) => {
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(String(event.data)) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      if (msg.type === 'joined' && Number(msg.peerCount ?? 1) >= 2) {
+        await startPeerOffer();
+      } else if (msg.type === 'peer_joined') {
+        await startPeerOffer();
+      } else if (msg.type === 'answer' && msg.sdp && hostPcRef.current) {
+        await hostPcRef.current.setRemoteDescription(
+          new RTCSessionDescription(msg.sdp as RTCSessionDescriptionInit),
+        );
+      } else if (msg.type === 'ice' && msg.candidate && hostPcRef.current) {
+        try {
+          await hostPcRef.current.addIceCandidate(
+            new RTCIceCandidate(msg.candidate as RTCIceCandidateInit),
+          );
+        } catch {
+          // Ignore stale ICE
+        }
+      } else if (msg.type === 'peer_left' || msg.type === 'hangup') {
+        setHostWebRtcState('waiting');
+      } else if (msg.type === 'error') {
+        setVoiceNotice({
+          ok: false,
+          text: typeof msg.message === 'string' ? msg.message : 'WebRTC host error.',
+        });
+        cleanupHostWebRtc();
+      }
+    };
+
+    ws.onerror = () => {
+      setVoiceNotice({ ok: false, text: 'Could not connect to WebRTC room signaling.' });
+      cleanupHostWebRtc();
+    };
+  };
+
+  const handleToggleHostMute = () => {
+    const next = !hostWebRtcMuted;
+    setHostWebRtcMuted(next);
+    if (hostStreamRef.current) {
+      for (const track of hostStreamRef.current.getAudioTracks()) {
+        track.enabled = !next;
+      }
+    }
+  };
+
   const handlePlacePstnCall = async () => {
     const check = validateE164PhoneNumber(phoneNumber);
     if (!check.ok) {
@@ -1053,6 +1322,7 @@ export function SalesVoiceDeskPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           toPhone: check.normalized,
+          provider: pstnCarrier,
           openingMessage: voicemailScript.trim() || activeMission.defaultObjective,
           dtmfDigits: dtmfHistory.join('') || undefined,
         }),
@@ -1061,22 +1331,25 @@ export function SalesVoiceDeskPanel({
         callSid?: string;
         status?: string;
         to?: string;
+        provider?: string;
         error?: string;
       };
       if (!res.ok || !data.callSid) {
         throw new Error(data.error || 'Outbound PSTN dial failed.');
       }
+      const providerTag = data.provider || gatewayStatus?.activeCarrier || 'carrier';
       setPstnResult({
         callSid: data.callSid,
         status: data.status || 'queued',
         to: data.to || check.normalized,
+        provider: providerTag,
       });
       onSaveCallLog(lead?.id ?? null, {
         id: `pstn_${Date.now()}`,
         mode: 'pstn_dial',
         missionId,
         phoneNumber: check.normalized,
-        modelUsed: 'twilio-pstn',
+        modelUsed: `${providerTag}-pstn`,
         startedAt: new Date().toISOString(),
         endedAt: new Date().toISOString(),
         durationSec: 0,
@@ -1085,15 +1358,15 @@ export function SalesVoiceDeskPanel({
           {
             id: `tr_${Date.now()}`,
             speaker: 'system',
-            text: `Placed outbound PSTN call to ${check.normalized} (SID: ${data.callSid}).`,
+            text: `Placed low-cost ${providerTag.toUpperCase()} PSTN call to ${check.normalized} (ID: ${data.callSid}).`,
             timestamp: new Date().toISOString(),
           },
         ],
-        rawTranscriptText: `Outbound PSTN call to ${check.normalized}: ${voicemailScript.trim()}`,
+        rawTranscriptText: `Outbound ${providerTag.toUpperCase()} call to ${check.normalized}: ${voicemailScript.trim()}`,
       });
       setVoiceNotice({
         ok: true,
-        text: `Carrier PSTN call placed to ${check.normalized} (Status: ${data.status}).`,
+        text: `${providerTag.toUpperCase()} PSTN call placed to ${check.normalized} (Status: ${data.status}).`,
       });
     } catch (err) {
       setVoiceNotice({
@@ -1195,9 +1468,136 @@ export function SalesVoiceDeskPanel({
                 ? 'Engine: gemini-3.5-transcribe-live'
                 : 'Engine: gemini-4-live-translate'}
             {' · '}
-            {gatewayStatus?.pstnConfigured ? 'Carrier PSTN Ready' : 'Browser Voice Ready'}
+            {gatewayStatus?.pstnConfigured
+              ? `${(gatewayStatus.activeCarrier || 'Carrier').toUpperCase()} PSTN Ready`
+              : 'Free WebRTC Ready'}
           </div>
         </div>
+      </div>
+
+      {/* $0 Free Shareable WebRTC & Live AI Call Link Bar */}
+      <audio ref={hostRemoteAudioRef} autoPlay playsInline className="hidden" />
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5 min-w-0">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+              <Link2 className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
+              Free Shareable WebRTC &amp; AI Call Link ($0/min)
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Send prospects a browser call link with zero phone carrier cost — they can speak immediately to your AI Executive or join a direct P2P WebRTC audio call with you.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={creatingRoom}
+            onClick={() => void handleCreateFreeCallRoom()}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {creatingRoom ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+            {activeRoom ? 'New Free Call Link' : 'Create Free Call Link'}
+          </button>
+        </div>
+
+        {activeRoom && (
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F19] px-3 py-2">
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Shareable Prospect Call URL (valid 24h)
+                </div>
+                <div className="text-xs font-mono text-slate-900 dark:text-slate-100 break-all">
+                  {activeRoom.shareUrl}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleCopy('room_link', activeRoom.shareUrl)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {copiedKey === 'room_link' ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                {copiedKey === 'room_link' ? 'Copied' : 'Copy Link'}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {onInsertCallLinkInEmail && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const snippet = buildCallLinkEmailInviteSnippet({
+                      callUrl: activeRoom.shareUrl,
+                      companyName: lead?.companyName,
+                      productName: offer.productName,
+                    });
+                    onInsertCallLinkInEmail({
+                      leadId: lead?.id,
+                      to: lead?.contactEmail,
+                      subject: lead
+                        ? `Quick browser call link — ${offer.productName} × ${lead.companyName}`
+                        : `Direct browser call link — ${offer.productName}`,
+                      snippet,
+                    });
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] border border-[#1D4ED8]/30 dark:border-[#60A5FA]/30 hover:bg-[#1D4ED8]/5 rounded-lg whitespace-nowrap cursor-pointer"
+                >
+                  <Mail className="w-3.5 h-3.5" aria-hidden="true" />
+                  Insert into Email
+                </button>
+              )}
+
+              <a
+                href={`/call/${activeRoom.roomId}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap"
+              >
+                Open Prospect View
+                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+              </a>
+
+              <button
+                type="button"
+                onClick={() => void handleJoinHostWebRtc()}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer ${
+                  hostWebRtcState !== 'idle'
+                    ? 'bg-red-600 hover:bg-red-700 text-white'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                }`}
+              >
+                {hostWebRtcState === 'connected' ? (
+                  <Radio className="w-3.5 h-3.5 animate-pulse" aria-hidden="true" />
+                ) : (
+                  <PhoneCall className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                {hostWebRtcState === 'idle'
+                  ? 'Join as Host (WebRTC)'
+                  : hostWebRtcState === 'waiting'
+                    ? 'Waiting for Prospect… (Leave)'
+                    : 'WebRTC Live (Leave)'}
+              </button>
+
+              {hostWebRtcState !== 'idle' && (
+                <button
+                  type="button"
+                  onClick={handleToggleHostMute}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap cursor-pointer"
+                >
+                  {hostWebRtcMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                  {hostWebRtcMuted ? 'Unmute' : 'Mute'}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Inline Notice */}
@@ -1283,8 +1683,8 @@ export function SalesVoiceDeskPanel({
                 onClick={() => void handlePlacePstnCall()}
                 title={
                   gatewayStatus?.pstnConfigured
-                    ? 'Place outbound carrier call via Twilio PSTN'
-                    : 'Requires Twilio credentials in Settings > Secrets'
+                    ? `Place outbound carrier call via ${(gatewayStatus.activeCarrier || 'low-cost PSTN').toUpperCase()}`
+                    : 'Add Telnyx (~$0.003/min), Plivo (~$0.005/min), or Twilio keys in Settings → Secrets'
                 }
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
               >
@@ -1296,9 +1696,36 @@ export function SalesVoiceDeskPanel({
                 PSTN Dial
               </button>
             </div>
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <label
+                htmlFor="sales-voice-carrier"
+                className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap"
+              >
+                Low-Cost Carrier
+              </label>
+              <select
+                id="sales-voice-carrier"
+                value={pstnCarrier}
+                onChange={(e) =>
+                  setPstnCarrier(e.target.value as 'auto' | 'telnyx' | 'plivo' | 'twilio')
+                }
+                className="px-2 py-1 text-[11px] rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-700 dark:text-slate-200 focus:outline-none focus:border-[#1D4ED8]"
+              >
+                <option value="auto">Auto (Lowest Cost First)</option>
+                <option value="telnyx">
+                  Telnyx (~$0.003/m){gatewayStatus?.carriers?.telnyx ? ' · Ready' : ''}
+                </option>
+                <option value="plivo">
+                  Plivo (~$0.005/m){gatewayStatus?.carriers?.plivo ? ' · Ready' : ''}
+                </option>
+                <option value="twilio">
+                  Twilio (~$0.014/m){gatewayStatus?.carriers?.twilio ? ' · Ready' : ''}
+                </option>
+              </select>
+            </div>
             {pstnResult && (
               <p className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
-                Carrier SID {pstnResult.callSid} · {pstnResult.status} · {pstnResult.to}
+                {(pstnResult.provider || 'CARRIER').toUpperCase()} {pstnResult.callSid} · {pstnResult.status} · {pstnResult.to}
               </p>
             )}
           </div>

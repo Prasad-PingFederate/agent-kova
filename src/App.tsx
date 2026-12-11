@@ -39,6 +39,7 @@ import { LocalLlmModal } from './components/LocalLlmModal';
 import { MemoryVaultView } from './components/MemoryVaultView';
 import { MinisView } from './components/MinisView';
 import { MonitorView } from './components/MonitorView';
+import { PublicVoiceCallRoom } from './components/PublicVoiceCallRoom';
 import { SalesAgentView } from './components/SalesAgentView';
 import { SkillsRegistryView } from './components/SkillsRegistryView';
 import { SoulConfigView } from './components/SoulConfigView';
@@ -1080,6 +1081,19 @@ function KovaAppShell() {
 }
 
 export default function App() {
+  const callRoomMatch =
+    typeof window !== 'undefined'
+      ? window.location.pathname.match(/^\/call\/([a-zA-Z0-9_-]{6,64})\/?$/)
+      : null;
+
+  if (callRoomMatch) {
+    return (
+      <ErrorBoundary>
+        <PublicVoiceCallRoom roomId={callRoomMatch[1]} />
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
       <KovaAppShell />

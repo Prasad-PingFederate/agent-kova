@@ -26,11 +26,18 @@ import { runHarnessLoop } from './harnessRunner.ts';
 import { generateMiniApp } from './miniGenerator.ts';
 import { runSalesAgentAction } from './salesRunner.ts';
 import {
+  getSalesMailStatus,
+  sendSalesServerEmail,
+  syncSalesImapReplies,
+} from './salesMailer.ts';
+import {
   analyzeSalesCallTranscript,
+  createShareableCallRoom,
   generateLiveCallCoachAdvice,
+  getPublicCallRoom,
   getVoiceGatewayStatus,
   listLiveVoicePresets,
-  placeTwilioPstnSalesCall,
+  placeLowCostPstnSalesCall,
 } from './salesVoiceGateway.ts';
 import { analyzeDeviceFrame } from './visionAnalyzer.ts';
 import { extractPublicWebpage } from './webReader.ts';
@@ -1292,15 +1299,93 @@ export function createApiApp(): express.Express {
   app.post('/api/sales/voice/pstn-dial', async (req, res) => {
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
-      const result = await placeTwilioPstnSalesCall({
+      const rawProvider = typeof body.provider === 'string' ? body.provider : 'auto';
+      const provider =
+        rawProvider === 'telnyx' || rawProvider === 'plivo' || rawProvider === 'twilio'
+          ? rawProvider
+          : 'auto';
+      const result = await placeLowCostPstnSalesCall({
         toPhone: typeof body.toPhone === 'string' ? body.toPhone : '',
         openingMessage: typeof body.openingMessage === 'string' ? body.openingMessage : '',
         dtmfDigits: typeof body.dtmfDigits === 'string' ? body.dtmfDigits : undefined,
+        provider,
       });
       res.json(result);
     } catch (err) {
       const formatted = formatAgentApiError(err);
       res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Free Shareable WebRTC & Live AI Call Rooms ($0 telecom cost)
+  app.post('/api/sales/voice/rooms', (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const room = createShareableCallRoom({
+        offer: body.offer && typeof body.offer === 'object' ? (body.offer as never) : undefined,
+        lead: body.lead && typeof body.lead === 'object' ? (body.lead as never) : null,
+        missionId: typeof body.missionId === 'string' ? (body.missionId as never) : undefined,
+        customObjective: typeof body.customObjective === 'string' ? body.customObjective : undefined,
+        voiceName: typeof body.voiceName === 'string' ? body.voiceName : undefined,
+      });
+      const proto = (req.header('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+      const host = req.header('x-forwarded-host') || req.get('host') || 'www.agentkova.com';
+      res.status(201).json({
+        room,
+        shareUrl: `${proto}://${host}/call/${room.roomId}`,
+      });
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.get('/api/sales/voice/rooms/:roomId', (req, res) => {
+    const room = getPublicCallRoom(req.params.roomId);
+    if (!room) {
+      res.status(404).json({ error: 'This voice call link has expired or does not exist.' });
+      return;
+    }
+    res.json({ room });
+  });
+
+  // Free & Low-Cost Open-Source Mailing (Nodemailer SMTP / Brevo / Resend + IMAP Reply Sync)
+  app.get('/api/sales/mail/status', (_req, res) => {
+    res.json(getSalesMailStatus());
+  });
+
+  app.post('/api/sales/mail/send', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const sent = await sendSalesServerEmail({
+        to: typeof body.to === 'string' ? body.to : '',
+        subject: typeof body.subject === 'string' ? body.subject : '',
+        body: typeof body.body === 'string' ? body.body : '',
+        inReplyTo: typeof body.inReplyTo === 'string' ? body.inReplyTo : undefined,
+        senderName: typeof body.senderName === 'string' ? body.senderName : undefined,
+      });
+      res.json({ ok: true, ...sent });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to send email.';
+      const isClientError =
+        /valid recipient|subject is required|body is required|not configured/i.test(message);
+      const status = isClientError ? 400 : formatAgentApiError(err).status;
+      console.error('[Sales Mail Send Error]', message);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.post('/api/sales/mail/sync-replies', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const maxMessages = typeof body.maxMessages === 'number' ? body.maxMessages : 25;
+      const result = await syncSalesImapReplies(maxMessages);
+      res.json(result);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to sync IMAP replies.';
+      const status = /not configured/i.test(message) ? 400 : formatAgentApiError(err).status;
+      console.error('[Sales Mail IMAP Sync Error]', message);
+      res.status(status).json({ error: message });
     }
   });
 

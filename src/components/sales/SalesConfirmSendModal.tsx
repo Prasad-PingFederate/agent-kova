@@ -14,6 +14,7 @@ export interface PendingEmailSendItem {
 interface SalesConfirmSendModalProps {
   items: PendingEmailSendItem[] | null;
   sending: boolean;
+  transportLabel?: string;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -21,6 +22,7 @@ interface SalesConfirmSendModalProps {
 export function SalesConfirmSendModal({
   items,
   sending,
+  transportLabel = 'Gmail',
   onCancel,
   onConfirm,
 }: SalesConfirmSendModalProps) {
@@ -46,10 +48,10 @@ export function SalesConfirmSendModal({
             <Mail className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
               {isBatch
-                ? `Send ${items.length} outreach emails via Gmail?`
+                ? `Send ${items.length} outreach emails via ${transportLabel}?`
                 : isReply
-                  ? `Send threaded reply to ${first.companyName}?`
-                  : `Send email to ${first.companyName}?`}
+                  ? `Send reply to ${first.companyName} via ${transportLabel}?`
+                  : `Send email to ${first.companyName} via ${transportLabel}?`}
             </h2>
           </div>
           <button
@@ -66,8 +68,8 @@ export function SalesConfirmSendModal({
         <div className="p-5 overflow-y-auto space-y-4 text-sm">
           <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
             {isBatch
-              ? `Review the ${items.length} recipients below. Emails will be dispatched directly from your connected Gmail account.`
-              : 'Review the recipient, subject, and message body below before sending from your connected Gmail account.'}
+              ? `Review the ${items.length} recipients below. Emails will be dispatched directly via ${transportLabel}.`
+              : `Review the recipient, subject, and message body below before sending via ${transportLabel}.`}
           </p>
 
           {isBatch ? (

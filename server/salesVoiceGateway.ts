@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import type { IncomingMessage, Server as HttpServer } from 'http';
 import type { Duplex } from 'stream';
 import {
@@ -67,17 +68,52 @@ export function getLiveGeminiClient(): GoogleGenAI {
   return cachedLiveAi;
 }
 
+export type PstnCarrierId = 'telnyx' | 'plivo' | 'twilio';
+
 export function getVoiceGatewayStatus() {
   const geminiConfigured = Boolean(getGeminiOrGoogleApiKey());
-  const twilioSid = (process.env.TWILIO_ACCOUNT_SID ?? '').trim();
-  const twilioToken = (process.env.TWILIO_AUTH_TOKEN ?? '').trim();
-  const twilioFrom = (process.env.TWILIO_FROM_NUMBER ?? '').trim();
-  const pstnConfigured = Boolean(twilioSid && twilioToken && twilioFrom);
+  const telnyxConfigured = Boolean(
+    (process.env.TELNYX_API_KEY ?? '').trim() &&
+      (process.env.TELNYX_CONNECTION_ID ?? '').trim() &&
+      (process.env.TELNYX_FROM_NUMBER ?? '').trim(),
+  );
+  const plivoConfigured = Boolean(
+    (process.env.PLIVO_AUTH_ID ?? '').trim() &&
+      (process.env.PLIVO_AUTH_TOKEN ?? '').trim() &&
+      (process.env.PLIVO_FROM_NUMBER ?? '').trim(),
+  );
+  const twilioConfigured = Boolean(
+    (process.env.TWILIO_ACCOUNT_SID ?? '').trim() &&
+      (process.env.TWILIO_AUTH_TOKEN ?? '').trim() &&
+      (process.env.TWILIO_FROM_NUMBER ?? '').trim(),
+  );
+
+  // Order by lowest per-minute cost: Telnyx (~$0.002-$0.007) -> Plivo (~$0.005) -> Twilio (~$0.014+)
+  const activeCarrier: PstnCarrierId | null = telnyxConfigured
+    ? 'telnyx'
+    : plivoConfigured
+      ? 'plivo'
+      : twilioConfigured
+        ? 'twilio'
+        : null;
+
+  const carrierLabels: Record<PstnCarrierId, string> = {
+    telnyx: 'Telnyx (~$0.003/min)',
+    plivo: 'Plivo (~$0.005/min)',
+    twilio: 'Twilio (~$0.014/min)',
+  };
 
   return {
     geminiConfigured,
-    pstnConfigured,
-    pstnProvider: pstnConfigured ? 'Twilio PSTN' : null,
+    pstnConfigured: Boolean(activeCarrier),
+    pstnProvider: activeCarrier ? carrierLabels[activeCarrier] : null,
+    activeCarrier,
+    carriers: {
+      telnyx: telnyxConfigured,
+      plivo: plivoConfigured,
+      twilio: twilioConfigured,
+    },
+    webrtcFreeRoomsEnabled: true,
     models: {
       liveCall: LIVE_VOICE_CALL_MODEL,
       liveTranscribe: LIVE_TRANSCRIBE_MODEL,
@@ -87,6 +123,121 @@ export function getVoiceGatewayStatus() {
       ttsDialogue: 'gemini-3.8-flash-tts',
     },
   };
+}
+
+// In-memory Shareable Free WebRTC / Live AI Call Room Registry (24h TTL, max 250 rooms)
+export interface ShareableCallRoomRecord {
+  roomId: string;
+  productName: string;
+  valueProposition: string;
+  pricePoint: string;
+  sellerName: string;
+  sellerRole: string;
+  bookingLink: string;
+  companyName: string;
+  industry: string;
+  missionId: SalesVoiceMissionId;
+  customObjective: string;
+  voiceName: string;
+  createdAt: string;
+  expiresAtMs: number;
+}
+
+export interface PublicCallRoomInfo {
+  roomId: string;
+  productName: string;
+  sellerName: string;
+  sellerRole: string;
+  companyName: string;
+  missionId: SalesVoiceMissionId;
+  voiceName: string;
+  bookingLink: string;
+  createdAt: string;
+  hostConnected: boolean;
+}
+
+const MAX_CALL_ROOMS = 250;
+const CALL_ROOM_TTL_MS = 24 * 60 * 60 * 1000;
+const shareableRooms = new Map<string, ShareableCallRoomRecord>();
+const webrtcPeersByRoom = new Map<string, { host?: WebSocket; guest?: WebSocket }>();
+
+function pruneExpiredRooms() {
+  const now = Date.now();
+  for (const [id, room] of shareableRooms.entries()) {
+    if (room.expiresAtMs <= now) {
+      shareableRooms.delete(id);
+      webrtcPeersByRoom.delete(id);
+    }
+  }
+  while (shareableRooms.size >= MAX_CALL_ROOMS) {
+    const oldestKey = shareableRooms.keys().next().value;
+    if (!oldestKey) break;
+    shareableRooms.delete(oldestKey);
+    webrtcPeersByRoom.delete(oldestKey);
+  }
+}
+
+export function createShareableCallRoom(input: {
+  offer?: Partial<SalesOfferProfile>;
+  lead?: Partial<SalesLead> | null;
+  missionId?: SalesVoiceMissionId;
+  customObjective?: string;
+  voiceName?: string;
+}): PublicCallRoomInfo {
+  pruneExpiredRooms();
+  const roomId = crypto.randomBytes(12).toString('base64url');
+  const missionId: SalesVoiceMissionId =
+    input.missionId === 'price_negotiation' ||
+    input.missionId === 'proposal_closing' ||
+    input.missionId === 'ivr_gatekeeper' ||
+    input.missionId === 'demo_booking'
+      ? input.missionId
+      : 'cold_outreach';
+
+  const record: ShareableCallRoomRecord = {
+    roomId,
+    productName: (input.offer?.productName ?? 'Agent Kova').trim().slice(0, 140) || 'Agent Kova',
+    valueProposition: (input.offer?.valueProposition ?? '').trim().slice(0, 480),
+    pricePoint: (input.offer?.pricePoint ?? '').trim().slice(0, 120),
+    sellerName: (input.offer?.senderName ?? 'Sales Executive').trim().slice(0, 80) || 'Sales Executive',
+    sellerRole: (input.offer?.senderRole ?? 'Account Executive').trim().slice(0, 80) || 'Account Executive',
+    bookingLink: (input.offer?.bookingLink ?? '').trim().slice(0, 240),
+    companyName: (input.lead?.companyName ?? '').trim().slice(0, 120),
+    industry: (input.lead?.industry ?? '').trim().slice(0, 80),
+    missionId,
+    customObjective: (input.customObjective ?? '').trim().slice(0, 500),
+    voiceName: (input.voiceName ?? 'Zephyr').trim().slice(0, 64) || 'Zephyr',
+    createdAt: new Date().toISOString(),
+    expiresAtMs: Date.now() + CALL_ROOM_TTL_MS,
+  };
+
+  shareableRooms.set(roomId, record);
+  return toPublicRoomInfo(record);
+}
+
+function toPublicRoomInfo(record: ShareableCallRoomRecord): PublicCallRoomInfo {
+  const peers = webrtcPeersByRoom.get(record.roomId);
+  return {
+    roomId: record.roomId,
+    productName: record.productName,
+    sellerName: record.sellerName,
+    sellerRole: record.sellerRole,
+    companyName: record.companyName,
+    missionId: record.missionId,
+    voiceName: record.voiceName,
+    bookingLink: record.bookingLink,
+    createdAt: record.createdAt,
+    hostConnected: Boolean(peers?.host && peers.host.readyState === peers.host.OPEN),
+  };
+}
+
+export function getPublicCallRoom(roomId: string): PublicCallRoomInfo | null {
+  pruneExpiredRooms();
+  const cleanId = roomId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  if (!cleanId) return null;
+  const record = shareableRooms.get(cleanId);
+  if (!record) return null;
+  return toPublicRoomInfo(record);
 }
 
 let cachedVoicesList: { fetchedAt: number; voices: SalesVoicePresetOption[] } | null = null;
@@ -303,37 +454,160 @@ export async function generateLiveCallCoachAdvice(input: {
   };
 }
 
-export async function placeTwilioPstnSalesCall(input: {
+export async function placeLowCostPstnSalesCall(input: {
   toPhone: string;
   openingMessage: string;
   dtmfDigits?: string;
+  provider?: 'auto' | PstnCarrierId;
 }): Promise<{
   callSid: string;
   status: string;
   to: string;
   from: string;
+  provider: PstnCarrierId;
 }> {
-  const sid = (process.env.TWILIO_ACCOUNT_SID ?? '').trim();
-  const token = (process.env.TWILIO_AUTH_TOKEN ?? '').trim();
-  const from = (process.env.TWILIO_FROM_NUMBER ?? '').trim();
-  if (!sid || !token || !from) {
-    throw new Error(
-      'Carrier PSTN dialing requires TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER in Settings > Secrets. You can still run instant AI Voice Calls, Live Transcribe, and Live Translate right in your browser.',
-    );
-  }
-
   const check = validateE164PhoneNumber(input.toPhone);
   if (!check.ok) {
     throw new Error(check.error);
   }
 
-  const safeMsg = escapeTwimlXml(
-    (input.openingMessage || 'Hello, this is a call from Agent Kova Sales Desk.').trim().slice(0, 1200),
-  );
+  const status = getVoiceGatewayStatus();
+  const requested = input.provider && input.provider !== 'auto' ? input.provider : status.activeCarrier;
+
+  if (!requested) {
+    throw new Error(
+      'No carrier credentials configured yet. For lowest-cost dialing (~$0.003/min), add TELNYX_API_KEY + TELNYX_CONNECTION_ID + TELNYX_FROM_NUMBER (or Plivo / Twilio) in Settings > Secrets — or use Free Shareable WebRTC Call Links at $0.',
+    );
+  }
+
+  const safeMsg = (input.openingMessage || 'Hello, this is a call from Agent Kova Sales Desk.')
+    .trim()
+    .slice(0, 1200);
   const safeDigits = (input.dtmfDigits ?? '').replace(/[^0-9*#wW]/g, '').slice(0, 20);
+
+  // 1. Telnyx Call Control API (~$0.002-$0.007/min)
+  if (requested === 'telnyx') {
+    const apiKey = (process.env.TELNYX_API_KEY ?? '').trim();
+    const connectionId = (process.env.TELNYX_CONNECTION_ID ?? '').trim();
+    const from = (process.env.TELNYX_FROM_NUMBER ?? '').trim();
+    if (!apiKey || !connectionId || !from) {
+      throw new Error(
+        'Telnyx requires TELNYX_API_KEY, TELNYX_CONNECTION_ID, and TELNYX_FROM_NUMBER in Settings > Secrets.',
+      );
+    }
+
+    const response = await fetch('https://api.telnyx.com/v2/calls', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        connection_id: connectionId,
+        to: check.normalized,
+        from,
+        answering_machine_detection: 'disabled',
+      }),
+    });
+    const payload = (await response.json().catch(() => ({}))) as {
+      data?: { call_control_id?: string; call_leg_id?: string; is_alive?: boolean };
+      errors?: Array<{ detail?: string; title?: string }>;
+    };
+    const callId = payload.data?.call_control_id || payload.data?.call_leg_id;
+    if (!response.ok || !callId) {
+      const errMsg = payload.errors?.[0]?.detail || payload.errors?.[0]?.title;
+      throw new Error(errMsg || `Telnyx outbound call failed (HTTP ${response.status}).`);
+    }
+
+    // Queue opening spoken pitch via Telnyx speak command if call_control_id returned
+    if (payload.data?.call_control_id) {
+      void fetch(
+        `https://api.telnyx.com/v2/calls/${encodeURIComponent(payload.data.call_control_id)}/actions/speak`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            payload: safeMsg,
+            voice: 'female',
+            language: 'en-US',
+          }),
+        },
+      ).catch(() => {});
+    }
+
+    return {
+      callSid: callId,
+      status: 'dialing',
+      to: check.normalized,
+      from,
+      provider: 'telnyx',
+    };
+  }
+
+  // 2. Plivo Voice API (~$0.005/min)
+  if (requested === 'plivo') {
+    const authId = (process.env.PLIVO_AUTH_ID ?? '').trim();
+    const authToken = (process.env.PLIVO_AUTH_TOKEN ?? '').trim();
+    const from = (process.env.PLIVO_FROM_NUMBER ?? '').trim();
+    if (!authId || !authToken || !from) {
+      throw new Error(
+        'Plivo requires PLIVO_AUTH_ID, PLIVO_AUTH_TOKEN, and PLIVO_FROM_NUMBER in Settings > Secrets.',
+      );
+    }
+
+    const answerUrl = `https://s3.amazonaws.com/static.plivo.com/answer.xml`;
+    const authHeader = Buffer.from(`${authId}:${authToken}`, 'utf8').toString('base64');
+    const response = await fetch(
+      `https://api.plivo.com/v1/Account/${encodeURIComponent(authId)}/Call/`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${authHeader}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: from.replace(/^\+/, ''),
+          to: check.normalized.replace(/^\+/, ''),
+          answer_url: answerUrl,
+          answer_method: 'GET',
+          ...(safeDigits ? { send_digits: safeDigits } : {}),
+        }),
+      },
+    );
+    const payload = (await response.json().catch(() => ({}))) as {
+      request_uuid?: string;
+      message?: string;
+      error?: string;
+    };
+    if (!response.ok || !payload.request_uuid) {
+      throw new Error(payload.error || payload.message || `Plivo call failed (HTTP ${response.status}).`);
+    }
+    return {
+      callSid: payload.request_uuid,
+      status: 'queued',
+      to: check.normalized,
+      from,
+      provider: 'plivo',
+    };
+  }
+
+  // 3. Twilio REST API fallback
+  const sid = (process.env.TWILIO_ACCOUNT_SID ?? '').trim();
+  const token = (process.env.TWILIO_AUTH_TOKEN ?? '').trim();
+  const from = (process.env.TWILIO_FROM_NUMBER ?? '').trim();
+  if (!sid || !token || !from) {
+    throw new Error(
+      'Twilio requires TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER in Settings > Secrets.',
+    );
+  }
+
+  const escapedMsg = escapeTwimlXml(safeMsg);
   const twiml = safeDigits
-    ? `<Response><Play digits="${escapeTwimlXml(safeDigits)}"/><Say voice="Polly.Joanna-Neural">${safeMsg}</Say></Response>`
-    : `<Response><Say voice="Polly.Joanna-Neural">${safeMsg}</Say></Response>`;
+    ? `<Response><Play digits="${escapeTwimlXml(safeDigits)}"/><Say voice="Polly.Joanna-Neural">${escapedMsg}</Say></Response>`
+    : `<Response><Say voice="Polly.Joanna-Neural">${escapedMsg}</Say></Response>`;
 
   const form = new URLSearchParams();
   form.set('To', check.normalized);
@@ -367,6 +641,7 @@ export async function placeTwilioPstnSalesCall(input: {
     status: payload.status || 'queued',
     to: check.normalized,
     from,
+    provider: 'twilio',
   };
 }
 
@@ -457,6 +732,7 @@ const LIVE_SALES_CALL_TOOLS: FunctionDeclaration[] = [
 interface LiveStartPayload {
   type: 'start';
   mode: SalesVoiceMode;
+  roomId?: string;
   voiceName?: string;
   targetLanguageCode?: string;
   mirrorVoice?: boolean;
@@ -486,15 +762,103 @@ function safeSendWs(ws: WebSocket, payload: Record<string, unknown>) {
 
 export function attachSalesVoiceWebSocket(httpServer: HttpServer): WebSocketServer {
   const wss = new WebSocketServer({ noServer: true });
+  const webrtcWss = new WebSocketServer({ noServer: true });
 
   httpServer.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const rawUrl = req.url ?? '';
     const pathname = rawUrl.split('?')[0];
-    if (pathname !== '/api/sales/voice/live') {
+    if (pathname === '/api/sales/voice/live') {
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        wss.emit('connection', ws, req);
+      });
       return;
     }
-    wss.handleUpgrade(req, socket, head, (ws) => {
-      wss.emit('connection', ws, req);
+    if (pathname === '/api/sales/voice/webrtc') {
+      webrtcWss.handleUpgrade(req, socket, head, (ws) => {
+        webrtcWss.emit('connection', ws, req);
+      });
+    }
+  });
+
+  // Free Browser-to-Browser WebRTC Audio Signaling Server ($0 telecom cost)
+  webrtcWss.on('connection', (peerWs: WebSocket) => {
+    let joinedRoomId: string | null = null;
+    let joinedRole: 'host' | 'guest' | null = null;
+
+    const cleanupPeer = () => {
+      if (!joinedRoomId || !joinedRole) return;
+      const roomPeers = webrtcPeersByRoom.get(joinedRoomId);
+      if (roomPeers) {
+        if (roomPeers[joinedRole] === peerWs) {
+          delete roomPeers[joinedRole];
+        }
+        const otherPeer = joinedRole === 'host' ? roomPeers.guest : roomPeers.host;
+        if (otherPeer) {
+          safeSendWs(otherPeer, { type: 'peer_left', role: joinedRole });
+        }
+        if (!roomPeers.host && !roomPeers.guest) {
+          webrtcPeersByRoom.delete(joinedRoomId);
+        }
+      }
+      joinedRoomId = null;
+      joinedRole = null;
+    };
+
+    peerWs.on('close', cleanupPeer);
+    peerWs.on('error', cleanupPeer);
+
+    peerWs.on('message', (rawData) => {
+      if (rawData.toString().length > 64_000) return;
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(rawData.toString()) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+
+      if (msg.type === 'join') {
+        const roomId = String(msg.roomId ?? '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+        const role = msg.role === 'host' ? 'host' : 'guest';
+        const room = shareableRooms.get(roomId);
+        if (!room) {
+          safeSendWs(peerWs, { type: 'error', message: 'Call room not found or expired.' });
+          return;
+        }
+        cleanupPeer();
+        const peers = webrtcPeersByRoom.get(roomId) ?? {};
+        peers[role] = peerWs;
+        webrtcPeersByRoom.set(roomId, peers);
+        joinedRoomId = roomId;
+        joinedRole = role;
+
+        const otherRole = role === 'host' ? 'guest' : 'host';
+        const otherPeer = peers[otherRole];
+        safeSendWs(peerWs, {
+          type: 'joined',
+          roomId,
+          role,
+          peerPresent: Boolean(otherPeer && otherPeer.readyState === otherPeer.OPEN),
+        });
+        if (otherPeer && otherPeer.readyState === otherPeer.OPEN) {
+          safeSendWs(otherPeer, { type: 'peer_joined', role });
+        }
+        return;
+      }
+
+      if (!joinedRoomId || !joinedRole) return;
+      const peers = webrtcPeersByRoom.get(joinedRoomId);
+      const otherPeer = joinedRole === 'host' ? peers?.guest : peers?.host;
+      if (!otherPeer || otherPeer.readyState !== otherPeer.OPEN) return;
+
+      if (msg.type === 'offer' && msg.sdp) {
+        safeSendWs(otherPeer, { type: 'offer', sdp: msg.sdp });
+      } else if (msg.type === 'answer' && msg.sdp) {
+        safeSendWs(otherPeer, { type: 'answer', sdp: msg.sdp });
+      } else if (msg.type === 'ice' && msg.candidate) {
+        safeSendWs(otherPeer, { type: 'ice', candidate: msg.candidate });
+      } else if (msg.type === 'hangup') {
+        safeSendWs(otherPeer, { type: 'hangup' });
+      }
     });
   });
 
@@ -677,30 +1041,55 @@ export function attachSalesVoiceWebSocket(httpServer: HttpServer): WebSocketServ
           }
 
           // Default mode: 'agent_call' (Pine AI-style Autonomous Sales Voice Agent via gemini-4-live)
-          const missionId: SalesVoiceMissionId =
-            msg.missionId === 'price_negotiation' ||
-            msg.missionId === 'proposal_closing' ||
-            msg.missionId === 'ivr_gatekeeper' ||
-            msg.missionId === 'demo_booking'
+          const roomRecord =
+            typeof msg.roomId === 'string' && msg.roomId.trim()
+              ? shareableRooms.get(msg.roomId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64))
+              : undefined;
+
+          const effectiveVoiceName = roomRecord?.voiceName || voiceName;
+          const missionId: SalesVoiceMissionId = roomRecord
+            ? roomRecord.missionId
+            : msg.missionId === 'price_negotiation' ||
+                msg.missionId === 'proposal_closing' ||
+                msg.missionId === 'ivr_gatekeeper' ||
+                msg.missionId === 'demo_booking'
               ? msg.missionId
               : 'cold_outreach';
 
-          const safeOffer: SalesOfferProfile = msg.offer ?? {
-            productName: 'Agent Kova',
-            valueProposition: 'Autonomous AI sales and operations workspace.',
-            targetIcp: 'B2B growth teams',
-            geography: 'Global',
-            pricePoint: '',
-            senderName: 'Alex',
-            senderRole: 'Senior Account Executive',
-            bookingLink: '',
-          };
+          const safeOffer: SalesOfferProfile = roomRecord
+            ? {
+                productName: roomRecord.productName,
+                valueProposition: roomRecord.valueProposition,
+                targetIcp: '',
+                geography: 'Global',
+                pricePoint: roomRecord.pricePoint,
+                senderName: roomRecord.sellerName,
+                senderRole: roomRecord.sellerRole,
+                bookingLink: roomRecord.bookingLink,
+              }
+            : (msg.offer ?? {
+                productName: 'Agent Kova',
+                valueProposition: 'Autonomous AI sales and operations workspace.',
+                targetIcp: 'B2B growth teams',
+                geography: 'Global',
+                pricePoint: '',
+                senderName: 'Alex',
+                senderRole: 'Senior Account Executive',
+                bookingLink: '',
+              });
+
+          const effectiveLead = roomRecord
+            ? {
+                companyName: roomRecord.companyName,
+                industry: roomRecord.industry,
+              }
+            : (msg.lead ?? null);
 
           currentSystemInstruction = buildLiveSalesSystemInstruction({
             offer: safeOffer,
-            lead: msg.lead ?? null,
+            lead: effectiveLead,
             missionId,
-            customObjective: msg.customObjective,
+            customObjective: roomRecord?.customObjective || msg.customObjective,
             negotiationFloor: msg.negotiationFloor,
             targetPhone: msg.targetPhone,
           });
@@ -710,7 +1099,7 @@ export function attachSalesVoiceWebSocket(httpServer: HttpServer): WebSocketServ
             config: {
               responseModalities: [Modality.AUDIO],
               speechConfig: {
-                voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+                voiceConfig: { prebuiltVoiceConfig: { voiceName: effectiveVoiceName } },
               },
               thinkingConfig: {
                 thinkingLevel: ThinkingLevel.LOW,

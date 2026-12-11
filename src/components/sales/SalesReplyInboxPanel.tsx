@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { GmailMessageSummary } from '../../lib/googleWorkspace';
 import { extractSenderEmail, rankGoodDeals } from '../../lib/salesEngine';
+import type { SalesMailStatus } from '../../lib/salesMailEngine';
 import type { SalesLead, SalesReplyIntent, SalesStage } from '../../lib/types';
 import { GoogleSignInButton } from '../GoogleSignInButton';
 
@@ -19,11 +20,15 @@ interface SalesReplyInboxPanelProps {
   leads: SalesLead[];
   selectedLead: SalesLead | null;
   gmailConnected: boolean;
+  mailStatus: SalesMailStatus | null;
+  mailTransport: 'server_smtp' | 'gmail';
   syncingGmail: boolean;
+  syncingImap: boolean;
   analyzingReply: boolean;
   unmatchedInbox: GmailMessageSummary[];
   onConnectGmail: () => void;
   onSyncReplies: () => Promise<void>;
+  onSyncImapReplies: () => Promise<void>;
   onSelectLead: (leadId: string) => void;
   onImportInboxSenderAsLead: (msg: GmailMessageSummary) => void;
   onAnalyzeReply: (params: {
@@ -59,17 +64,28 @@ export function SalesReplyInboxPanel({
   leads,
   selectedLead,
   gmailConnected,
+  mailStatus,
+  mailTransport,
   syncingGmail,
+  syncingImap,
   analyzingReply,
   unmatchedInbox,
   onConnectGmail,
   onSyncReplies,
+  onSyncImapReplies,
   onSelectLead,
   onImportInboxSenderAsLead,
   onAnalyzeReply,
   onApplyRecommendedStage,
   onRequestSendReply,
 }: SalesReplyInboxPanelProps) {
+  const canSendReply = Boolean(gmailConnected || mailStatus?.configured);
+  const sendLabel =
+    mailTransport === 'server_smtp' && mailStatus?.configured
+      ? `Send Reply via ${mailStatus.providerLabel}`
+      : gmailConnected
+        ? 'Send Reply via Gmail'
+        : 'Send Reply (Configure Mail)';
   const [manualReplyText, setManualReplyText] = useState('');
   const [manualReplySubject, setManualReplySubject] = useState('');
   const [draftSubject, setDraftSubject] = useState('');
@@ -134,32 +150,57 @@ export function SalesReplyInboxPanel({
 
   return (
     <div className="space-y-6">
-      {/* Gmail Sync Control Bar */}
+      {/* Inbox Sync Control Bar (IMAP + Gmail) */}
       <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Gmail Reply Reader &amp; Deal Qualification Desk
+            Inbox Reply Reader &amp; Deal Qualification Desk
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-            {gmailConnected
-              ? 'Gmail connected — sync replies from prospects, spot hot deals, and send threaded closing replies.'
-              : 'Connect Gmail to automatically read replies from contacted companies and send threaded replies — or paste any reply below to draft a closing response.'}
+            {mailStatus?.imapConfigured
+              ? `Open-source IMAP inbox ready (${mailStatus.imapHostLabel ?? 'TLS'}) — sync prospect replies with zero OAuth approval, or use Gmail.`
+              : gmailConnected
+                ? 'Gmail connected — sync replies from prospects, spot hot deals, and send threaded closing replies.'
+                : 'Sync replies via open-source IMAP (add IMAP_HOST, IMAP_USER, IMAP_PASS in Settings → Secrets) or connect Gmail — or paste any reply below.'}
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={syncingImap}
+            onClick={() => void onSyncImapReplies()}
+            title={
+              mailStatus?.imapConfigured
+                ? 'Scan your IMAP mailbox via ImapFlow TLS for prospect replies'
+                : 'Add IMAP_HOST, IMAP_USER, and IMAP_PASS in Settings → Secrets to sync replies without Google OAuth'
+            }
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+              mailStatus?.imapConfigured
+                ? 'text-white bg-[#1D4ED8] hover:bg-[#1E40AF]'
+                : 'text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            {syncingImap ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+            {syncingImap ? 'Scanning IMAP…' : 'Sync IMAP Replies'}
+          </button>
+
           {gmailConnected ? (
             <button
               type="button"
               disabled={syncingGmail}
               onClick={() => void onSyncReplies()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
             >
               {syncingGmail ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
               ) : (
                 <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               )}
-              {syncingGmail ? 'Scanning Gmail…' : 'Sync Replies from Gmail'}
+              {syncingGmail ? 'Scanning Gmail…' : 'Sync Gmail'}
             </button>
           ) : (
             <GoogleSignInButton compact label="Connect Gmail" onClick={onConnectGmail} />
@@ -433,7 +474,7 @@ export function SalesReplyInboxPanel({
                 <button
                   type="button"
                   disabled={
-                    !gmailConnected ||
+                    !canSendReply ||
                     !(extractSenderEmail(latestInbound?.from) || selectedLead.contactEmail) ||
                     !draftSubject.trim() ||
                     !draftBody.trim()
@@ -442,7 +483,7 @@ export function SalesReplyInboxPanel({
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                  Send Reply via Gmail
+                  {sendLabel}
                 </button>
               </div>
             </div>
