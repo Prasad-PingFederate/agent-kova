@@ -293,6 +293,9 @@ export function SalesAutopilotPanel({
       setConfig(effectiveConfig);
       setRunningMode(dryRun ? 'preview' : 'live');
 
+      const useConnectedGmailForLive =
+        !dryRun && !serverStatus?.mailConfigured && Boolean(gmailConnected && onSendViaGmail);
+
       try {
         const idToken = await getFirebaseIdToken();
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -303,7 +306,7 @@ export function SalesAutopilotPanel({
           headers,
           body: JSON.stringify({
             config: effectiveConfig,
-            dryRun,
+            dryRun: dryRun || useConnectedGmailForLive,
             categoryOverride: categoryOverride.trim() || undefined,
             alreadyContactedEmails: combinedContacted.emails,
             alreadyContactedDomains: combinedContacted.domains,
@@ -329,7 +332,53 @@ export function SalesAutopilotPanel({
           return;
         }
 
-        const run = payload.run;
+        let run: AutopilotRunRecord = payload.run;
+
+        // If user clicked Live Send while Gmail is connected (and no server SMTP/Resend yet),
+        // deliver every ready draft automatically via their connected Gmail account!
+        if (useConnectedGmailForLive && onSendViaGmail) {
+          let gmailSentCount = 0;
+          let gmailFailedCount = 0;
+          const updatedResults: AutopilotSellerResult[] = [];
+          for (const item of run.results) {
+            if (item.status !== 'draft_ready' || !item.contactEmail || !item.subject || !item.body) {
+              updatedResults.push(item);
+              continue;
+            }
+            const gmailRes = await onSendViaGmail({
+              to: item.contactEmail,
+              subject: item.subject,
+              body: item.body,
+            });
+            if (gmailRes.ok) {
+              gmailSentCount += 1;
+              updatedResults.push({
+                ...item,
+                status: 'sent',
+                messageId: gmailRes.id,
+                provider: 'Gmail API',
+                error: undefined,
+              });
+            } else {
+              gmailFailedCount += 1;
+              updatedResults.push({
+                ...item,
+                status: 'failed',
+                error: gmailRes.error || 'Gmail delivery failed.',
+              });
+            }
+            await new Promise((r) => setTimeout(r, 250));
+          }
+          run = {
+            ...run,
+            dryRun: false,
+            sentCount: run.sentCount + gmailSentCount,
+            draftCount: updatedResults.filter((r) => r.status === 'draft_ready').length,
+            failedCount: run.failedCount + gmailFailedCount,
+            results: updatedResults,
+          };
+        }
+
         setHistory((prev) => [run, ...prev].slice(0, 20));
         setExpandedRowId(run.results.find((r) => r.status === 'draft_ready' || r.status === 'sent')?.id ?? null);
 
@@ -364,7 +413,7 @@ export function SalesAutopilotPanel({
         } else {
           onNotify({
             ok: true,
-            text: `Autopilot sent ${run.sentCount} partnership emails (${run.discoveredCount} sellers scanned, ${run.failedCount} failed) and logged them into your Leads pipeline.`,
+            text: `Autopilot sent ${run.sentCount} partnership emails${useConnectedGmailForLive ? ' via your connected Gmail' : ''} (${run.discoveredCount} sellers scanned, ${run.failedCount} failed) and logged them into your Leads pipeline.`,
           });
         }
       } catch (err) {
@@ -376,15 +425,27 @@ export function SalesAutopilotPanel({
         setRunningMode(null);
       }
     },
-    [runningMode, categoriesText, config, categoryOverride, combinedContacted, onImportAutopilotResults, onNotify],
+    [
+      runningMode,
+      categoriesText,
+      config,
+      categoryOverride,
+      combinedContacted,
+      serverStatus?.mailConfigured,
+      gmailConnected,
+      onSendViaGmail,
+      onImportAutopilotResults,
+      onNotify,
+    ],
   );
 
-  // Optional browser auto-run once per calendar day when user enables the toggle and mail is configured
+  // Optional browser auto-run once per calendar day when user enables the toggle and mail or Gmail is ready
   useEffect(() => {
+    const canSendLive = Boolean(serverStatus?.mailConfigured || (gmailConnected && onSendViaGmail));
     if (
       autoTriggeredRef.current ||
       runningMode ||
-      !serverStatus?.mailConfigured ||
+      !canSendLive ||
       !serverStatus?.callerAuthorized
     ) {
       return;
@@ -393,7 +454,7 @@ export function SalesAutopilotPanel({
       autoTriggeredRef.current = true;
       void executeAutopilotBatch(false);
     }
-  }, [config, serverStatus, runningMode, executeAutopilotBatch]);
+  }, [config, serverStatus, gmailConnected, onSendViaGmail, runningMode, executeAutopilotBatch]);
 
   const handleSendSingleDraft = async (runId: string, row: AutopilotSellerResult) => {
     if (!row.contactEmail || !row.subject || !row.body) return;
@@ -698,7 +759,7 @@ export function SalesAutopilotPanel({
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
             <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
-              {serverStatus?.mailConfigured ? (
+              {serverStatus?.mailConfigured || gmailConnected ? (
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
               ) : (
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
@@ -708,7 +769,9 @@ export function SalesAutopilotPanel({
                 <strong className="font-semibold text-slate-900 dark:text-slate-100">
                   {serverStatus?.mailConfigured
                     ? `${serverStatus.mailProviderLabel}${serverStatus.mailFromAddress ? ` (${serverStatus.mailFromAddress})` : ''}`
-                    : 'Preview Only — Add Resend / Brevo / SMTP Secret to Send Live'}
+                    : gmailConnected
+                      ? `Connected Gmail (${userEmail || 'Ready to Send'})`
+                      : 'Preview Only — Connect Gmail or Add Resend / Brevo / SMTP Secret'}
                 </strong>
               </span>
             </span>
