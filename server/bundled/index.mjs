@@ -1,8 +1,8 @@
 // server/app.ts
 import "dotenv/config";
-import crypto2 from "crypto";
+import crypto3 from "crypto";
 import express from "express";
-import { ThinkingLevel as ThinkingLevel8 } from "@google/genai";
+import { ThinkingLevel as ThinkingLevel9 } from "@google/genai";
 
 // server/agentRunner.ts
 import {
@@ -1287,7 +1287,7 @@ ${params.referenceUrls.map((u) => `- ${u}`).join("\n")}`
 
 // src/lib/liveActivity.ts
 function describeToolStartAction(toolName, args) {
-  const path3 = typeof args.path === "string" ? args.path.trim() : void 0;
+  const path4 = typeof args.path === "string" ? args.path.trim() : void 0;
   const query = typeof args.query === "string" ? args.query.trim() : void 0;
   const pattern = typeof args.pattern === "string" ? args.pattern.trim() : void 0;
   const title = typeof args.title === "string" ? args.title.trim() : void 0;
@@ -1295,15 +1295,15 @@ function describeToolStartAction(toolName, args) {
     case "code_list_files":
       return { label: "Scanning project file structure\u2026" };
     case "code_read_file":
-      return { label: `Reading ${path3 || "file"}\u2026`, target: path3 };
+      return { label: `Reading ${path4 || "file"}\u2026`, target: path4 };
     case "code_grep":
       return { label: `Searching codebase for "${(pattern || "").slice(0, 36)}"\u2026`, target: pattern };
     case "code_edit_patch":
-      return { label: `Editing ${path3 || "file"}\u2026`, target: path3 };
+      return { label: `Editing ${path4 || "file"}\u2026`, target: path4 };
     case "code_write_file":
-      return { label: `Building ${path3 || "file"}\u2026`, target: path3 };
+      return { label: `Building ${path4 || "file"}\u2026`, target: path4 };
     case "code_delete_file":
-      return { label: `Removing ${path3 || "file"}\u2026`, target: path3 };
+      return { label: `Removing ${path4 || "file"}\u2026`, target: path4 };
     case "code_run_verify":
       return { label: "Running TypeScript & unit tests in isolated sandbox\u2026" };
     case "code_audit_defects":
@@ -4113,8 +4113,8 @@ function discoverProjectFeatures(files) {
     };
   });
 }
-function makeDefectId(path3, ruleId, line) {
-  return `${path3}:${ruleId}:${line}`;
+function makeDefectId(path4, ruleId, line) {
+  return `${path4}:${ruleId}:${line}`;
 }
 function auditProjectDefects(files) {
   const defects = [];
@@ -7094,6 +7094,181 @@ ${wrappedReply}`,
   };
 }
 
+// server/salesAccessGuard.ts
+import crypto from "node:crypto";
+import fs3 from "node:fs";
+import path3 from "node:path";
+
+// src/lib/salesAccessPolicy.ts
+var DEFAULT_OWNER_TESTER_EMAIL = "prasadpc2512@gmail.com";
+function parseSalesOutboundAccessPolicy(env) {
+  const publicOutboundEnabled = (env.SALES_PUBLIC_OUTBOUND_ACCESS ?? "").trim().toLowerCase() === "true";
+  const parsed = (env.SALES_ALLOWED_EMAILS ?? "").split(/[\s,;]+/).map((entry) => entry.trim().toLowerCase()).filter((entry) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entry));
+  const unique = /* @__PURE__ */ new Set([DEFAULT_OWNER_TESTER_EMAIL.toLowerCase(), ...parsed]);
+  return {
+    publicOutboundEnabled,
+    allowedEmails: Array.from(unique)
+  };
+}
+function evaluateSalesTesterAccess(policy, caller) {
+  if (policy.publicOutboundEnabled) {
+    return { allowed: true, status: 200 };
+  }
+  if (!caller || !caller.email) {
+    return {
+      allowed: false,
+      status: 401,
+      reason: "Private testing lock is active. Sign in with your approved owner/tester Google account before using carrier calling, server mailing, or creating call links."
+    };
+  }
+  if (caller.emailVerified === false) {
+    return {
+      allowed: false,
+      status: 403,
+      reason: "A verified email address is required to access protected sales calling and mailing tools."
+    };
+  }
+  const normalized = caller.email.trim().toLowerCase();
+  if (!policy.allowedEmails.includes(normalized)) {
+    return {
+      allowed: false,
+      status: 403,
+      reason: "Testing lock active: this account is not on the approved tester list for outbound calling and mailing."
+    };
+  }
+  return { allowed: true, status: 200 };
+}
+function extractBearerToken(authorizationHeader) {
+  if (!authorizationHeader) return null;
+  const trimmed = authorizationHeader.trim();
+  if (!/^Bearer\s+/i.test(trimmed)) return null;
+  const token = trimmed.replace(/^Bearer\s+/i, "").trim();
+  return token.length >= 20 ? token : null;
+}
+
+// server/salesAccessGuard.ts
+var GOOGLE_CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
+var certCache = null;
+var cachedFirebaseProjectId = null;
+function getFirebaseProjectId() {
+  if (cachedFirebaseProjectId) return cachedFirebaseProjectId;
+  const fromEnv = (process.env.FIREBASE_PROJECT_ID ?? "").trim();
+  if (fromEnv) {
+    cachedFirebaseProjectId = fromEnv;
+    return fromEnv;
+  }
+  try {
+    const configPath = path3.resolve(process.cwd(), "firebase-applet-config.json");
+    const raw = fs3.readFileSync(configPath, "utf8");
+    const parsed = JSON.parse(raw);
+    if (parsed.projectId) {
+      cachedFirebaseProjectId = parsed.projectId.trim();
+      return cachedFirebaseProjectId;
+    }
+  } catch {
+  }
+  return "";
+}
+async function fetchGooglePublicCerts() {
+  const now = Date.now();
+  if (certCache && now < certCache.expiresAtMs) {
+    return certCache.certs;
+  }
+  const res = await fetch(GOOGLE_CERTS_URL, { method: "GET" });
+  if (!res.ok) {
+    throw new Error(`Unable to fetch Google Auth public certificates (HTTP ${res.status}).`);
+  }
+  const certs = await res.json();
+  const cacheControl = res.headers.get("cache-control") ?? "";
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const ttlSec = maxAgeMatch ? Math.min(Math.max(Number(maxAgeMatch[1]), 60), 21600) : 3600;
+  certCache = { certs, expiresAtMs: now + ttlSec * 1e3 };
+  return certs;
+}
+function decodeBase64UrlToBuffer(segment) {
+  const normalized = segment.replace(/-/g, "+").replace(/_/g, "/");
+  const pad = normalized.length % 4 === 0 ? "" : "=".repeat(4 - normalized.length % 4);
+  return Buffer.from(normalized + pad, "base64");
+}
+async function verifyFirebaseIdToken(idToken) {
+  const projectId = getFirebaseProjectId();
+  if (!projectId) return null;
+  const parts = idToken.split(".");
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, signatureB64] = parts;
+  let header;
+  let payload;
+  try {
+    header = JSON.parse(decodeBase64UrlToBuffer(headerB64).toString("utf8"));
+    payload = JSON.parse(decodeBase64UrlToBuffer(payloadB64).toString("utf8"));
+  } catch {
+    return null;
+  }
+  if (header.alg !== "RS256" || typeof header.kid !== "string" || !header.kid) {
+    return null;
+  }
+  const nowSec = Math.floor(Date.now() / 1e3);
+  if (payload.aud !== projectId) return null;
+  if (payload.iss !== `https://securetoken.google.com/${projectId}`) return null;
+  if (typeof payload.sub !== "string" || !payload.sub.trim() || payload.sub.length > 128) return null;
+  if (typeof payload.exp !== "number" || payload.exp <= nowSec) return null;
+  if (typeof payload.iat !== "number" || payload.iat > nowSec + 300) return null;
+  if (typeof payload.email !== "string" || !payload.email.trim()) return null;
+  let certs;
+  try {
+    certs = await fetchGooglePublicCerts();
+  } catch {
+    return null;
+  }
+  const certPem = certs[header.kid];
+  if (!certPem) return null;
+  try {
+    const verifier = crypto.createVerify("RSA-SHA256");
+    verifier.update(`${headerB64}.${payloadB64}`);
+    verifier.end();
+    const signatureBuf = decodeBase64UrlToBuffer(signatureB64);
+    const valid = verifier.verify(certPem, signatureBuf);
+    if (!valid) return null;
+  } catch {
+    return null;
+  }
+  return {
+    uid: payload.sub,
+    email: payload.email.trim().toLowerCase(),
+    emailVerified: payload.email_verified === true
+  };
+}
+async function checkSalesOutboundAccess(token) {
+  const policy = parseSalesOutboundAccessPolicy({
+    SALES_PUBLIC_OUTBOUND_ACCESS: process.env.SALES_PUBLIC_OUTBOUND_ACCESS,
+    SALES_ALLOWED_EMAILS: process.env.SALES_ALLOWED_EMAILS
+  });
+  if (policy.publicOutboundEnabled) {
+    return { allowed: true, testingLockActive: false, status: 200 };
+  }
+  const caller = token ? await verifyFirebaseIdToken(token) : null;
+  const decision = evaluateSalesTesterAccess(policy, caller);
+  return {
+    allowed: decision.allowed,
+    testingLockActive: true,
+    status: decision.status,
+    reason: decision.reason,
+    callerEmail: caller?.email
+  };
+}
+async function enforceSalesOutboundAccess(req, res) {
+  const token = extractBearerToken(req.headers.authorization);
+  const check = await checkSalesOutboundAccess(token);
+  if (!check.allowed) {
+    res.status(check.status).json({
+      error: check.reason || "Access restricted during private testing.",
+      testingLockActive: true
+    });
+    return false;
+  }
+  return true;
+}
+
 // server/salesMailer.ts
 import nodemailer from "nodemailer";
 import { ImapFlow } from "imapflow";
@@ -7136,7 +7311,9 @@ function extractPlainTextFromRawEmail(rawSource) {
   const altStart = rawSource.indexOf("\n\n");
   const splitIndex = bodyStart !== -1 ? bodyStart + 4 : altStart !== -1 ? altStart + 2 : 0;
   let body = rawSource.slice(splitIndex);
-  const plainMatch = body.match(/Content-Type:\s*text\/plain[^\r\n]*[\r\n]+(?:[^\r\n]+[\r\n]+)*[\r\n]+([\s\S]*?)(?:\r?\n--[a-zA-Z0-9'()+_,\-./:=?]+|$)/i);
+  const plainMatch = body.match(
+    /Content-Type:\s*text\/plain[^\r\n]*\r?\n(?:[^\r\n]+\r?\n)*\r?\n([\s\S]*?)(?:\r?\n--[a-zA-Z0-9'()+_,\-./:=?]+|$)/i
+  );
   if (plainMatch?.[1]) {
     body = plainMatch[1];
   }
@@ -7341,6 +7518,7 @@ async function syncSalesImapReplies(maxMessages = 25) {
         for await (const msg of client.fetch(`${startSeq}:${total}`, {
           envelope: true,
           source: true,
+          flags: true,
           uid: true
         })) {
           const fromEntry = msg.envelope?.from?.[0];
@@ -7358,6 +7536,7 @@ async function syncSalesImapReplies(maxMessages = 25) {
             date: msg.envelope?.date ? new Date(msg.envelope.date).toISOString() : (/* @__PURE__ */ new Date()).toISOString(),
             snippet,
             bodyText: rawText,
+            unread: !msg.flags?.has("\\Seen"),
             rfcMessageId: msg.envelope?.messageId || void 0
           });
         }
@@ -7376,19 +7555,605 @@ async function syncSalesImapReplies(maxMessages = 25) {
   };
 }
 
+// server/salesAutopilotRunner.ts
+import { ThinkingLevel as ThinkingLevel5 } from "@google/genai";
+
+// src/lib/salesAutopilotEngine.ts
+var BHARATBAZARO_SELLER_CATEGORIES = [
+  "Indian D2C electronics, headphones & audio brands selling on Amazon India",
+  "Indian home & kitchen appliance brands selling on Amazon.in and Flipkart",
+  "Indian smartwatch, mobile accessories & gadget brands on Amazon India",
+  "Indian skincare, grooming & personal care D2C brands selling on Amazon India",
+  "Indian fashion, bags, footwear & watch D2C brands selling on Amazon.in",
+  "Indian fitness, protein, nutrition & sports accessories sellers on Amazon India",
+  "Indian home decor, lighting & smart home product brands on Amazon India"
+];
+var BHARATBAZARO_PARTNERSHIP_PRESET = {
+  enabled: true,
+  platformName: "BharatBazaro",
+  platformUrl: "https://www.bharatbazaro.com",
+  senderName: "Prasad",
+  senderRole: "Founder, BharatBazaro.com",
+  geography: "India",
+  valueProposition: "BharatBazaro.com is an Indian deals and product discovery platform helping shoppers find verified discounts, best-selling products, and trusted D2C/Amazon India brands.",
+  partnershipOffer: "We want to feature your products and share your direct Amazon.in or official store links on BharatBazaro.com at zero upfront cost\u2014so shoppers buy directly from you while both of us grow sales together.",
+  bookingLink: "https://www.bharatbazaro.com",
+  dailyLimit: 5,
+  categories: [...BHARATBAZARO_SELLER_CATEGORIES],
+  autoSendOnSchedule: false,
+  dayCursor: 0
+};
+var BLOCKED_AUTOPILOT_PREFIXES = [
+  "noreply",
+  "no-reply",
+  "donotreply",
+  "do-not-reply",
+  "mailer-daemon",
+  "postmaster",
+  "abuse",
+  "privacy",
+  "legal",
+  "dmca",
+  "unsubscribe",
+  "security",
+  "grievance"
+];
+function clampDailyAutopilotLimit(raw, fallback = 5) {
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(1, Math.min(25, Math.round(num)));
+}
+function normalizeAutopilotConfig(raw) {
+  const base = BHARATBAZARO_PARTNERSHIP_PRESET;
+  const rawCategories = Array.isArray(raw?.categories) ? raw.categories.map((c) => String(c ?? "").trim().slice(0, 180)).filter(Boolean).slice(0, 20) : [];
+  const rawUrl = (raw?.platformUrl ?? base.platformUrl).trim();
+  const checkedUrl = validatePublicWebsiteUrl(rawUrl);
+  return {
+    enabled: raw?.enabled !== false,
+    platformName: (raw?.platformName ?? base.platformName).trim().slice(0, 100) || base.platformName,
+    platformUrl: checkedUrl.ok ? checkedUrl.url : base.platformUrl,
+    senderName: (raw?.senderName ?? base.senderName).trim().slice(0, 80) || base.senderName,
+    senderRole: (raw?.senderRole ?? base.senderRole).trim().slice(0, 100) || base.senderRole,
+    geography: (raw?.geography ?? base.geography).trim().slice(0, 80) || "India",
+    valueProposition: (raw?.valueProposition ?? base.valueProposition).trim().slice(0, 500) || base.valueProposition,
+    partnershipOffer: (raw?.partnershipOffer ?? base.partnershipOffer).trim().slice(0, 500) || base.partnershipOffer,
+    bookingLink: (raw?.bookingLink ?? checkedUrl.ok ? raw?.bookingLink ?? base.bookingLink : base.bookingLink).trim().slice(0, 240),
+    dailyLimit: clampDailyAutopilotLimit(raw?.dailyLimit, base.dailyLimit),
+    categories: rawCategories.length > 0 ? rawCategories : [...base.categories],
+    autoSendOnSchedule: raw?.autoSendOnSchedule === true,
+    lastRunDateIso: typeof raw?.lastRunDateIso === "string" ? raw.lastRunDateIso.slice(0, 32) : void 0,
+    dayCursor: typeof raw?.dayCursor === "number" && Number.isFinite(raw.dayCursor) && raw.dayCursor >= 0 ? Math.floor(raw.dayCursor) : 0
+  };
+}
+function pickDailyCategoryQuery(categories, dayIndex) {
+  const clean = categories.map((c) => c.trim()).filter(Boolean);
+  if (clean.length === 0) {
+    return BHARATBAZARO_SELLER_CATEGORIES[0];
+  }
+  const safeIdx = Math.abs(Math.floor(Number.isFinite(dayIndex) ? dayIndex : 0)) % clean.length;
+  return clean[safeIdx];
+}
+function isDeliverableSellerEmail(rawEmail) {
+  const clean = sanitizeEmailAddress(rawEmail);
+  if (!clean) return false;
+  const [local = ""] = clean.split("@");
+  if (BLOCKED_AUTOPILOT_PREFIXES.some((prefix) => local === prefix || local.startsWith(`${prefix}.`) || local.startsWith(`${prefix}-`))) {
+    return false;
+  }
+  return true;
+}
+function filterUnsentSellerCandidates(candidates, alreadyContactedEmails, alreadyContactedDomains, maxCount) {
+  const sentEmails = /* @__PURE__ */ new Set();
+  for (const e of alreadyContactedEmails) {
+    const clean = sanitizeEmailAddress(e);
+    if (clean) sentEmails.add(clean);
+  }
+  const sentDomains = /* @__PURE__ */ new Set();
+  for (const d of alreadyContactedDomains) {
+    const clean = d.trim().toLowerCase().replace(/^www\./, "");
+    if (clean) sentDomains.add(clean);
+  }
+  const seenEmailsInBatch = /* @__PURE__ */ new Set();
+  const seenDomainsInBatch = /* @__PURE__ */ new Set();
+  const eligible = [];
+  const skippedDuplicates = [];
+  const cap = clampDailyAutopilotLimit(maxCount, 5);
+  for (const item of candidates) {
+    const cleanDomain = item.domain.trim().toLowerCase().replace(/^www\./, "");
+    const cleanEmail = item.contactEmail ? sanitizeEmailAddress(item.contactEmail) : "";
+    if (cleanDomain && (sentDomains.has(cleanDomain) || seenDomainsInBatch.has(cleanDomain)) || cleanEmail && (sentEmails.has(cleanEmail) || seenEmailsInBatch.has(cleanEmail))) {
+      skippedDuplicates.push(item);
+      continue;
+    }
+    if (cleanEmail && !isDeliverableSellerEmail(cleanEmail)) {
+      continue;
+    }
+    if (eligible.length < cap) {
+      if (cleanDomain) seenDomainsInBatch.add(cleanDomain);
+      if (cleanEmail) seenEmailsInBatch.add(cleanEmail);
+      eligible.push({
+        ...item,
+        domain: cleanDomain,
+        contactEmail: cleanEmail || item.contactEmail
+      });
+    }
+  }
+  return { eligible, skippedDuplicates };
+}
+function buildFallbackSellerPartnershipEmail(params) {
+  const brand = params.sellerName.trim() || "your brand";
+  const focus = params.productFocus.trim() || "your products";
+  const platform = params.config.platformName.trim() || "BharatBazaro";
+  const url = params.config.platformUrl.trim() || "https://www.bharatbazaro.com";
+  const sender = params.config.senderName.trim() || "Prasad";
+  const role = params.config.senderRole.trim() || `Founder, ${platform}`;
+  const subject = `Feature ${brand} products directly on ${platform} (zero upfront cost)`;
+  const body = [
+    `Hi ${brand} Team,`,
+    "",
+    `I came across ${brand} while reviewing top ${focus} brands selling online in ${params.config.geography}, and your catalog looks like a great fit for our shoppers.`,
+    "",
+    `We run ${platform} (${url}), where online shoppers actively browse curated deals and verified product picks. We would love to associate with ${brand} and feature your product links (Amazon.in or your official store) directly on ${url} so buyers can purchase straight from your storefront\u2014driving extra sales for you with zero upfront listing fees.`,
+    "",
+    `Would you be open to sharing your top-selling product links, exclusive promo codes, or an official affiliate/brand collaboration contact?`,
+    "",
+    `Warm regards,`,
+    sender,
+    role,
+    url,
+    "",
+    `P.S. If brand partnerships aren't a priority right now, just reply "no thanks" and I won't follow up.`
+  ].join("\n");
+  return { subject, body };
+}
+
+// server/salesAutopilotRunner.ts
+var NON_SELLER_DOMAINS = /* @__PURE__ */ new Set([
+  "amazon.in",
+  "amazon.com",
+  "flipkart.com",
+  "myntra.com",
+  "ajio.com",
+  "nykaa.com",
+  "meesho.com",
+  "snapdeal.com",
+  "indiamart.com",
+  "justdial.com",
+  "tradeindia.com",
+  "wikipedia.org",
+  "youtube.com",
+  "instagram.com",
+  "facebook.com",
+  "linkedin.com",
+  "twitter.com",
+  "x.com",
+  "reddit.com",
+  "quora.com",
+  "medium.com",
+  "forbes.com",
+  "economictimes.indiatimes.com",
+  "yourstory.com",
+  "inc42.com"
+]);
+var processContactedEmails = /* @__PURE__ */ new Set();
+var processContactedDomains = /* @__PURE__ */ new Set();
+function getAutopilotCronStatus() {
+  const mail = getSalesMailStatus();
+  const enabled = (process.env.AUTOPILOT_ENABLED ?? "").trim().toLowerCase() === "true";
+  const cronSecretConfigured = Boolean((process.env.CRON_SECRET ?? "").trim());
+  const config = buildEnvAutopilotConfig();
+  return {
+    cronEnabled: enabled,
+    cronSecretConfigured,
+    mailConfigured: mail.configured,
+    mailProviderLabel: mail.providerLabel,
+    mailFromAddress: mail.fromAddress,
+    scheduleLabel: "Daily 9:30 AM IST (04:00 UTC)",
+    platformName: config.platformName,
+    platformUrl: config.platformUrl,
+    dailyLimit: config.dailyLimit
+  };
+}
+function buildEnvAutopilotConfig() {
+  const rawCats = (process.env.AUTOPILOT_CATEGORIES ?? "").split(/[|\n;]+/).map((c) => c.trim()).filter(Boolean);
+  const dayCursor = Math.floor(Date.now() / 864e5);
+  return normalizeAutopilotConfig({
+    enabled: (process.env.AUTOPILOT_ENABLED ?? "").trim().toLowerCase() === "true",
+    platformName: (process.env.AUTOPILOT_PLATFORM_NAME ?? "").trim() || BHARATBAZARO_PARTNERSHIP_PRESET.platformName,
+    platformUrl: (process.env.AUTOPILOT_PLATFORM_URL ?? "").trim() || BHARATBAZARO_PARTNERSHIP_PRESET.platformUrl,
+    senderName: (process.env.AUTOPILOT_SENDER_NAME ?? "").trim() || BHARATBAZARO_PARTNERSHIP_PRESET.senderName,
+    senderRole: (process.env.AUTOPILOT_SENDER_ROLE ?? "").trim() || BHARATBAZARO_PARTNERSHIP_PRESET.senderRole,
+    geography: (process.env.AUTOPILOT_GEOGRAPHY ?? "").trim() || BHARATBAZARO_PARTNERSHIP_PRESET.geography,
+    valueProposition: (process.env.AUTOPILOT_VALUE_PROP ?? "").trim() || BHARATBAZARO_PARTNERSHIP_PRESET.valueProposition,
+    partnershipOffer: (process.env.AUTOPILOT_PARTNERSHIP_OFFER ?? "").trim() || BHARATBAZARO_PARTNERSHIP_PRESET.partnershipOffer,
+    bookingLink: (process.env.AUTOPILOT_PLATFORM_URL ?? "").trim() || BHARATBAZARO_PARTNERSHIP_PRESET.bookingLink,
+    dailyLimit: process.env.AUTOPILOT_DAILY_LIMIT ? Number(process.env.AUTOPILOT_DAILY_LIMIT) : BHARATBAZARO_PARTNERSHIP_PRESET.dailyLimit,
+    categories: rawCats.length > 0 ? rawCats : BHARATBAZARO_PARTNERSHIP_PRESET.categories,
+    dayCursor
+  });
+}
+async function discoverSellersViaGoogleSearch(params) {
+  assertWithinBudget();
+  const ai = getGeminiClient();
+  const requestCount = Math.min(18, Math.max(params.targetCount + 4, 8));
+  const excludeList = params.excludeDomains.slice(0, 35).join(", ");
+  const prompt = [
+    `Find ${requestCount} REAL, active product brands / online sellers matching: "${params.categoryQuery}" in ${params.config.geography}.`,
+    "They should be real consumer or D2C product brands that sell on Amazon India / Flipkart / their own e-commerce store and would benefit from being featured on a deals & product discovery site.",
+    excludeList ? `DO NOT include any of these already-contacted domains: ${excludeList}` : "",
+    "CRITICAL RULES:",
+    "1. Return each brand\u2019s OFFICIAL company website URL (NOT amazon.in, flipkart.com, instagram.com, linkedin.com, or news articles).",
+    '2. Include "contactEmail" ONLY if a real public business email (partnerships@, sales@, marketing@, hello@, contact@, support@, info@) is visibly published in search results; otherwise leave "".',
+    "3. NEVER invent fake company names, fake domains, or guessed emails.",
+    "",
+    "Return ONLY strict JSON:",
+    "{",
+    '  "sellers": [',
+    "    {",
+    '      "companyName": "Brand Name",',
+    '      "websiteUrl": "https://officialbrand.in",',
+    '      "category": "Audio / Electronics",',
+    '      "marketplaceSignal": "Sells wireless earbuds & power banks on Amazon.in and official D2C store",',
+    '      "contactEmail": "partnerships@officialbrand.in or empty string",',
+    '      "contactPageUrl": "https://officialbrand.in/pages/contact"',
+    "    }",
+    "  ]",
+    "}"
+  ].filter(Boolean).join("\n");
+  const response = await ai.models.generateContent({
+    model: PRIMARY_FREE_MODEL,
+    contents: prompt,
+    config: {
+      systemInstruction: "You are a partnership scout discovering real, verifiable product brands and Amazon/D2C sellers via live Google Search. Return ONLY strict valid JSON.",
+      thinkingConfig: { thinkingLevel: ThinkingLevel5.LOW },
+      tools: [{ googleSearch: {} }]
+    }
+  });
+  const usage = extractUsageMetadata(response);
+  recordGeminiUsage({
+    model: PRIMARY_FREE_MODEL,
+    promptTokens: usage.promptTokens,
+    outputTokens: usage.outputTokens,
+    thoughtTokens: usage.thoughtTokens
+  });
+  const parsed = extractJsonFromModelText(response.text ?? "{}");
+  const rawSellers = Array.isArray(parsed?.sellers) ? parsed.sellers : [];
+  const deduped = /* @__PURE__ */ new Map();
+  for (const item of rawSellers) {
+    const companyName = String(item.companyName ?? "").trim().slice(0, 120);
+    const checked = validatePublicWebsiteUrl(String(item.websiteUrl ?? ""));
+    if (!companyName || !checked.ok) continue;
+    const domain = checked.domain.toLowerCase();
+    if (NON_SELLER_DOMAINS.has(domain) || Array.from(NON_SELLER_DOMAINS).some((blocked) => domain.endsWith(`.${blocked}`))) {
+      continue;
+    }
+    if (deduped.has(domain)) continue;
+    const cleanSearchEmail = sanitizeEmailAddress(String(item.contactEmail ?? ""));
+    const contactPageChecked = validatePublicWebsiteUrl(String(item.contactPageUrl ?? ""));
+    deduped.set(domain, {
+      companyName,
+      websiteUrl: checked.url,
+      domain,
+      category: String(item.category ?? params.categoryQuery).trim().slice(0, 90),
+      marketplaceSignal: String(item.marketplaceSignal ?? "Online D2C / marketplace seller").trim().slice(0, 220),
+      searchEmail: cleanSearchEmail && isDeliverableSellerEmail(cleanSearchEmail) ? cleanSearchEmail : void 0,
+      contactPageUrl: contactPageChecked.ok ? contactPageChecked.url : void 0
+    });
+  }
+  return Array.from(deduped.values());
+}
+async function draftSellerPartnershipEmail(params) {
+  const fallback = buildFallbackSellerPartnershipEmail({
+    sellerName: params.seller.companyName,
+    productFocus: params.seller.category,
+    config: params.config
+  });
+  try {
+    assertWithinBudget();
+    const ai = getGeminiClient();
+    const prompt = [
+      "Write a short, warm, high-reply-rate B2B partnership outreach email from a deals/discovery platform founder to a product brand/seller.",
+      `OUR PLATFORM: ${params.config.platformName} (${params.config.platformUrl})`,
+      `OUR VALUE PROP: ${params.config.valueProposition}`,
+      `PARTNERSHIP OFFER: ${params.config.partnershipOffer}`,
+      `SENDER: ${params.config.senderName} (${params.config.senderRole})`,
+      "",
+      `TARGET SELLER BRAND: ${params.seller.companyName} (${params.seller.websiteUrl})`,
+      `PRODUCT CATEGORY: ${params.seller.category}`,
+      `SELLER SIGNAL: ${params.seller.marketplaceSignal}`,
+      "",
+      "RULES:",
+      "- Keep the body crisp (90-140 words max), warm, authentic, and zero spammy hype.",
+      "- Mention their exact brand name and product category naturally.",
+      `- Explain clearly how we can share their direct product links (Amazon.in / official store) on ${params.config.platformUrl} so both sides win and grow sales with zero upfront fee.`,
+      "- End with a simple low-friction question asking if they are open to associating / sharing their top product links or partner contact.",
+      '- Include a polite 1-line opt-out P.S. ("If partnerships aren\u2019t a priority right now, just reply no thanks and I won\u2019t follow up.").',
+      '- Return ONLY strict JSON: { "subject": "...", "body": "..." }'
+    ].join("\n");
+    const response = await ai.models.generateContent({
+      model: PRIMARY_FREE_MODEL,
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+        thinkingConfig: { thinkingLevel: ThinkingLevel5.LOW }
+      }
+    });
+    const usage = extractUsageMetadata(response);
+    recordGeminiUsage({
+      model: PRIMARY_FREE_MODEL,
+      promptTokens: usage.promptTokens,
+      outputTokens: usage.outputTokens,
+      thoughtTokens: usage.thoughtTokens
+    });
+    const parsed = extractJsonFromModelText(response.text ?? "{}");
+    const subject = typeof parsed?.subject === "string" ? parsed.subject.trim().slice(0, 180) : "";
+    const body = typeof parsed?.body === "string" ? parsed.body.trim().slice(0, 3500) : "";
+    if (subject.length >= 8 && body.length >= 60) {
+      return { subject, body };
+    }
+  } catch {
+  }
+  return fallback;
+}
+async function runDailySellerAutopilotBatch(input) {
+  const startedAt = Date.now();
+  const config = normalizeAutopilotConfig(input.config);
+  const dryRun = input.dryRun === true;
+  const categoryQuery = (input.categoryOverride ?? "").trim().slice(0, 180) || pickDailyCategoryQuery(config.categories, config.dayCursor);
+  const mailStatus = getSalesMailStatus();
+  if (!dryRun && !mailStatus.configured) {
+    throw new Error(
+      "No outbound email provider configured yet. Add RESEND_API_KEY, BREVO_API_KEY, or SMTP_HOST/SMTP_USER/SMTP_PASS in Settings > Secrets (or Vercel Environment Variables), or run Preview Batch first."
+    );
+  }
+  const allContactedEmails = /* @__PURE__ */ new Set([
+    ...processContactedEmails,
+    ...Array.isArray(input.alreadyContactedEmails) ? input.alreadyContactedEmails : []
+  ]);
+  const allContactedDomains = /* @__PURE__ */ new Set([
+    ...processContactedDomains,
+    ...Array.isArray(input.alreadyContactedDomains) ? input.alreadyContactedDomains : []
+  ]);
+  const discovered = await discoverSellersViaGoogleSearch({
+    categoryQuery,
+    config,
+    targetCount: config.dailyLimit,
+    excludeDomains: Array.from(allContactedDomains)
+  });
+  const enriched = [];
+  const crawlPool = discovered.slice(0, Math.min(discovered.length, config.dailyLimit + 5));
+  const crawlResults = await Promise.allSettled(
+    crawlPool.map(async (seller) => {
+      try {
+        const crawl = await crawlCompanyBusinessEmails(seller.websiteUrl);
+        const deliverable = crawl.emails.find((e) => isDeliverableSellerEmail(e.email));
+        if (deliverable) {
+          return {
+            ...seller,
+            contactEmail: deliverable.email,
+            emailSource: "website_crawl",
+            resolvedContactPage: crawl.contactPageUrl || seller.contactPageUrl
+          };
+        }
+        if (seller.searchEmail && isDeliverableSellerEmail(seller.searchEmail)) {
+          return {
+            ...seller,
+            contactEmail: seller.searchEmail,
+            emailSource: "google_search",
+            resolvedContactPage: crawl.contactPageUrl || seller.contactPageUrl
+          };
+        }
+        return {
+          ...seller,
+          contactEmail: "",
+          emailSource: "none",
+          resolvedContactPage: crawl.contactPageUrl || seller.contactPageUrl
+        };
+      } catch {
+        if (seller.searchEmail && isDeliverableSellerEmail(seller.searchEmail)) {
+          return {
+            ...seller,
+            contactEmail: seller.searchEmail,
+            emailSource: "google_search",
+            resolvedContactPage: seller.contactPageUrl
+          };
+        }
+        return {
+          ...seller,
+          contactEmail: "",
+          emailSource: "none",
+          resolvedContactPage: seller.contactPageUrl
+        };
+      }
+    })
+  );
+  for (const res of crawlResults) {
+    if (res.status === "fulfilled") {
+      enriched.push(res.value);
+    }
+  }
+  const withEmails = enriched.filter((s) => Boolean(s.contactEmail));
+  const withoutEmails = enriched.filter((s) => !s.contactEmail);
+  const { eligible, skippedDuplicates } = filterUnsentSellerCandidates(
+    withEmails,
+    allContactedEmails,
+    allContactedDomains,
+    config.dailyLimit
+  );
+  const results = [];
+  let sentCount = 0;
+  let draftCount = 0;
+  let failedCount = 0;
+  for (const seller of eligible) {
+    const drafted = await draftSellerPartnershipEmail({ seller, config });
+    const rowId = `ap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    if (dryRun) {
+      draftCount += 1;
+      results.push({
+        id: rowId,
+        companyName: seller.companyName,
+        websiteUrl: seller.websiteUrl,
+        domain: seller.domain,
+        category: seller.category,
+        marketplaceSignal: seller.marketplaceSignal,
+        contactEmail: seller.contactEmail,
+        emailSource: seller.emailSource,
+        contactPageUrl: seller.resolvedContactPage,
+        subject: drafted.subject,
+        body: drafted.body,
+        status: "draft_ready"
+      });
+      continue;
+    }
+    try {
+      const sent = await sendSalesServerEmail({
+        to: seller.contactEmail,
+        subject: drafted.subject,
+        body: drafted.body,
+        senderName: config.senderName
+      });
+      processContactedEmails.add(seller.contactEmail);
+      processContactedDomains.add(seller.domain);
+      sentCount += 1;
+      results.push({
+        id: rowId,
+        companyName: seller.companyName,
+        websiteUrl: seller.websiteUrl,
+        domain: seller.domain,
+        category: seller.category,
+        marketplaceSignal: seller.marketplaceSignal,
+        contactEmail: seller.contactEmail,
+        emailSource: seller.emailSource,
+        contactPageUrl: seller.resolvedContactPage,
+        subject: drafted.subject,
+        body: drafted.body,
+        status: "sent",
+        messageId: sent.id,
+        provider: sent.provider
+      });
+      await new Promise((r) => setTimeout(r, 350));
+    } catch (err) {
+      failedCount += 1;
+      results.push({
+        id: rowId,
+        companyName: seller.companyName,
+        websiteUrl: seller.websiteUrl,
+        domain: seller.domain,
+        category: seller.category,
+        marketplaceSignal: seller.marketplaceSignal,
+        contactEmail: seller.contactEmail,
+        emailSource: seller.emailSource,
+        contactPageUrl: seller.resolvedContactPage,
+        subject: drafted.subject,
+        body: drafted.body,
+        status: "failed",
+        error: err instanceof Error ? err.message : "SMTP delivery failed"
+      });
+    }
+  }
+  for (const dup of skippedDuplicates) {
+    results.push({
+      id: `ap_dup_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      companyName: dup.companyName,
+      websiteUrl: dup.websiteUrl,
+      domain: dup.domain,
+      category: dup.category,
+      marketplaceSignal: dup.marketplaceSignal,
+      contactEmail: dup.contactEmail,
+      emailSource: dup.emailSource,
+      contactPageUrl: dup.resolvedContactPage,
+      subject: "",
+      body: "",
+      status: "skipped_duplicate"
+    });
+  }
+  for (const noMail of withoutEmails.slice(0, 6)) {
+    results.push({
+      id: `ap_nomail_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      companyName: noMail.companyName,
+      websiteUrl: noMail.websiteUrl,
+      domain: noMail.domain,
+      category: noMail.category,
+      marketplaceSignal: noMail.marketplaceSignal,
+      contactEmail: "",
+      emailSource: "none",
+      contactPageUrl: noMail.resolvedContactPage,
+      subject: "",
+      body: "",
+      status: "skipped_no_email"
+    });
+  }
+  return {
+    id: `run_${Date.now()}`,
+    ranAt: (/* @__PURE__ */ new Date()).toISOString(),
+    dryRun,
+    categoryQuery,
+    discoveredCount: discovered.length,
+    emailsFoundCount: withEmails.length,
+    sentCount,
+    draftCount,
+    skippedCount: skippedDuplicates.length + Math.min(withoutEmails.length, 6),
+    failedCount,
+    durationMs: Date.now() - startedAt,
+    results
+  };
+}
+
 // server/salesVoiceGateway.ts
-import crypto from "crypto";
+import crypto2 from "crypto";
 import {
   Behavior,
-  GoogleGenAI as GoogleGenAI3,
+  GoogleGenAI as GoogleGenAI4,
   InteractionStatus,
   Modality,
-  ThinkingLevel as ThinkingLevel5,
+  ThinkingLevel as ThinkingLevel7,
   Type as Type5
 } from "@google/genai";
 import { WebSocketServer } from "ws";
 
 // src/lib/salesVoiceEngine.ts
+var VOICE_CALL_MISSIONS = [
+  {
+    id: "cold_outreach",
+    label: "Cold Outreach & Qualification",
+    shortLabel: "Cold Call",
+    summary: "Open warmly, uncover business pain in under 90 seconds, qualify MEDDIC/BANT fit, and book a discovery call.",
+    defaultObjective: "Introduce our product concisely, uncover their #1 workflow bottleneck, confirm budget/authority/timeline, and lock a 15-minute live demo.",
+    openerHint: 'Use a respectful permission-based opener ("Do you have 27 seconds so I can tell you why I called?").'
+  },
+  {
+    id: "price_negotiation",
+    label: "Price & Contract Negotiation",
+    shortLabel: "Negotiate",
+    summary: "Pine-style autonomous negotiation: anchor value, trade concessions for annual commitment, and defend target margins.",
+    defaultObjective: "Negotiate commercial terms confidently: defend our core pricing, offer tiered value trade-offs only for faster signature or annual billing, and close on agreed terms.",
+    openerHint: "Lead with ROI and cost-of-inaction before discussing any discount or payment structure."
+  },
+  {
+    id: "proposal_closing",
+    label: "Proposal Follow-Up & Closing",
+    shortLabel: "Close Deal",
+    summary: "Walk the decision-maker through open questions, isolate the final objection, and secure a verbal commitment + next step.",
+    defaultObjective: "Review our proposal, surface and resolve any lingering security/pricing/timing blockers, and lock the target start date and signature owner.",
+    openerHint: "Ask directly what needs to be true for them to move forward this week."
+  },
+  {
+    id: "ivr_gatekeeper",
+    label: "IVR / Gatekeeper & Routing",
+    shortLabel: "IVR / Route",
+    summary: "Navigate automated phone menus with DTMF keypresses, wait patiently on hold, and get routed to the economic buyer.",
+    defaultObjective: "Navigate the automated IVR phone tree using send_dtmf_tone when prompted, stay calm and courteous with receptionists, obtain the decision-maker name/direct extension/email, and request human handoff once connected to the right buyer or if OTP verification is needed.",
+    openerHint: "Keep receptionist replies under 12 words, sound calm and peer-level, and use DTMF tones for menu options."
+  },
+  {
+    id: "demo_booking",
+    label: "Demo & Appointment Booking",
+    shortLabel: "Book Demo",
+    summary: "Confirm calendar availability, lock a specific time slot, verify email for the invite, and confirm attendees.",
+    defaultObjective: "Offer two concrete time slots, confirm who else should attend the demo, verify the prospect email spelling, and lock the calendar booking.",
+    openerHint: 'Offer two specific options ("Tuesday at 11 AM or Thursday at 3 PM") instead of open-ended scheduling.'
+  }
+];
 var CURATED_LIVE_VOICES = [
   {
     id: "Zephyr",
@@ -7448,6 +8213,61 @@ function validateE164PhoneNumber(raw) {
 function escapeTwimlXml(text) {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
+function buildLiveSalesSystemInstruction(params) {
+  const preset = VOICE_CALL_MISSIONS.find((m) => m.id === params.missionId) ?? VOICE_CALL_MISSIONS[0];
+  const sellerName = params.offer.senderName?.trim() || "Alex from Agent Kova";
+  const sellerRole = params.offer.senderRole?.trim() || "Senior Account Executive";
+  const lines = [
+    `You are ${sellerName} (${sellerRole}), a 50-year veteran B2B sales executive conducting a LIVE real-time phone call on behalf of ${params.offer.productName || "our company"}.`,
+    "SPEAKING STYLE (CRITICAL FOR LIVE VOICE):",
+    "- Speak naturally, concisely, and warmly like a top human account executive \u2014 1 to 3 short spoken sentences per turn.",
+    "- Never read markdown, bullet symbols, asterisks, URLs character-by-character, or robotic scripts aloud.",
+    "- Handle interruptions gracefully: stop immediately when the other person speaks, acknowledge what they said, and adapt.",
+    "- Never fabricate customer case studies, false promises, or unauthorized discounts.",
+    "",
+    `CALL MISSION: ${preset.label}`,
+    `OBJECTIVE: ${(params.customObjective?.trim() || preset.defaultObjective).slice(0, 600)}`,
+    `OPENER GUIDANCE: ${preset.openerHint}`
+  ];
+  if (params.negotiationFloor?.trim()) {
+    lines.push(`NEGOTIATION GUARDRAIL / FLOOR: ${params.negotiationFloor.trim().slice(0, 260)}`);
+  }
+  lines.push(
+    "",
+    "OUR OFFER:",
+    `- Product: ${params.offer.productName.slice(0, 140)}`,
+    params.offer.productUrl ? `- Website: ${params.offer.productUrl.slice(0, 180)}` : "",
+    params.offer.valueProposition ? `- Value: ${params.offer.valueProposition.slice(0, 420)}` : "",
+    params.offer.pricePoint ? `- Pricing: ${params.offer.pricePoint.slice(0, 140)}` : "",
+    params.offer.targetIcp ? `- Ideal Customer Profile: ${params.offer.targetIcp.slice(0, 180)}` : "",
+    params.offer.geography ? `- Target Market / Geography: ${params.offer.geography.slice(0, 100)}` : "",
+    params.offer.bookingLink ? `- Booking / Checkout Link (offer to email after call): ${params.offer.bookingLink.slice(0, 180)}` : ""
+  );
+  if (params.lead?.companyName) {
+    lines.push(
+      "",
+      "PROSPECT BRIEF:",
+      `- Company: ${params.lead.companyName.slice(0, 120)}`,
+      params.lead.industry ? `- Industry: ${params.lead.industry.slice(0, 80)}` : "",
+      params.lead.contactName ? `- Contact: ${params.lead.contactName.slice(0, 80)}${params.lead.contactRole ? ` (${params.lead.contactRole.slice(0, 80)})` : ""}` : "",
+      params.lead.buyingSignalSummary ? `- Buying Signal: ${params.lead.buyingSignalSummary.slice(0, 260)}` : "",
+      params.lead.dossier?.howWeHelp ? `- How We Help: ${params.lead.dossier.howWeHelp.slice(0, 280)}` : "",
+      params.lead.dossier?.recommendedHook ? `- Recommended Hook: ${params.lead.dossier.recommendedHook.slice(0, 240)}` : ""
+    );
+  }
+  if (params.targetPhone?.trim()) {
+    lines.push(`- Dialed Number: ${params.targetPhone.trim().slice(0, 32)}`);
+  }
+  lines.push(
+    "",
+    "AUTONOMOUS CALL TOOLS (NON-BLOCKING):",
+    "- Call `send_dtmf_tone` if an automated IVR phone menu asks to press a digit (0-9, *, #).",
+    "- Call `log_call_milestone` when you confirm a key buying fact, objection, pricing agreement, or decision-maker detail.",
+    "- Call `request_human_handoff` if the prospect asks for live human takeover, OTP/security verification, or final executive sign-off.",
+    "- Call `schedule_followup_callback` when the prospect agrees to a meeting time or callback window."
+  );
+  return lines.filter((line) => line !== "").join("\n");
+}
 var VALID_OUTCOMES = /* @__PURE__ */ new Set([
   "meeting_booked",
   "interested_followup",
@@ -7506,10 +8326,266 @@ Best regards,`,
   };
 }
 
+// server/creativeStudio.ts
+import { GoogleGenAI as GoogleGenAI3, ThinkingLevel as ThinkingLevel6 } from "@google/genai";
+
+// src/lib/creativeHelpers.ts
+function sanitizeSvgMarkup(raw) {
+  const match = raw.match(/<svg[\s\S]*?<\/svg>/i);
+  if (!match) return "";
+  let svg = match[0];
+  svg = svg.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, "").replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "").replace(/(?:href|xlink:href)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, "");
+  if (!/\bxmlns\s*=/.test(svg)) {
+    svg = svg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+  return svg.trim();
+}
+function parsePodcastScript(rawScript) {
+  const lines = rawScript.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const turns = [];
+  for (const line of lines) {
+    const speakerMatch = line.match(/^(Alex|Sam|Host|Guest)\s*:\s*(.+)$/i);
+    if (speakerMatch) {
+      const who = speakerMatch[1].toLowerCase();
+      const speaker = who === "sam" || who === "guest" ? "Sam" : "Alex";
+      turns.push({ speaker, text: speakerMatch[2].trim().slice(0, 1200) });
+    } else {
+      const nextSpeaker = turns.length % 2 === 0 ? "Alex" : "Sam";
+      turns.push({ speaker: nextSpeaker, text: line.slice(0, 1200) });
+    }
+    if (turns.length >= 14) break;
+  }
+  return turns;
+}
+
+// server/creativeStudio.ts
+var FREE_TTS_LITE_MODEL = "gemini-3.8-flash-lite-tts";
+var FREE_TTS_PRO_MODEL = "gemini-3.8-flash-tts";
+var FREE_TRANSCRIBE_MODEL = "gemini-3.5-transcribe";
+var cachedTtsAi = null;
+function getTtsClient() {
+  const apiKey = getGeminiOrGoogleApiKey();
+  if (!apiKey) {
+    throw new Error(
+      "GEMINI_API_KEY (or GOOGLE_API_KEY) is not configured on the server. Add your key in Settings > Secrets."
+    );
+  }
+  if (!cachedTtsAi) {
+    cachedTtsAi = new GoogleGenAI3({
+      apiKey,
+      apiVersion: "v1beta",
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build"
+        }
+      }
+    });
+  }
+  return cachedTtsAi;
+}
+async function generateSpeechTts(input) {
+  const cleanText = input.text.trim().slice(0, 4e3);
+  if (!cleanText) {
+    throw new Error("Provide text to synthesize into speech.");
+  }
+  const voiceName = input.voiceName === "Puck" || input.voiceName === "Charon" || input.voiceName === "Fenrir" || input.voiceName === "Zephyr" ? input.voiceName : "Kore";
+  assertWithinBudget();
+  const ttsAi = getTtsClient();
+  const partPayload = { text: cleanText };
+  if (input.style?.trim()) {
+    partPayload.speechMetadata = { style: input.style.trim().slice(0, 180) };
+  }
+  const response = await ttsAi.models.generateContent({
+    model: FREE_TTS_LITE_MODEL,
+    contents: [
+      {
+        role: "user",
+        parts: [partPayload]
+      }
+    ],
+    config: {
+      responseModalities: ["AUDIO"],
+      speechConfig: {
+        voiceConfig: {
+          prebuiltVoiceConfig: { voiceName }
+        }
+      }
+    }
+  });
+  const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+  if (!base64Audio) {
+    throw new Error("Speech synthesis returned empty audio data.");
+  }
+  const usage = extractUsageMetadata(response);
+  recordGeminiUsage({
+    model: FREE_TTS_LITE_MODEL,
+    promptTokens: usage.promptTokens,
+    outputTokens: usage.outputTokens,
+    thoughtTokens: usage.thoughtTokens
+  });
+  return {
+    audioDataUrl: `data:audio/wav;base64,${base64Audio}`,
+    modelUsed: FREE_TTS_LITE_MODEL,
+    voiceName
+  };
+}
+async function generatePodcastDialogueTts(input) {
+  const turns = parsePodcastScript(input.script);
+  if (turns.length === 0) {
+    throw new Error("Provide at least one line of dialogue for the dual-speaker podcast.");
+  }
+  const hostVoice = input.hostVoice === "Kore" || input.hostVoice === "Charon" || input.hostVoice === "Fenrir" || input.hostVoice === "Zephyr" ? input.hostVoice : "Puck";
+  const guestVoice = input.guestVoice === "Puck" || input.guestVoice === "Charon" || input.guestVoice === "Fenrir" || input.guestVoice === "Zephyr" ? input.guestVoice : "Kore";
+  assertWithinBudget();
+  const ttsAi = getTtsClient();
+  const parts = turns.map((turn) => ({
+    text: `${turn.speaker}: ${turn.text}`,
+    speechMetadata: {
+      speaker: turn.speaker,
+      style: turn.speaker === "Alex" ? (input.hostStyle?.trim() || "Enthusiastic, bright podcast host").slice(0, 140) : (input.guestStyle?.trim() || "Curious, articulate analyst").slice(0, 140)
+    }
+  }));
+  const response = await ttsAi.models.generateContent({
+    model: FREE_TTS_PRO_MODEL,
+    contents: [{ role: "user", parts }],
+    config: {
+      responseModalities: ["AUDIO"],
+      speechConfig: {
+        multiSpeakerVoiceConfig: {
+          speakerVoiceConfigs: [
+            {
+              speaker: "Alex",
+              voiceConfig: { prebuiltVoiceConfig: { voiceName: hostVoice } }
+            },
+            {
+              speaker: "Sam",
+              voiceConfig: { prebuiltVoiceConfig: { voiceName: guestVoice } }
+            }
+          ]
+        }
+      }
+    }
+  });
+  const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+  if (!base64Audio) {
+    throw new Error("Dual-speaker podcast synthesis returned empty audio.");
+  }
+  const usage = extractUsageMetadata(response);
+  recordGeminiUsage({
+    model: FREE_TTS_PRO_MODEL,
+    promptTokens: usage.promptTokens,
+    outputTokens: usage.outputTokens,
+    thoughtTokens: usage.thoughtTokens
+  });
+  return {
+    audioDataUrl: `data:audio/wav;base64,${base64Audio}`,
+    modelUsed: FREE_TTS_PRO_MODEL,
+    turnCount: turns.length
+  };
+}
+async function transcribeUploadedAudio(input) {
+  const cleanBase64 = input.audioBase64.replace(/^data:[^;]+;base64,/i, "").trim();
+  if (!cleanBase64 || cleanBase64.length < 32) {
+    throw new Error("Uploaded audio file is empty.");
+  }
+  if (cleanBase64.length > 1e7) {
+    throw new Error("Audio clip exceeds maximum size (7 MB).");
+  }
+  assertWithinBudget();
+  const ai = getGeminiClient();
+  const response = await ai.models.generateContent({
+    model: FREE_TRANSCRIBE_MODEL,
+    contents: {
+      parts: [
+        {
+          inlineData: {
+            mimeType: input.mimeType || "audio/mp3",
+            data: cleanBase64
+          }
+        },
+        {
+          text: input.prompt?.trim() || "Transcribe this audio cleanly with punctuation and speaker breaks if multiple voices appear."
+        }
+      ]
+    }
+  });
+  const usage = extractUsageMetadata(response);
+  recordGeminiUsage({
+    model: FREE_TRANSCRIBE_MODEL,
+    promptTokens: usage.promptTokens,
+    outputTokens: usage.outputTokens,
+    thoughtTokens: usage.thoughtTokens
+  });
+  return {
+    transcript: (response.text ?? "").trim() || "No speech detected in audio.",
+    modelUsed: FREE_TRANSCRIBE_MODEL
+  };
+}
+async function generateSvgArtwork(input) {
+  const prompt = input.prompt.trim().slice(0, 1800);
+  if (!prompt) {
+    throw new Error("Describe the vector illustration or architecture diagram to generate.");
+  }
+  const dims = input.aspect === "1:1" ? { width: 800, height: 800 } : input.aspect === "4:3" ? { width: 960, height: 720 } : { width: 1200, height: 675 };
+  const styleHint = input.style === "technical" ? "Clean precision systems/architecture diagram with rounded nodes, crisp arrows, grid alignment, and legible labels." : input.style === "isometric" ? "Crisp isometric 2.5D geometric composition with layered planes and subtle linearGradients." : input.style === "minimal" ? "Minimal Swiss geometric poster aesthetic with bold shapes, balanced negative space, and cohesive palette." : "Editorial magazine illustration with rich layered vector shapes, subtle gradients, lighting, and balanced composition.";
+  assertWithinBudget();
+  const ai = getGeminiClient();
+  const systemInstruction = [
+    "You are an expert SVG vector illustrator.",
+    `Return ONLY a complete, valid, self-contained <svg viewBox="0 0 ${dims.width} ${dims.height}" ...>...</svg> markup block.`,
+    "Do NOT include markdown explanations before or after.",
+    "Do NOT include <script>, <foreignObject>, external image URLs, or inline event attributes.",
+    `Visual style: ${styleHint}`
+  ].join("\n");
+  const runModel = async (model) => ai.models.generateContent({
+    model,
+    contents: `Create a high-craft SVG illustration for: ${prompt}`,
+    config: {
+      systemInstruction,
+      thinkingConfig: {
+        thinkingLevel: model === FALLBACK_FREE_MODEL ? ThinkingLevel6.MINIMAL : ThinkingLevel6.MEDIUM
+      }
+    }
+  });
+  let modelUsed = PRIMARY_FREE_MODEL;
+  let response;
+  try {
+    response = await runModel(PRIMARY_FREE_MODEL);
+  } catch (err) {
+    if (isQuotaExceededError(err)) {
+      modelUsed = FALLBACK_FREE_MODEL;
+      response = await runModel(FALLBACK_FREE_MODEL);
+    } else {
+      throw err;
+    }
+  }
+  const usage = extractUsageMetadata(response);
+  recordGeminiUsage({
+    model: modelUsed,
+    promptTokens: usage.promptTokens,
+    outputTokens: usage.outputTokens,
+    thoughtTokens: usage.thoughtTokens
+  });
+  const cleanSvg = sanitizeSvgMarkup(response.text ?? "");
+  if (!cleanSvg) {
+    throw new Error("Model did not return valid SVG markup. Try rephrasing the visual prompt.");
+  }
+  return {
+    svgMarkup: cleanSvg,
+    modelUsed,
+    width: dims.width,
+    height: dims.height
+  };
+}
+
 // server/salesVoiceGateway.ts
 var LIVE_VOICE_CALL_MODEL = "gemini-4-live";
 var LIVE_TRANSCRIBE_MODEL = "gemini-3.5-transcribe-live";
 var LIVE_TRANSLATE_MODEL = "gemini-4-live-translate";
+var wsServerAttached = false;
+function isSalesVoiceWebSocketAttached() {
+  return wsServerAttached && process.env.VERCEL !== "1";
+}
 var cachedLiveAi = null;
 var cachedLiveApiKey = "";
 function getLiveGeminiClient() {
@@ -7521,7 +8597,7 @@ function getLiveGeminiClient() {
   }
   if (!cachedLiveAi || cachedLiveApiKey !== apiKey) {
     cachedLiveApiKey = apiKey;
-    cachedLiveAi = new GoogleGenAI3({
+    cachedLiveAi = new GoogleGenAI4({
       apiKey,
       apiVersion: "v1beta",
       httpOptions: {
@@ -7561,6 +8637,8 @@ function getVoiceGatewayStatus() {
       twilio: twilioConfigured
     },
     webrtcFreeRoomsEnabled: true,
+    websocketSupported: isSalesVoiceWebSocketAttached(),
+    httpVoiceTurnSupported: geminiConfigured,
     models: {
       liveCall: LIVE_VOICE_CALL_MODEL,
       liveTranscribe: LIVE_TRANSCRIBE_MODEL,
@@ -7590,14 +8668,104 @@ function pruneExpiredRooms() {
     webrtcPeersByRoom.delete(oldestKey);
   }
 }
+function getRoomSigningSecret() {
+  const base = (process.env.SALES_ROOM_SIGNING_SECRET ?? "").trim() || getGeminiOrGoogleApiKey() || "kova-local-call-room-signing-seed";
+  return crypto2.createHash("sha256").update(`kova-room-v1:${base}`).digest("hex");
+}
+function encodeSignedRoomId(record) {
+  const compact = {
+    p: record.productName.slice(0, 80),
+    u: record.productUrl.slice(0, 140),
+    v: record.valueProposition.slice(0, 220),
+    t: record.targetIcp.slice(0, 100),
+    g: record.geography.slice(0, 60),
+    pr: record.pricePoint.slice(0, 80),
+    s: record.sellerName.slice(0, 60),
+    r: record.sellerRole.slice(0, 60),
+    b: record.bookingLink.slice(0, 140),
+    c: record.companyName.slice(0, 80),
+    i: record.industry.slice(0, 60),
+    m: record.missionId,
+    o: record.customObjective.slice(0, 180),
+    vn: record.voiceName.slice(0, 40),
+    e: record.expiresAtMs
+  };
+  const payload = Buffer.from(JSON.stringify(compact), "utf8").toString("base64url");
+  const sig = crypto2.createHmac("sha256", getRoomSigningSecret()).update(payload).digest().subarray(0, 16).toString("base64url");
+  return `r1.${payload}.${sig}`;
+}
+function decodeSignedRoomId(rawRoomId) {
+  const trimmed = rawRoomId.trim();
+  if (!trimmed.startsWith("r1.") || trimmed.length > 1800) return null;
+  const parts = trimmed.split(".");
+  if (parts.length !== 3) return null;
+  const [, payload, sig] = parts;
+  if (!payload || !sig || !/^[A-Za-z0-9_-]+$/.test(payload) || !/^[A-Za-z0-9_-]+$/.test(sig)) {
+    return null;
+  }
+  const expectedSig = crypto2.createHmac("sha256", getRoomSigningSecret()).update(payload).digest().subarray(0, 16);
+  let providedSig;
+  try {
+    providedSig = Buffer.from(sig, "base64url");
+  } catch {
+    return null;
+  }
+  if (providedSig.length !== expectedSig.length || !crypto2.timingSafeEqual(providedSig, expectedSig)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    const expiresAtMs = typeof parsed.e === "number" ? parsed.e : 0;
+    if (!Number.isFinite(expiresAtMs) || Date.now() >= expiresAtMs) {
+      return null;
+    }
+    const rawMission = String(parsed.m ?? "");
+    const missionId = rawMission === "price_negotiation" || rawMission === "proposal_closing" || rawMission === "ivr_gatekeeper" || rawMission === "demo_booking" ? rawMission : "cold_outreach";
+    return {
+      roomId: trimmed,
+      productName: String(parsed.p ?? "Agent Kova").slice(0, 140) || "Agent Kova",
+      productUrl: String(parsed.u ?? "").slice(0, 240),
+      valueProposition: String(parsed.v ?? "").slice(0, 480),
+      targetIcp: String(parsed.t ?? "").slice(0, 200),
+      geography: String(parsed.g ?? "Global").slice(0, 100) || "Global",
+      pricePoint: String(parsed.pr ?? "").slice(0, 120),
+      sellerName: String(parsed.s ?? "Sales Executive").slice(0, 80) || "Sales Executive",
+      sellerRole: String(parsed.r ?? "Account Executive").slice(0, 80) || "Account Executive",
+      bookingLink: String(parsed.b ?? "").slice(0, 240),
+      companyName: String(parsed.c ?? "").slice(0, 120),
+      industry: String(parsed.i ?? "").slice(0, 80),
+      missionId,
+      customObjective: String(parsed.o ?? "").slice(0, 500),
+      voiceName: String(parsed.vn ?? "Zephyr").slice(0, 64) || "Zephyr",
+      createdAt: new Date(expiresAtMs - CALL_ROOM_TTL_MS).toISOString(),
+      expiresAtMs
+    };
+  } catch {
+    return null;
+  }
+}
+function resolveShareableCallRoomRecord(roomId) {
+  pruneExpiredRooms();
+  const cleanId = roomId.trim().replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 1800);
+  if (!cleanId) return null;
+  const cached = shareableRooms.get(cleanId);
+  if (cached) return cached;
+  const decoded = decodeSignedRoomId(cleanId);
+  if (decoded) {
+    shareableRooms.set(cleanId, decoded);
+    return decoded;
+  }
+  return null;
+}
 function createShareableCallRoom(input) {
   pruneExpiredRooms();
-  const roomId = crypto.randomBytes(12).toString("base64url");
   const missionId = input.missionId === "price_negotiation" || input.missionId === "proposal_closing" || input.missionId === "ivr_gatekeeper" || input.missionId === "demo_booking" ? input.missionId : "cold_outreach";
-  const record = {
-    roomId,
+  const baseRecord = {
     productName: (input.offer?.productName ?? "Agent Kova").trim().slice(0, 140) || "Agent Kova",
+    productUrl: (input.offer?.productUrl ?? "").trim().slice(0, 240),
     valueProposition: (input.offer?.valueProposition ?? "").trim().slice(0, 480),
+    targetIcp: (input.offer?.targetIcp ?? "").trim().slice(0, 200),
+    geography: (input.offer?.geography ?? "Global").trim().slice(0, 100) || "Global",
     pricePoint: (input.offer?.pricePoint ?? "").trim().slice(0, 120),
     sellerName: (input.offer?.senderName ?? "Sales Executive").trim().slice(0, 80) || "Sales Executive",
     sellerRole: (input.offer?.senderRole ?? "Account Executive").trim().slice(0, 80) || "Account Executive",
@@ -7610,6 +8778,8 @@ function createShareableCallRoom(input) {
     createdAt: (/* @__PURE__ */ new Date()).toISOString(),
     expiresAtMs: Date.now() + CALL_ROOM_TTL_MS
   };
+  const roomId = encodeSignedRoomId(baseRecord);
+  const record = { roomId, ...baseRecord };
   shareableRooms.set(roomId, record);
   return toPublicRoomInfo(record);
 }
@@ -7629,12 +8799,173 @@ function toPublicRoomInfo(record) {
   };
 }
 function getPublicCallRoom(roomId) {
-  pruneExpiredRooms();
-  const cleanId = roomId.trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
-  if (!cleanId) return null;
-  const record = shareableRooms.get(cleanId);
+  const record = resolveShareableCallRoomRecord(roomId);
   if (!record) return null;
   return toPublicRoomInfo(record);
+}
+async function runServerlessVoiceTurn(input) {
+  const mode = input.mode === "transcribe_live" || input.mode === "translate_live" ? input.mode : "agent_call";
+  const roomRecord = input.roomId ? resolveShareableCallRoomRecord(input.roomId) : null;
+  const missionId = roomRecord ? roomRecord.missionId : input.missionId === "price_negotiation" || input.missionId === "proposal_closing" || input.missionId === "ivr_gatekeeper" || input.missionId === "demo_booking" ? input.missionId : "cold_outreach";
+  const rawVoice = (roomRecord?.voiceName || input.voiceName || "Zephyr").trim();
+  const ttsVoice = rawVoice === "Puck" || rawVoice === "Charon" || rawVoice === "Kore" || rawVoice === "Fenrir" || rawVoice === "Zephyr" ? rawVoice : "Zephyr";
+  let userTranscript = (input.userText ?? "").trim().slice(0, 2e3);
+  if (input.audioBase64 && input.audioBase64.trim().length > 0) {
+    const rawMime = (input.audioMimeType ?? "audio/webm").trim();
+    const mimeType = /^audio\/[a-z0-9.+-]+$/i.test(rawMime) ? rawMime : "audio/webm";
+    const transcribed = await transcribeUploadedAudio({
+      audioBase64: input.audioBase64,
+      mimeType,
+      prompt: "Transcribe the exact spoken words cleanly in plain text without timestamps, markdown, or commentary."
+    });
+    userTranscript = transcribed.transcript.trim().slice(0, 2e3);
+  }
+  if (mode === "transcribe_live") {
+    return {
+      userTranscript,
+      agentText: "",
+      audioDataUrl: null,
+      modelUsed: "gemini-3.5-transcribe",
+      voiceName: ttsVoice
+    };
+  }
+  assertWithinBudget();
+  const ai = getGeminiClient();
+  if (mode === "translate_live") {
+    const targetLang = (input.targetLanguageCode ?? "es").trim().slice(0, 16) || "es";
+    if (!userTranscript) {
+      return {
+        userTranscript: "",
+        agentText: "",
+        audioDataUrl: null,
+        modelUsed: PRIMARY_FREE_MODEL,
+        voiceName: ttsVoice
+      };
+    }
+    const transRes = await ai.models.generateContent({
+      model: PRIMARY_FREE_MODEL,
+      contents: `Translate the following spoken sales sentence naturally into language code "${targetLang}". Return ONLY the spoken translation text with no quotes or markdown:
+
+${userTranscript}`,
+      config: { thinkingConfig: { thinkingLevel: ThinkingLevel7.LOW } }
+    });
+    const usage2 = extractUsageMetadata(transRes);
+    recordGeminiUsage({
+      model: PRIMARY_FREE_MODEL,
+      promptTokens: usage2.promptTokens,
+      outputTokens: usage2.outputTokens,
+      thoughtTokens: usage2.thoughtTokens
+    });
+    const translated = (transRes.text ?? "").trim().slice(0, 1200);
+    let audioDataUrl2 = null;
+    if (translated) {
+      try {
+        const tts = await generateSpeechTts({
+          text: translated,
+          voiceName: ttsVoice,
+          style: "Clear, natural, warm spoken executive translation"
+        });
+        audioDataUrl2 = tts.audioDataUrl;
+      } catch {
+      }
+    }
+    return {
+      userTranscript,
+      agentText: translated,
+      audioDataUrl: audioDataUrl2,
+      modelUsed: `${PRIMARY_FREE_MODEL} + gemini-3.8-flash-lite-tts`,
+      voiceName: ttsVoice
+    };
+  }
+  const safeOffer = roomRecord ? {
+    productName: roomRecord.productName,
+    productUrl: roomRecord.productUrl,
+    valueProposition: roomRecord.valueProposition,
+    targetIcp: roomRecord.targetIcp,
+    geography: roomRecord.geography || "Global",
+    pricePoint: roomRecord.pricePoint,
+    senderName: roomRecord.sellerName,
+    senderRole: roomRecord.sellerRole,
+    bookingLink: roomRecord.bookingLink
+  } : {
+    productName: (input.offer?.productName ?? "Agent Kova").trim().slice(0, 140) || "Agent Kova",
+    productUrl: (input.offer?.productUrl ?? "").trim().slice(0, 240) || void 0,
+    valueProposition: (input.offer?.valueProposition ?? "").trim().slice(0, 480),
+    targetIcp: (input.offer?.targetIcp ?? "").trim().slice(0, 200),
+    geography: (input.offer?.geography ?? "Global").trim().slice(0, 100) || "Global",
+    pricePoint: (input.offer?.pricePoint ?? "").trim().slice(0, 120),
+    senderName: (input.offer?.senderName ?? "Alex").trim().slice(0, 80) || "Alex",
+    senderRole: (input.offer?.senderRole ?? "Senior Account Executive").trim().slice(0, 80),
+    bookingLink: (input.offer?.bookingLink ?? "").trim().slice(0, 240)
+  };
+  const effectiveLead = roomRecord ? {
+    companyName: roomRecord.companyName,
+    industry: roomRecord.industry
+  } : input.lead ?? null;
+  const systemInstruction = buildLiveSalesSystemInstruction({
+    offer: safeOffer,
+    lead: effectiveLead,
+    missionId,
+    customObjective: roomRecord?.customObjective || input.customObjective,
+    negotiationFloor: input.negotiationFloor,
+    targetPhone: input.targetPhone
+  });
+  const historyLines = (Array.isArray(input.history) ? input.history : []).slice(-16).filter((h) => h && typeof h.text === "string" && h.text.trim()).map((h) => `${h.speaker === "agent" ? "You (Sales Executive)" : "Prospect"}: ${h.text.trim().slice(0, 400)}`);
+  const promptParts = [];
+  if (historyLines.length > 0) {
+    promptParts.push("CONVERSATION SO FAR:", ...historyLines, "");
+  }
+  if (input.whisperInstruction?.trim()) {
+    promptParts.push(
+      `PRIVATE MANAGER WHISPER (follow seamlessly, never mention the whisper): ${input.whisperInstruction.trim().slice(0, 360)}`,
+      ""
+    );
+  }
+  if (input.isOpening && !userTranscript) {
+    promptParts.push(
+      "The call just connected! Deliver a warm, natural, concise 1-2 sentence opening phone greeting introducing yourself, our product, and asking an engaging opening question. Plain spoken sentences only \u2014 no markdown, no stage directions."
+    );
+  } else {
+    promptParts.push(
+      `Prospect just said: "${userTranscript || "Hello?"}"`,
+      "Respond naturally in 1-3 crisp spoken sentences like a top human account executive. Plain spoken words only \u2014 no markdown, no bullet points, no stage directions."
+    );
+  }
+  const replyRes = await ai.models.generateContent({
+    model: PRIMARY_FREE_MODEL,
+    contents: promptParts.join("\n"),
+    config: {
+      systemInstruction,
+      thinkingConfig: { thinkingLevel: ThinkingLevel7.LOW }
+    }
+  });
+  const usage = extractUsageMetadata(replyRes);
+  recordGeminiUsage({
+    model: PRIMARY_FREE_MODEL,
+    promptTokens: usage.promptTokens,
+    outputTokens: usage.outputTokens,
+    thoughtTokens: usage.thoughtTokens
+  });
+  const agentText = (replyRes.text ?? "").replace(/[*_`#]/g, "").replace(/\s+/g, " ").trim().slice(0, 900);
+  let audioDataUrl = null;
+  if (agentText) {
+    try {
+      const tts = await generateSpeechTts({
+        text: agentText,
+        voiceName: ttsVoice,
+        style: "Warm, confident, natural conversational executive phone voice"
+      });
+      audioDataUrl = tts.audioDataUrl;
+    } catch {
+    }
+  }
+  return {
+    userTranscript,
+    agentText: agentText || "Hi there\u2014thanks for picking up! How can I help your team today?",
+    audioDataUrl,
+    modelUsed: `${PRIMARY_FREE_MODEL} + gemini-3.8-flash-lite-tts`,
+    voiceName: ttsVoice
+  };
 }
 var cachedVoicesList = null;
 async function listLiveVoicePresets(search) {
@@ -7728,7 +9059,7 @@ async function analyzeSalesCallTranscript(input) {
     contents: prompt,
     config: {
       responseMimeType: "application/json",
-      thinkingConfig: { thinkingLevel: ThinkingLevel5.MEDIUM }
+      thinkingConfig: { thinkingLevel: ThinkingLevel7.MEDIUM }
     }
   });
   const usage = extractUsageMetadata(response);
@@ -7764,7 +9095,7 @@ async function generateLiveCallCoachAdvice(input) {
     ].filter(Boolean).join("\n"),
     config: {
       responseMimeType: "application/json",
-      thinkingConfig: { thinkingLevel: ThinkingLevel5.LOW }
+      thinkingConfig: { thinkingLevel: ThinkingLevel7.LOW }
     }
   });
   const usage = extractUsageMetadata(response);
@@ -8009,7 +9340,7 @@ var LIVE_SALES_CALL_TOOLS = [
 ];
 
 // server/visionAnalyzer.ts
-import { MediaResolution, ThinkingLevel as ThinkingLevel6, Type as Type6 } from "@google/genai";
+import { MediaResolution, ThinkingLevel as ThinkingLevel8, Type as Type6 } from "@google/genai";
 var ALLOWED_MIME_TYPES = /* @__PURE__ */ new Set(["image/jpeg", "image/png", "image/webp"]);
 var MAX_BASE64_CHARS = 56e5;
 var VALID_ACTION_TYPES = /* @__PURE__ */ new Set([
@@ -8140,18 +9471,18 @@ function resolveVisionSettings(mode) {
     case "eco":
       return {
         mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,
-        primaryThinking: ThinkingLevel6.LOW
+        primaryThinking: ThinkingLevel8.LOW
       };
     case "balanced":
       return {
         mediaResolution: MediaResolution.MEDIA_RESOLUTION_MEDIUM,
-        primaryThinking: ThinkingLevel6.MEDIUM
+        primaryThinking: ThinkingLevel8.MEDIUM
       };
     case "crisp":
     default:
       return {
         mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH,
-        primaryThinking: ThinkingLevel6.HIGH
+        primaryThinking: ThinkingLevel8.HIGH
       };
   }
 }
@@ -8201,7 +9532,7 @@ async function analyzeDeviceFrame(req) {
       config: {
         ...includeMediaRes ? { mediaResolution } : {},
         thinkingConfig: {
-          thinkingLevel: isLite ? ThinkingLevel6.MINIMAL : primaryThinking
+          thinkingLevel: isLite ? ThinkingLevel8.MINIMAL : primaryThinking
         },
         responseMimeType: "application/json",
         responseSchema: MONITOR_RESPONSE_SCHEMA
@@ -8298,258 +9629,6 @@ async function analyzeDeviceFrame(req) {
     durationMs: Math.max(1, Date.now() - startedAt),
     tokenMode,
     tokenUsage
-  };
-}
-
-// server/creativeStudio.ts
-import { GoogleGenAI as GoogleGenAI4, ThinkingLevel as ThinkingLevel7 } from "@google/genai";
-
-// src/lib/creativeHelpers.ts
-function sanitizeSvgMarkup(raw) {
-  const match = raw.match(/<svg[\s\S]*?<\/svg>/i);
-  if (!match) return "";
-  let svg = match[0];
-  svg = svg.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, "").replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "").replace(/(?:href|xlink:href)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, "");
-  if (!/\bxmlns\s*=/.test(svg)) {
-    svg = svg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
-  }
-  return svg.trim();
-}
-function parsePodcastScript(rawScript) {
-  const lines = rawScript.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const turns = [];
-  for (const line of lines) {
-    const speakerMatch = line.match(/^(Alex|Sam|Host|Guest)\s*:\s*(.+)$/i);
-    if (speakerMatch) {
-      const who = speakerMatch[1].toLowerCase();
-      const speaker = who === "sam" || who === "guest" ? "Sam" : "Alex";
-      turns.push({ speaker, text: speakerMatch[2].trim().slice(0, 1200) });
-    } else {
-      const nextSpeaker = turns.length % 2 === 0 ? "Alex" : "Sam";
-      turns.push({ speaker: nextSpeaker, text: line.slice(0, 1200) });
-    }
-    if (turns.length >= 14) break;
-  }
-  return turns;
-}
-
-// server/creativeStudio.ts
-var FREE_TTS_LITE_MODEL = "gemini-3.8-flash-lite-tts";
-var FREE_TTS_PRO_MODEL = "gemini-3.8-flash-tts";
-var FREE_TRANSCRIBE_MODEL = "gemini-3.5-transcribe";
-var cachedTtsAi = null;
-function getTtsClient() {
-  const apiKey = getGeminiOrGoogleApiKey();
-  if (!apiKey) {
-    throw new Error(
-      "GEMINI_API_KEY (or GOOGLE_API_KEY) is not configured on the server. Add your key in Settings > Secrets."
-    );
-  }
-  if (!cachedTtsAi) {
-    cachedTtsAi = new GoogleGenAI4({
-      apiKey,
-      apiVersion: "v1beta",
-      httpOptions: {
-        headers: {
-          "User-Agent": "aistudio-build"
-        }
-      }
-    });
-  }
-  return cachedTtsAi;
-}
-async function generateSpeechTts(input) {
-  const cleanText = input.text.trim().slice(0, 4e3);
-  if (!cleanText) {
-    throw new Error("Provide text to synthesize into speech.");
-  }
-  const voiceName = input.voiceName === "Puck" || input.voiceName === "Charon" || input.voiceName === "Fenrir" || input.voiceName === "Zephyr" ? input.voiceName : "Kore";
-  assertWithinBudget();
-  const ttsAi = getTtsClient();
-  const partPayload = { text: cleanText };
-  if (input.style?.trim()) {
-    partPayload.speechMetadata = { style: input.style.trim().slice(0, 180) };
-  }
-  const response = await ttsAi.models.generateContent({
-    model: FREE_TTS_LITE_MODEL,
-    contents: [
-      {
-        role: "user",
-        parts: [partPayload]
-      }
-    ],
-    config: {
-      responseModalities: ["AUDIO"],
-      speechConfig: {
-        voiceConfig: {
-          prebuiltVoiceConfig: { voiceName }
-        }
-      }
-    }
-  });
-  const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-  if (!base64Audio) {
-    throw new Error("Speech synthesis returned empty audio data.");
-  }
-  const usage = extractUsageMetadata(response);
-  recordGeminiUsage({
-    model: FREE_TTS_LITE_MODEL,
-    promptTokens: usage.promptTokens,
-    outputTokens: usage.outputTokens,
-    thoughtTokens: usage.thoughtTokens
-  });
-  return {
-    audioDataUrl: `data:audio/wav;base64,${base64Audio}`,
-    modelUsed: FREE_TTS_LITE_MODEL,
-    voiceName
-  };
-}
-async function generatePodcastDialogueTts(input) {
-  const turns = parsePodcastScript(input.script);
-  if (turns.length === 0) {
-    throw new Error("Provide at least one line of dialogue for the dual-speaker podcast.");
-  }
-  const hostVoice = input.hostVoice === "Kore" || input.hostVoice === "Charon" || input.hostVoice === "Fenrir" || input.hostVoice === "Zephyr" ? input.hostVoice : "Puck";
-  const guestVoice = input.guestVoice === "Puck" || input.guestVoice === "Charon" || input.guestVoice === "Fenrir" || input.guestVoice === "Zephyr" ? input.guestVoice : "Kore";
-  assertWithinBudget();
-  const ttsAi = getTtsClient();
-  const parts = turns.map((turn) => ({
-    text: `${turn.speaker}: ${turn.text}`,
-    speechMetadata: {
-      speaker: turn.speaker,
-      style: turn.speaker === "Alex" ? (input.hostStyle?.trim() || "Enthusiastic, bright podcast host").slice(0, 140) : (input.guestStyle?.trim() || "Curious, articulate analyst").slice(0, 140)
-    }
-  }));
-  const response = await ttsAi.models.generateContent({
-    model: FREE_TTS_PRO_MODEL,
-    contents: [{ role: "user", parts }],
-    config: {
-      responseModalities: ["AUDIO"],
-      speechConfig: {
-        multiSpeakerVoiceConfig: {
-          speakerVoiceConfigs: [
-            {
-              speaker: "Alex",
-              voiceConfig: { prebuiltVoiceConfig: { voiceName: hostVoice } }
-            },
-            {
-              speaker: "Sam",
-              voiceConfig: { prebuiltVoiceConfig: { voiceName: guestVoice } }
-            }
-          ]
-        }
-      }
-    }
-  });
-  const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-  if (!base64Audio) {
-    throw new Error("Dual-speaker podcast synthesis returned empty audio.");
-  }
-  const usage = extractUsageMetadata(response);
-  recordGeminiUsage({
-    model: FREE_TTS_PRO_MODEL,
-    promptTokens: usage.promptTokens,
-    outputTokens: usage.outputTokens,
-    thoughtTokens: usage.thoughtTokens
-  });
-  return {
-    audioDataUrl: `data:audio/wav;base64,${base64Audio}`,
-    modelUsed: FREE_TTS_PRO_MODEL,
-    turnCount: turns.length
-  };
-}
-async function transcribeUploadedAudio(input) {
-  const cleanBase64 = input.audioBase64.replace(/^data:[^;]+;base64,/i, "").trim();
-  if (!cleanBase64 || cleanBase64.length < 32) {
-    throw new Error("Uploaded audio file is empty.");
-  }
-  if (cleanBase64.length > 1e7) {
-    throw new Error("Audio clip exceeds maximum size (7 MB).");
-  }
-  assertWithinBudget();
-  const ai = getGeminiClient();
-  const response = await ai.models.generateContent({
-    model: FREE_TRANSCRIBE_MODEL,
-    contents: {
-      parts: [
-        {
-          inlineData: {
-            mimeType: input.mimeType || "audio/mp3",
-            data: cleanBase64
-          }
-        },
-        {
-          text: input.prompt?.trim() || "Transcribe this audio cleanly with punctuation and speaker breaks if multiple voices appear."
-        }
-      ]
-    }
-  });
-  const usage = extractUsageMetadata(response);
-  recordGeminiUsage({
-    model: FREE_TRANSCRIBE_MODEL,
-    promptTokens: usage.promptTokens,
-    outputTokens: usage.outputTokens,
-    thoughtTokens: usage.thoughtTokens
-  });
-  return {
-    transcript: (response.text ?? "").trim() || "No speech detected in audio.",
-    modelUsed: FREE_TRANSCRIBE_MODEL
-  };
-}
-async function generateSvgArtwork(input) {
-  const prompt = input.prompt.trim().slice(0, 1800);
-  if (!prompt) {
-    throw new Error("Describe the vector illustration or architecture diagram to generate.");
-  }
-  const dims = input.aspect === "1:1" ? { width: 800, height: 800 } : input.aspect === "4:3" ? { width: 960, height: 720 } : { width: 1200, height: 675 };
-  const styleHint = input.style === "technical" ? "Clean precision systems/architecture diagram with rounded nodes, crisp arrows, grid alignment, and legible labels." : input.style === "isometric" ? "Crisp isometric 2.5D geometric composition with layered planes and subtle linearGradients." : input.style === "minimal" ? "Minimal Swiss geometric poster aesthetic with bold shapes, balanced negative space, and cohesive palette." : "Editorial magazine illustration with rich layered vector shapes, subtle gradients, lighting, and balanced composition.";
-  assertWithinBudget();
-  const ai = getGeminiClient();
-  const systemInstruction = [
-    "You are an expert SVG vector illustrator.",
-    `Return ONLY a complete, valid, self-contained <svg viewBox="0 0 ${dims.width} ${dims.height}" ...>...</svg> markup block.`,
-    "Do NOT include markdown explanations before or after.",
-    "Do NOT include <script>, <foreignObject>, external image URLs, or inline event attributes.",
-    `Visual style: ${styleHint}`
-  ].join("\n");
-  const runModel = async (model) => ai.models.generateContent({
-    model,
-    contents: `Create a high-craft SVG illustration for: ${prompt}`,
-    config: {
-      systemInstruction,
-      thinkingConfig: {
-        thinkingLevel: model === FALLBACK_FREE_MODEL ? ThinkingLevel7.MINIMAL : ThinkingLevel7.MEDIUM
-      }
-    }
-  });
-  let modelUsed = PRIMARY_FREE_MODEL;
-  let response;
-  try {
-    response = await runModel(PRIMARY_FREE_MODEL);
-  } catch (err) {
-    if (isQuotaExceededError(err)) {
-      modelUsed = FALLBACK_FREE_MODEL;
-      response = await runModel(FALLBACK_FREE_MODEL);
-    } else {
-      throw err;
-    }
-  }
-  const usage = extractUsageMetadata(response);
-  recordGeminiUsage({
-    model: modelUsed,
-    promptTokens: usage.promptTokens,
-    outputTokens: usage.outputTokens,
-    thoughtTokens: usage.thoughtTokens
-  });
-  const cleanSvg = sanitizeSvgMarkup(response.text ?? "");
-  if (!cleanSvg) {
-    throw new Error("Model did not return valid SVG markup. Try rephrasing the visual prompt.");
-  }
-  return {
-    svgMarkup: cleanSvg,
-    modelUsed,
-    width: dims.width,
-    height: dims.height
   };
 }
 
@@ -9676,7 +10755,7 @@ ${transcript}`
         contents: prompt,
         config: {
           systemInstruction,
-          thinkingConfig: { thinkingLevel: ThinkingLevel8.LOW }
+          thinkingConfig: { thinkingLevel: ThinkingLevel9.LOW }
         }
       });
       const usage = extractUsageMetadata(response);
@@ -9769,8 +10848,13 @@ ${transcript}`
       res.status(formatted.status).json({ error: formatted.message });
     }
   });
-  app2.get("/api/sales/voice/status", (_req, res) => {
-    res.json(getVoiceGatewayStatus());
+  app2.get("/api/sales/voice/status", async (req, res) => {
+    const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    res.json({
+      ...getVoiceGatewayStatus(),
+      testingLockActive: access.testingLockActive,
+      callerAuthorized: access.allowed
+    });
   });
   app2.get("/api/sales/voice/voices", async (req, res) => {
     try {
@@ -9912,6 +10996,7 @@ ${transcript}`
     }
   });
   app2.post("/api/sales/voice/pstn-dial", async (req, res) => {
+    if (!await enforceSalesOutboundAccess(req, res)) return;
     try {
       const body = req.body ?? {};
       const rawProvider = typeof body.provider === "string" ? body.provider : "auto";
@@ -9928,7 +11013,8 @@ ${transcript}`
       res.status(formatted.status).json({ error: formatted.message });
     }
   });
-  app2.post("/api/sales/voice/rooms", (req, res) => {
+  app2.post("/api/sales/voice/rooms", async (req, res) => {
+    if (!await enforceSalesOutboundAccess(req, res)) return;
     try {
       const body = req.body ?? {};
       const room = createShareableCallRoom({
@@ -9957,10 +11043,54 @@ ${transcript}`
     }
     res.json({ room });
   });
-  app2.get("/api/sales/mail/status", (_req, res) => {
-    res.json(getSalesMailStatus());
+  app2.post("/api/sales/voice/turn", async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const rawRoomId = typeof body.roomId === "string" ? body.roomId.trim() : "";
+      if (rawRoomId) {
+        const room = resolveShareableCallRoomRecord(rawRoomId);
+        if (!room) {
+          res.status(404).json({ error: "This voice call room link has expired or does not exist." });
+          return;
+        }
+      } else {
+        if (!await enforceSalesOutboundAccess(req, res)) return;
+      }
+      const result = await runServerlessVoiceTurn({
+        mode: typeof body.mode === "string" ? body.mode : void 0,
+        roomId: rawRoomId || void 0,
+        audioBase64: typeof body.audioBase64 === "string" ? body.audioBase64 : void 0,
+        audioMimeType: typeof body.audioMimeType === "string" ? body.audioMimeType : void 0,
+        userText: typeof body.userText === "string" ? body.userText : void 0,
+        isOpening: body.isOpening === true,
+        whisperInstruction: typeof body.whisperInstruction === "string" ? body.whisperInstruction : void 0,
+        history: Array.isArray(body.history) ? body.history : void 0,
+        offer: body.offer && typeof body.offer === "object" ? body.offer : void 0,
+        lead: body.lead && typeof body.lead === "object" ? body.lead : null,
+        missionId: typeof body.missionId === "string" ? body.missionId : void 0,
+        customObjective: typeof body.customObjective === "string" ? body.customObjective : void 0,
+        negotiationFloor: typeof body.negotiationFloor === "string" ? body.negotiationFloor : void 0,
+        targetPhone: typeof body.targetPhone === "string" ? body.targetPhone : void 0,
+        voiceName: typeof body.voiceName === "string" ? body.voiceName : void 0,
+        targetLanguageCode: typeof body.targetLanguageCode === "string" ? body.targetLanguageCode : void 0
+      });
+      res.json(result);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      console.error("[Sales Voice Turn Error]", err instanceof Error ? err.message : String(err));
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+  app2.get("/api/sales/mail/status", async (req, res) => {
+    const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    res.json({
+      ...getSalesMailStatus(),
+      testingLockActive: access.testingLockActive,
+      callerAuthorized: access.allowed
+    });
   });
   app2.post("/api/sales/mail/send", async (req, res) => {
+    if (!await enforceSalesOutboundAccess(req, res)) return;
     try {
       const body = req.body ?? {};
       const sent = await sendSalesServerEmail({
@@ -9972,23 +11102,104 @@ ${transcript}`
       });
       res.json({ ok: true, ...sent });
     } catch (err) {
-      const formatted = formatAgentApiError(err);
-      console.error("[Sales Mail Send Error]", err instanceof Error ? err.message : String(err));
-      res.status(formatted.status).json({ error: formatted.message });
+      const message = err instanceof Error ? err.message : "Unable to send email.";
+      const isClientError = /valid recipient|subject is required|body is required|not configured/i.test(message);
+      const status = isClientError ? 400 : formatAgentApiError(err).status;
+      console.error("[Sales Mail Send Error]", message);
+      res.status(status).json({ error: message });
     }
   });
   app2.post("/api/sales/mail/sync-replies", async (req, res) => {
+    if (!await enforceSalesOutboundAccess(req, res)) return;
     try {
       const body = req.body ?? {};
       const maxMessages = typeof body.maxMessages === "number" ? body.maxMessages : 25;
       const result = await syncSalesImapReplies(maxMessages);
       res.json(result);
     } catch (err) {
-      const formatted = formatAgentApiError(err);
-      console.error("[Sales Mail IMAP Sync Error]", err instanceof Error ? err.message : String(err));
-      res.status(formatted.status).json({ error: formatted.message });
+      const message = err instanceof Error ? err.message : "Unable to sync IMAP replies.";
+      const status = /not configured/i.test(message) ? 400 : formatAgentApiError(err).status;
+      console.error("[Sales Mail IMAP Sync Error]", message);
+      res.status(status).json({ error: message });
     }
   });
+  app2.get("/api/sales/autopilot/status", async (req, res) => {
+    const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    res.json({
+      ...getAutopilotCronStatus(),
+      testingLockActive: access.testingLockActive,
+      callerAuthorized: access.allowed
+    });
+  });
+  app2.post("/api/sales/autopilot/run", async (req, res) => {
+    if (!await enforceSalesOutboundAccess(req, res)) return;
+    try {
+      const body = req.body ?? {};
+      const run = await runDailySellerAutopilotBatch({
+        config: body.config && typeof body.config === "object" ? body.config : void 0,
+        dryRun: body.dryRun === true,
+        categoryOverride: typeof body.categoryOverride === "string" ? body.categoryOverride : void 0,
+        alreadyContactedEmails: Array.isArray(body.alreadyContactedEmails) ? body.alreadyContactedEmails.filter((x) => typeof x === "string") : [],
+        alreadyContactedDomains: Array.isArray(body.alreadyContactedDomains) ? body.alreadyContactedDomains.filter((x) => typeof x === "string") : []
+      });
+      res.json({ ok: true, run });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Autopilot batch failed.";
+      const isClientError = /no outbound email provider|not configured/i.test(message);
+      const status = isClientError ? 400 : formatAgentApiError(err).status;
+      console.error("[Sales Autopilot Run Error]", message);
+      res.status(status).json({ error: message });
+    }
+  });
+  const handleAutopilotCron = async (req, res) => {
+    const bearer = extractBearerToken(req.headers.authorization);
+    const cronSecret = (process.env.CRON_SECRET ?? "").trim();
+    let authorizedByCronSecret = false;
+    if (cronSecret && bearer) {
+      const a = Buffer.from(bearer, "utf8");
+      const b = Buffer.from(cronSecret, "utf8");
+      if (a.length === b.length && crypto3.timingSafeEqual(a, b)) {
+        authorizedByCronSecret = true;
+      }
+    }
+    if (!authorizedByCronSecret) {
+      const access = await checkSalesOutboundAccess(bearer);
+      if (!access.allowed) {
+        res.status(401).json({
+          error: "Unauthorized cron trigger. Set CRON_SECRET in Vercel Environment Variables or authenticate as an approved owner."
+        });
+        return;
+      }
+    }
+    const body = req.body ?? {};
+    const force = req.query.force === "true" || body.force === true;
+    const dryRun = req.query.dryRun === "true" || body.dryRun === true;
+    const cronStatus = getAutopilotCronStatus();
+    if (!cronStatus.cronEnabled && !force) {
+      res.json({
+        ok: true,
+        skipped: true,
+        reason: 'AUTOPILOT_ENABLED is not set to "true". Set AUTOPILOT_ENABLED=true in Vercel Environment Variables to activate unattended daily sends.',
+        status: cronStatus
+      });
+      return;
+    }
+    try {
+      const envConfig = buildEnvAutopilotConfig();
+      const run = await runDailySellerAutopilotBatch({
+        config: envConfig,
+        dryRun
+      });
+      res.json({ ok: true, skipped: false, run });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Scheduled autopilot run failed.";
+      const status = /no outbound email provider/i.test(message) ? 400 : formatAgentApiError(err).status;
+      console.error("[Sales Autopilot Cron Error]", message);
+      res.status(status).json({ error: message });
+    }
+  };
+  app2.get("/api/sales/autopilot/cron", handleAutopilotCron);
+  app2.post("/api/sales/autopilot/cron", handleAutopilotCron);
   app2.post("/api/local-llm/proxy", async (req, res) => {
     const reqHost = (req.hostname || "").toLowerCase();
     if (reqHost !== "localhost" && reqHost !== "127.0.0.1" && reqHost !== "::1") {
@@ -10355,7 +11566,7 @@ data: ${JSON.stringify(event)}
     const providedSecret = authHeader.startsWith("Bearer ") ? authHeader.slice("Bearer ".length).trim() : "";
     const expectedBuf = Buffer.from(expectedSecret, "utf8");
     const providedBuf = Buffer.from(providedSecret, "utf8");
-    if (expectedBuf.length !== providedBuf.length || !crypto2.timingSafeEqual(expectedBuf, providedBuf)) {
+    if (expectedBuf.length !== providedBuf.length || !crypto3.timingSafeEqual(expectedBuf, providedBuf)) {
       res.status(401).json({ error: "Unauthorized cron trigger token." });
       return;
     }

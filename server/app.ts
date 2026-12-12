@@ -31,6 +31,11 @@ import {
   sendSalesServerEmail,
   syncSalesImapReplies,
 } from './salesMailer.ts';
+import {
+  buildEnvAutopilotConfig,
+  getAutopilotCronStatus,
+  runDailySellerAutopilotBatch,
+} from './salesAutopilotRunner.ts';
 import { extractBearerToken } from '../src/lib/salesAccessPolicy.ts';
 import {
   analyzeSalesCallTranscript,
@@ -1453,6 +1458,104 @@ export function createApiApp(): express.Express {
       res.status(status).json({ error: message });
     }
   });
+
+  // Daily Seller Partnership Autopilot (BharatBazaro.com & cross-industry seller outreach + Vercel Cron)
+  app.get('/api/sales/autopilot/status', async (req, res) => {
+    const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    res.json({
+      ...getAutopilotCronStatus(),
+      testingLockActive: access.testingLockActive,
+      callerAuthorized: access.allowed,
+    });
+  });
+
+  app.post('/api/sales/autopilot/run', async (req, res) => {
+    if (!(await enforceSalesOutboundAccess(req, res))) return;
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const run = await runDailySellerAutopilotBatch({
+        config:
+          body.config && typeof body.config === 'object'
+            ? (body.config as Record<string, unknown>)
+            : undefined,
+        dryRun: body.dryRun === true,
+        categoryOverride:
+          typeof body.categoryOverride === 'string' ? body.categoryOverride : undefined,
+        alreadyContactedEmails: Array.isArray(body.alreadyContactedEmails)
+          ? body.alreadyContactedEmails.filter((x): x is string => typeof x === 'string')
+          : [],
+        alreadyContactedDomains: Array.isArray(body.alreadyContactedDomains)
+          ? body.alreadyContactedDomains.filter((x): x is string => typeof x === 'string')
+          : [],
+      });
+      res.json({ ok: true, run });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Autopilot batch failed.';
+      const isClientError = /no outbound email provider|not configured/i.test(message);
+      const status = isClientError ? 400 : formatAgentApiError(err).status;
+      console.error('[Sales Autopilot Run Error]', message);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  const handleAutopilotCron = async (req: express.Request, res: express.Response) => {
+    const bearer = extractBearerToken(req.headers.authorization);
+    const cronSecret = (process.env.CRON_SECRET ?? '').trim();
+
+    let authorizedByCronSecret = false;
+    if (cronSecret && bearer) {
+      const a = Buffer.from(bearer, 'utf8');
+      const b = Buffer.from(cronSecret, 'utf8');
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+        authorizedByCronSecret = true;
+      }
+    }
+
+    if (!authorizedByCronSecret) {
+      const access = await checkSalesOutboundAccess(bearer);
+      if (!access.allowed) {
+        res.status(401).json({
+          error:
+            'Unauthorized cron trigger. Set CRON_SECRET in Vercel Environment Variables or authenticate as an approved owner.',
+        });
+        return;
+      }
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const force = req.query.force === 'true' || body.force === true;
+    const dryRun = req.query.dryRun === 'true' || body.dryRun === true;
+    const cronStatus = getAutopilotCronStatus();
+
+    if (!cronStatus.cronEnabled && !force) {
+      res.json({
+        ok: true,
+        skipped: true,
+        reason: 'AUTOPILOT_ENABLED is not set to "true". Set AUTOPILOT_ENABLED=true in Vercel Environment Variables to activate unattended daily sends.',
+        status: cronStatus,
+      });
+      return;
+    }
+
+    try {
+      const envConfig = buildEnvAutopilotConfig();
+      const run = await runDailySellerAutopilotBatch({
+        config: envConfig,
+        dryRun,
+      });
+      res.json({ ok: true, skipped: false, run });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Scheduled autopilot run failed.';
+      const status = /no outbound email provider/i.test(message)
+        ? 400
+        : formatAgentApiError(err).status;
+      console.error('[Sales Autopilot Cron Error]', message);
+      res.status(status).json({ error: message });
+    }
+  };
+
+  app.get('/api/sales/autopilot/cron', handleAutopilotCron);
+  app.post('/api/sales/autopilot/cron', handleAutopilotCron);
 
   // Loopback-only local LLM proxy for self-hosted/local Kova instances (eliminates CORS friction locally).
   // Strictly disabled on non-loopback hosts to prevent any cloud SSRF surface.

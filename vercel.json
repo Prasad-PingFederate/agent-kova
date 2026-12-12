@@ -7,6 +7,12 @@
       "maxDuration": 60
     }
   },
+  "crons": [
+    {
+      "path": "/api/sales/autopilot/cron",
+      "schedule": "0 4 * * *"
+    }
+  ],
   "rewrites": [
     {
       "source": "/(overview|docs|pricing|privacy|terms|robots\\.txt|sitemap\\.xml)",

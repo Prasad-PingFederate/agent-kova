@@ -68,6 +68,8 @@ import { SalesDealRoomPanel } from './sales/SalesDealRoomPanel';
 import { SalesOfferPanel } from './sales/SalesOfferPanel';
 import { SalesReplyInboxPanel } from './sales/SalesReplyInboxPanel';
 import { SalesVoiceDeskPanel } from './sales/SalesVoiceDeskPanel';
+import { SalesAutopilotPanel } from './sales/SalesAutopilotPanel';
+import type { AutopilotSellerResult } from '../lib/salesAutopilotEngine';
 
 const SALES_OFFER_KEY = 'kova_sales_offer_v2';
 const SALES_LEADS_KEY = 'kova_sales_leads_v2';
@@ -91,7 +93,7 @@ interface SalesAgentViewProps {
   onSendToWorkspace?: (prompt: string, contextBrief: string) => void;
 }
 
-type WorkspaceTab = 'research' | 'outreach' | 'voice' | 'closing' | 'replies' | 'offer';
+type WorkspaceTab = 'research' | 'outreach' | 'autopilot' | 'voice' | 'closing' | 'replies' | 'offer';
 type OutreachTone = 'consultative' | 'direct' | 'executive' | 'friendly';
 
 function loadStoredStandaloneCallLogs(): SalesVoiceCallLog[] {
@@ -1640,6 +1642,7 @@ export function SalesAgentView({
               [
                 { id: 'research', label: 'Research & Emails' },
                 { id: 'outreach', label: 'Email Outreach' },
+                { id: 'autopilot', label: 'Daily Autopilot' },
                 { id: 'voice', label: 'Voice Calls' },
                 { id: 'closing', label: 'Deal Room' },
                 {
@@ -1852,6 +1855,139 @@ export function SalesAgentView({
               analyzingSite={runningAction === 'analyze_my_site'}
               onChangeOffer={setOffer}
               onAnalyzeSite={handleAnalyzeMySite}
+            />
+          )}
+
+          {activeTab === 'autopilot' && (
+            <SalesAutopilotPanel
+              offer={offer}
+              existingLeads={leads}
+              userEmail={userEmail}
+              gmailConnected={Boolean(googleAccessToken)}
+              onSendViaGmail={
+                googleAccessToken
+                  ? async ({ to, subject, body }) => {
+                      try {
+                        const sent = await sendGmailMessage(googleAccessToken, {
+                          to,
+                          subject,
+                          body,
+                        });
+                        return { ok: true, id: sent.id };
+                      } catch (err) {
+                        return {
+                          ok: false,
+                          error: err instanceof Error ? err.message : 'Gmail send failed.',
+                        };
+                      }
+                    }
+                  : undefined
+              }
+              onApplyBharatBazaroOffer={(nextOffer) => setOffer(nextOffer)}
+              onNotify={(notice) => setStatusNotice(notice)}
+              onImportAutopilotResults={(results: AutopilotSellerResult[]) => {
+                const nowIso = new Date().toISOString();
+                setLeads((prev) => {
+                  const next = [...prev];
+                  for (const item of results) {
+                    if (item.status !== 'sent' && item.status !== 'draft_ready') continue;
+                    const normalizedDomain = item.domain.toLowerCase().replace(/^www\./, '');
+                    const existingIdx = next.findIndex((lead) => {
+                      if (
+                        item.contactEmail &&
+                        lead.contactEmail?.toLowerCase() === item.contactEmail.toLowerCase()
+                      ) {
+                        return true;
+                      }
+                      try {
+                        const host = new URL(lead.websiteUrl).hostname.toLowerCase().replace(/^www\./, '');
+                        return host === normalizedDomain;
+                      } catch {
+                        return false;
+                      }
+                    });
+
+                    const newTouch: SalesOutreachTouch = {
+                      id: `ap_touch_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                      channel: 'email',
+                      label: 'Autopilot Partnership Pitch',
+                      dayOffset: 0,
+                      subject: item.subject,
+                      body: item.body,
+                      sentAt: item.status === 'sent' ? nowIso : undefined,
+                      gmailMessageId: item.messageId,
+                    };
+
+                    const newEmailEntry: SalesEmailLogEntry | null =
+                      item.status === 'sent'
+                        ? {
+                            id: `ap_log_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                            direction: 'outbound',
+                            from: mailStatus?.fromAddress || userEmail || 'autopilot@bharatbazaro.com',
+                            to: item.contactEmail,
+                            subject: item.subject,
+                            body: item.body,
+                            snippet: item.body.slice(0, 140),
+                            timestamp: nowIso,
+                            rfcMessageId: item.messageId,
+                          }
+                        : null;
+
+                    if (existingIdx >= 0) {
+                      const curr = next[existingIdx];
+                      next[existingIdx] = {
+                        ...curr,
+                        contactEmail: curr.contactEmail || item.contactEmail,
+                        contactPageUrl: curr.contactPageUrl || item.contactPageUrl,
+                        stage:
+                          item.status === 'sent' && curr.stage === 'new'
+                            ? 'contacted'
+                            : item.status === 'sent' && curr.stage === 'researched'
+                              ? 'contacted'
+                              : curr.stage,
+                        outreachSequence: [newTouch, ...curr.outreachSequence].slice(0, 12),
+                        emailHistory: newEmailEntry
+                          ? [newEmailEntry, ...(curr.emailHistory ?? [])].slice(0, 40)
+                          : curr.emailHistory,
+                        updatedAt: nowIso,
+                      };
+                    } else {
+                      const createdLead: SalesLead = {
+                        id: `lead_ap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                        companyName: item.companyName,
+                        websiteUrl: item.websiteUrl,
+                        industry: item.category || 'E-commerce / D2C Seller',
+                        location: 'India',
+                        stage: item.status === 'sent' ? 'contacted' : 'researched',
+                        fitScore: 86,
+                        contactEmail: item.contactEmail,
+                        contactPageUrl: item.contactPageUrl,
+                        discoveredEmails: item.contactEmail
+                          ? [
+                              {
+                                email: item.contactEmail,
+                                sourceUrl: item.contactPageUrl || item.websiteUrl,
+                                sourceType:
+                                  item.emailSource === 'website_crawl' ? 'webpage' : 'search',
+                                confidence:
+                                  item.emailSource === 'website_crawl' ? 'high' : 'medium',
+                              },
+                            ]
+                          : [],
+                        buyingSignalSummary: item.marketplaceSignal,
+                        notes: `Discovered via Daily Seller Autopilot (${item.category}).`,
+                        outreachSequence: [newTouch],
+                        emailHistory: newEmailEntry ? [newEmailEntry] : [],
+                        sources: [{ title: item.companyName, uri: item.websiteUrl }],
+                        createdAt: nowIso,
+                        updatedAt: nowIso,
+                      };
+                      next.unshift(createdLead);
+                    }
+                  }
+                  return next;
+                });
+              }}
             />
           )}
 

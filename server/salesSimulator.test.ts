@@ -287,6 +287,52 @@ test('Local Server Simulator: Private testing lock blocks anonymous/forged calle
 
     hostWs.close();
     guestWs.close();
+
+    // 5. Daily Seller Autopilot endpoints (status + fail-closed run + CRON_SECRET verification)
+    const apStatusRes = await fetch(`${baseUrl}/api/sales/autopilot/status`);
+    assert.equal(apStatusRes.status, 200);
+    const apStatus = (await apStatusRes.json()) as Record<string, unknown>;
+    assert.equal(apStatus.testingLockActive, true);
+    assert.equal(apStatus.platformName, 'BharatBazaro');
+    assert.equal(apStatus.platformUrl, 'https://www.bharatbazaro.com');
+
+    // Anonymous /api/sales/autopilot/run must be blocked with 401
+    const apRunAnon = await fetch(`${baseUrl}/api/sales/autopilot/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dryRun: true }),
+    });
+    assert.equal(apRunAnon.status, 401);
+
+    // Anonymous /api/sales/autopilot/cron must be blocked with 401
+    const apCronAnon = await fetch(`${baseUrl}/api/sales/autopilot/cron`);
+    assert.equal(apCronAnon.status, 401);
+
+    // Valid CRON_SECRET with AUTOPILOT_ENABLED unset must return 200 { ok: true, skipped: true }
+    const prevCronSecret = process.env.CRON_SECRET;
+    const prevApEnabled = process.env.AUTOPILOT_ENABLED;
+    process.env.CRON_SECRET = 'test-cron-secret-999';
+    delete process.env.AUTOPILOT_ENABLED;
+    try {
+      const apCronAuth = await fetch(`${baseUrl}/api/sales/autopilot/cron`, {
+        headers: { Authorization: 'Bearer test-cron-secret-999' },
+      });
+      assert.equal(apCronAuth.status, 200);
+      const apCronJson = (await apCronAuth.json()) as Record<string, unknown>;
+      assert.equal(apCronJson.ok, true);
+      assert.equal(apCronJson.skipped, true);
+
+      // Wrong CRON_SECRET must fail closed with 401
+      const apCronWrong = await fetch(`${baseUrl}/api/sales/autopilot/cron`, {
+        headers: { Authorization: 'Bearer wrong-secret' },
+      });
+      assert.equal(apCronWrong.status, 401);
+    } finally {
+      if (prevCronSecret === undefined) delete process.env.CRON_SECRET;
+      else process.env.CRON_SECRET = prevCronSecret;
+      if (prevApEnabled === undefined) delete process.env.AUTOPILOT_ENABLED;
+      else process.env.AUTOPILOT_ENABLED = prevApEnabled;
+    }
   } finally {
     if (prevPublic === undefined) delete process.env.SALES_PUBLIC_OUTBOUND_ACCESS;
     else process.env.SALES_PUBLIC_OUTBOUND_ACCESS = prevPublic;
