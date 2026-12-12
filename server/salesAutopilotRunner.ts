@@ -220,38 +220,51 @@ async function discoverSellersViaGoogleSearch(params: {
   return Array.from(deduped.values());
 }
 
-async function draftSellerPartnershipEmail(params: {
-  seller: RawDiscoveredSeller;
+async function draftSellerPartnershipEmailsBatch(params: {
+  sellers: RawDiscoveredSeller[];
   config: SalesAutopilotConfig;
-}): Promise<{ subject: string; body: string }> {
-  const fallback = buildFallbackSellerPartnershipEmail({
-    sellerName: params.seller.companyName,
-    productFocus: params.seller.category,
-    config: params.config,
-  });
+}): Promise<Map<string, { subject: string; body: string }>> {
+  const resultMap = new Map<string, { subject: string; body: string }>();
+  for (const seller of params.sellers) {
+    resultMap.set(
+      seller.domain,
+      buildFallbackSellerPartnershipEmail({
+        sellerName: seller.companyName,
+        productFocus: seller.category,
+        config: params.config,
+      }),
+    );
+  }
+  if (params.sellers.length === 0) return resultMap;
 
   try {
     assertWithinBudget();
     const ai = getGeminiClient();
 
+    const sellerListText = params.sellers
+      .map(
+        (s, idx) =>
+          `${idx + 1}. domain="${s.domain}" | brand="${s.companyName}" | category="${s.category}" | signal="${s.marketplaceSignal}"`,
+      )
+      .join('\n');
+
     const prompt = [
-      'Write a short, warm, high-reply-rate B2B partnership outreach email from a deals/discovery platform founder to a product brand/seller.',
+      'Write short, warm, high-reply-rate B2B partnership outreach emails from a deals/discovery platform founder to each seller brand below.',
       `OUR PLATFORM: ${params.config.platformName} (${params.config.platformUrl})`,
       `OUR VALUE PROP: ${params.config.valueProposition}`,
       `PARTNERSHIP OFFER: ${params.config.partnershipOffer}`,
       `SENDER: ${params.config.senderName} (${params.config.senderRole})`,
       '',
-      `TARGET SELLER BRAND: ${params.seller.companyName} (${params.seller.websiteUrl})`,
-      `PRODUCT CATEGORY: ${params.seller.category}`,
-      `SELLER SIGNAL: ${params.seller.marketplaceSignal}`,
+      'TARGET SELLER BRANDS:',
+      sellerListText,
       '',
       'RULES:',
-      '- Keep the body crisp (90-140 words max), warm, authentic, and zero spammy hype.',
-      '- Mention their exact brand name and product category naturally.',
+      '- Keep each body crisp (85-130 words max), warm, authentic, and zero spammy hype.',
+      '- Mention each brand name and product category naturally.',
       `- Explain clearly how we can share their direct product links (Amazon.in / official store) on ${params.config.platformUrl} so both sides win and grow sales with zero upfront fee.`,
       '- End with a simple low-friction question asking if they are open to associating / sharing their top product links or partner contact.',
       '- Include a polite 1-line opt-out P.S. ("If partnerships aren’t a priority right now, just reply no thanks and I won’t follow up.").',
-      '- Return ONLY strict JSON: { "subject": "...", "body": "..." }',
+      '- Return ONLY strict JSON: { "drafts": [ { "domain": "...", "subject": "...", "body": "..." } ] }',
     ].join('\n');
 
     const response = await ai.models.generateContent({
@@ -271,19 +284,24 @@ async function draftSellerPartnershipEmail(params: {
     });
 
     const parsed = extractJsonFromModelText(response.text ?? '{}') as {
-      subject?: string;
-      body?: string;
+      drafts?: Array<{ domain?: string; subject?: string; body?: string }>;
     } | null;
-    const subject = typeof parsed?.subject === 'string' ? parsed.subject.trim().slice(0, 180) : '';
-    const body = typeof parsed?.body === 'string' ? parsed.body.trim().slice(0, 3500) : '';
-    if (subject.length >= 8 && body.length >= 60) {
-      return { subject, body };
+
+    if (Array.isArray(parsed?.drafts)) {
+      for (const item of parsed.drafts) {
+        const key = String(item?.domain ?? '').trim().toLowerCase().replace(/^www\./, '');
+        const subject = typeof item?.subject === 'string' ? item.subject.trim().slice(0, 180) : '';
+        const body = typeof item?.body === 'string' ? item.body.trim().slice(0, 3500) : '';
+        if (key && resultMap.has(key) && subject.length >= 8 && body.length >= 60) {
+          resultMap.set(key, { subject, body });
+        }
+      }
     }
   } catch {
-    // Gracefully fall back to deterministic high-converting BharatBazaro pitch
+    // Gracefully keep deterministic high-converting BharatBazaro pitches
   }
 
-  return fallback;
+  return resultMap;
 }
 
 export async function runDailySellerAutopilotBatch(input: {
@@ -324,7 +342,7 @@ export async function runDailySellerAutopilotBatch(input: {
     excludeDomains: Array.from(allContactedDomains),
   });
 
-  // Step 2: Crawl each discovered seller website in bounded batches to extract verified business emails
+  // Step 2: Crawl each discovered seller website in parallel with strict 6.5s per-site cap for Vercel speed
   const enriched: Array<
     RawDiscoveredSeller & {
       contactEmail: string;
@@ -333,50 +351,52 @@ export async function runDailySellerAutopilotBatch(input: {
     }
   > = [];
 
-  const crawlPool = discovered.slice(0, Math.min(discovered.length, config.dailyLimit + 5));
+  const crawlPool = discovered.slice(0, Math.min(discovered.length, config.dailyLimit + 3));
   const crawlResults = await Promise.allSettled(
     crawlPool.map(async (seller) => {
-      try {
-        const crawl = await crawlCompanyBusinessEmails(seller.websiteUrl);
-        const deliverable = crawl.emails.find((e) => isDeliverableSellerEmail(e.email));
-        if (deliverable) {
+      const fallbackResult = {
+        ...seller,
+        contactEmail:
+          seller.searchEmail && isDeliverableSellerEmail(seller.searchEmail)
+            ? seller.searchEmail
+            : '',
+        emailSource:
+          seller.searchEmail && isDeliverableSellerEmail(seller.searchEmail)
+            ? ('google_search' as const)
+            : ('none' as const),
+        resolvedContactPage: seller.contactPageUrl,
+      };
+
+      const crawlPromise = (async () => {
+        try {
+          const crawl = await crawlCompanyBusinessEmails(seller.websiteUrl, {
+            homeTimeoutMs: 3600,
+            subpageTimeoutMs: 2600,
+            maxSubpages: 2,
+          });
+          const deliverable = crawl.emails.find((e) => isDeliverableSellerEmail(e.email));
+          if (deliverable) {
+            return {
+              ...seller,
+              contactEmail: deliverable.email,
+              emailSource: 'website_crawl' as const,
+              resolvedContactPage: crawl.contactPageUrl || seller.contactPageUrl,
+            };
+          }
           return {
-            ...seller,
-            contactEmail: deliverable.email,
-            emailSource: 'website_crawl' as const,
+            ...fallbackResult,
             resolvedContactPage: crawl.contactPageUrl || seller.contactPageUrl,
           };
+        } catch {
+          return fallbackResult;
         }
-        if (seller.searchEmail && isDeliverableSellerEmail(seller.searchEmail)) {
-          return {
-            ...seller,
-            contactEmail: seller.searchEmail,
-            emailSource: 'google_search' as const,
-            resolvedContactPage: crawl.contactPageUrl || seller.contactPageUrl,
-          };
-        }
-        return {
-          ...seller,
-          contactEmail: '',
-          emailSource: 'none' as const,
-          resolvedContactPage: crawl.contactPageUrl || seller.contactPageUrl,
-        };
-      } catch {
-        if (seller.searchEmail && isDeliverableSellerEmail(seller.searchEmail)) {
-          return {
-            ...seller,
-            contactEmail: seller.searchEmail,
-            emailSource: 'google_search' as const,
-            resolvedContactPage: seller.contactPageUrl,
-          };
-        }
-        return {
-          ...seller,
-          contactEmail: '',
-          emailSource: 'none' as const,
-          resolvedContactPage: seller.contactPageUrl,
-        };
-      }
+      })();
+
+      const timeoutPromise = new Promise<typeof fallbackResult>((resolve) =>
+        setTimeout(() => resolve(fallbackResult), 6500),
+      );
+
+      return Promise.race([crawlPromise, timeoutPromise]);
     }),
   );
 
@@ -402,9 +422,20 @@ export async function runDailySellerAutopilotBatch(input: {
   let draftCount = 0;
   let failedCount = 0;
 
-  // Step 4: Draft tailored win-win partnership emails & send (unless dryRun)
+  // Step 4: Draft all tailored win-win partnership emails in ONE fast batched call & send (unless dryRun)
+  const draftsByDomain = await draftSellerPartnershipEmailsBatch({
+    sellers: eligible,
+    config,
+  });
+
   for (const seller of eligible) {
-    const drafted = await draftSellerPartnershipEmail({ seller, config });
+    const drafted =
+      draftsByDomain.get(seller.domain) ??
+      buildFallbackSellerPartnershipEmail({
+        sellerName: seller.companyName,
+        productFocus: seller.category,
+        config,
+      });
     const rowId = `ap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
     if (dryRun) {
@@ -453,7 +484,7 @@ export async function runDailySellerAutopilotBatch(input: {
         provider: sent.provider,
       });
       // Brief stagger between sends for healthy sender reputation
-      await new Promise((r) => setTimeout(r, 350));
+      await new Promise((r) => setTimeout(r, 250));
     } catch (err) {
       failedCount += 1;
       results.push({

@@ -2141,6 +2141,32 @@ export function createApiApp(): express.Express {
     res.send(renderSitemapXml(`${proto}://${host}`));
   });
 
+  // Guarantee JSON error responses for any unmatched /api/* path or unexpected middleware failure
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API route not found.' });
+  });
+
+  app.use(
+    (
+      err: unknown,
+      req: express.Request,
+      res: express.Response,
+      next: express.NextFunction,
+    ) => {
+      if (res.headersSent) {
+        next(err);
+        return;
+      }
+      if (req.path.startsWith('/api')) {
+        const message = err instanceof Error ? err.message : 'Internal server error.';
+        console.error('[API Unhandled Error]', req.path, message);
+        res.status(500).json({ error: message });
+        return;
+      }
+      next(err);
+    },
+  );
+
   return app;
 }
 

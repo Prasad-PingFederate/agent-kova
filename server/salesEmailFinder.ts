@@ -103,12 +103,18 @@ function extractReadableSnippet(html: string): string {
  * Crawls a public company website homepage + up to 3 same-origin contact/about/sales pages
  * to extract verified public business emails with strict DNS-validated SSRF protection.
  */
-export async function crawlCompanyBusinessEmails(rawWebsiteUrl: string): Promise<WebsiteEmailCrawlResult> {
+export async function crawlCompanyBusinessEmails(
+  rawWebsiteUrl: string,
+  options?: { homeTimeoutMs?: number; subpageTimeoutMs?: number; maxSubpages?: number },
+): Promise<WebsiteEmailCrawlResult> {
   const safe = await assertPublicDnsHost(rawWebsiteUrl);
   const crawledPages: string[] = [];
   const mergedMap = new Map<string, DiscoveredBusinessEmail>();
   let contactPageUrl: string | undefined;
   let siteSnippet = '';
+  const homeTimeoutMs = options?.homeTimeoutMs ?? 7500;
+  const subpageTimeoutMs = options?.subpageTimeoutMs ?? 6000;
+  const maxSubpages = options?.maxSubpages ?? 3;
 
   const mergeList = (list: DiscoveredBusinessEmail[]) => {
     for (const item of list) {
@@ -119,17 +125,17 @@ export async function crawlCompanyBusinessEmails(rawWebsiteUrl: string): Promise
     }
   };
 
-  const home = await fetchPublicHtmlSafely(safe.url, 7500);
+  const home = await fetchPublicHtmlSafely(safe.url, homeTimeoutMs);
   if (home) {
     crawledPages.push(home.finalUrl);
     siteSnippet = extractReadableSnippet(home.html);
     mergeList(extractBusinessEmailsFromHtml(home.html, home.finalUrl, safe.domain));
 
-    const subpages = discoverContactSubpageUrls(home.html, home.finalUrl);
+    const subpages = discoverContactSubpageUrls(home.html, home.finalUrl).slice(0, maxSubpages);
     contactPageUrl = subpages.find((u) => /contact/i.test(u)) || subpages[0];
 
     const subResults = await Promise.all(
-      subpages.map((pageUrl) => fetchPublicHtmlSafely(pageUrl, 6000)),
+      subpages.map((pageUrl) => fetchPublicHtmlSafely(pageUrl, subpageTimeoutMs)),
     );
     for (const page of subResults) {
       if (!page) continue;
