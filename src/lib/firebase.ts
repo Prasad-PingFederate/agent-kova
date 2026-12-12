@@ -83,6 +83,16 @@ export function getGoogleAccessToken(): string | null {
   return cachedGoogleAccessToken;
 }
 
+export async function getFirebaseIdToken(): Promise<string | null> {
+  const current = auth.currentUser;
+  if (!current) return null;
+  try {
+    return await current.getIdToken();
+  } catch {
+    return null;
+  }
+}
+
 export function clearGoogleAccessToken(): void {
   cachedGoogleAccessToken = null;
   notifyTokenListeners(null);

@@ -9,6 +9,8 @@ export interface SalesMailStatus {
   fromAddress: string | null;
   imapConfigured: boolean;
   imapHostLabel: string | null;
+  testingLockActive?: boolean;
+  callerAuthorized?: boolean;
 }
 
 export function sanitizeHeaderValue(value: string, maxLength = 240): string {

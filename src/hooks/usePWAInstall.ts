@@ -91,24 +91,34 @@ export function useServerHealthStatus(): boolean {
     }
 
     let cancelled = false;
-    const checkHealth = async () => {
+    const probeOnce = async (timeoutMs: number): Promise<boolean> => {
       const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 4000);
+      const timer = window.setTimeout(() => controller.abort(), timeoutMs);
       try {
         const res = await fetch('/api/health', {
           method: 'GET',
           cache: 'no-store',
           signal: controller.signal,
         });
-        if (!cancelled) {
-          setServerReachable(res.ok);
-        }
+        return res.ok;
       } catch {
-        if (!cancelled) {
-          setServerReachable(false);
-        }
+        return false;
       } finally {
         window.clearTimeout(timer);
+      }
+    };
+
+    const checkHealth = async () => {
+      const firstOk = await probeOnce(12_000);
+      if (cancelled) return;
+      if (firstOk) {
+        setServerReachable(true);
+        return;
+      }
+      // Retry once to absorb Vercel serverless cold starts
+      const retryOk = await probeOnce(12_000);
+      if (!cancelled) {
+        setServerReachable(retryOk);
       }
     };
 

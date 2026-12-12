@@ -34,11 +34,19 @@ import {
   PRIMARY_FREE_MODEL,
 } from './agentRunner.ts';
 import { assertWithinBudget, recordGeminiUsage } from './budgetGuard.ts';
+import { checkSalesOutboundAccess } from './salesAccessGuard.ts';
+import { generateSpeechTts, transcribeUploadedAudio } from './creativeStudio.ts';
 import { getGeminiOrGoogleApiKey } from './secretsProxy.ts';
 
 export const LIVE_VOICE_CALL_MODEL = 'gemini-4-live';
 export const LIVE_TRANSCRIBE_MODEL = 'gemini-3.5-transcribe-live';
 export const LIVE_TRANSLATE_MODEL = 'gemini-4-live-translate';
+
+let wsServerAttached = false;
+
+export function isSalesVoiceWebSocketAttached(): boolean {
+  return wsServerAttached && process.env.VERCEL !== '1';
+}
 
 const MAX_AUDIO_CHUNK_BASE64_LEN = 180_000;
 
@@ -114,6 +122,8 @@ export function getVoiceGatewayStatus() {
       twilio: twilioConfigured,
     },
     webrtcFreeRoomsEnabled: true,
+    websocketSupported: isSalesVoiceWebSocketAttached(),
+    httpVoiceTurnSupported: geminiConfigured,
     models: {
       liveCall: LIVE_VOICE_CALL_MODEL,
       liveTranscribe: LIVE_TRANSCRIBE_MODEL,
@@ -129,7 +139,10 @@ export function getVoiceGatewayStatus() {
 export interface ShareableCallRoomRecord {
   roomId: string;
   productName: string;
+  productUrl: string;
   valueProposition: string;
+  targetIcp: string;
+  geography: string;
   pricePoint: string;
   sellerName: string;
   sellerRole: string;
@@ -177,6 +190,121 @@ function pruneExpiredRooms() {
   }
 }
 
+function getRoomSigningSecret(): string {
+  const base =
+    (process.env.SALES_ROOM_SIGNING_SECRET ?? '').trim() ||
+    getGeminiOrGoogleApiKey() ||
+    'kova-local-call-room-signing-seed';
+  return crypto.createHash('sha256').update(`kova-room-v1:${base}`).digest('hex');
+}
+
+function encodeSignedRoomId(record: Omit<ShareableCallRoomRecord, 'roomId'>): string {
+  const compact = {
+    p: record.productName.slice(0, 80),
+    u: record.productUrl.slice(0, 140),
+    v: record.valueProposition.slice(0, 220),
+    t: record.targetIcp.slice(0, 100),
+    g: record.geography.slice(0, 60),
+    pr: record.pricePoint.slice(0, 80),
+    s: record.sellerName.slice(0, 60),
+    r: record.sellerRole.slice(0, 60),
+    b: record.bookingLink.slice(0, 140),
+    c: record.companyName.slice(0, 80),
+    i: record.industry.slice(0, 60),
+    m: record.missionId,
+    o: record.customObjective.slice(0, 180),
+    vn: record.voiceName.slice(0, 40),
+    e: record.expiresAtMs,
+  };
+  const payload = Buffer.from(JSON.stringify(compact), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getRoomSigningSecret())
+    .update(payload)
+    .digest()
+    .subarray(0, 16)
+    .toString('base64url');
+  return `r1.${payload}.${sig}`;
+}
+
+function decodeSignedRoomId(rawRoomId: string): ShareableCallRoomRecord | null {
+  const trimmed = rawRoomId.trim();
+  if (!trimmed.startsWith('r1.') || trimmed.length > 1800) return null;
+  const parts = trimmed.split('.');
+  if (parts.length !== 3) return null;
+  const [, payload, sig] = parts;
+  if (!payload || !sig || !/^[A-Za-z0-9_-]+$/.test(payload) || !/^[A-Za-z0-9_-]+$/.test(sig)) {
+    return null;
+  }
+  const expectedSig = crypto
+    .createHmac('sha256', getRoomSigningSecret())
+    .update(payload)
+    .digest()
+    .subarray(0, 16);
+  let providedSig: Buffer;
+  try {
+    providedSig = Buffer.from(sig, 'base64url');
+  } catch {
+    return null;
+  }
+  if (providedSig.length !== expectedSig.length || !crypto.timingSafeEqual(providedSig, expectedSig)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Record<
+      string,
+      unknown
+    >;
+    const expiresAtMs = typeof parsed.e === 'number' ? parsed.e : 0;
+    if (!Number.isFinite(expiresAtMs) || Date.now() >= expiresAtMs) {
+      return null;
+    }
+    const rawMission = String(parsed.m ?? '');
+    const missionId: SalesVoiceMissionId =
+      rawMission === 'price_negotiation' ||
+      rawMission === 'proposal_closing' ||
+      rawMission === 'ivr_gatekeeper' ||
+      rawMission === 'demo_booking'
+        ? rawMission
+        : 'cold_outreach';
+
+    return {
+      roomId: trimmed,
+      productName: String(parsed.p ?? 'Agent Kova').slice(0, 140) || 'Agent Kova',
+      productUrl: String(parsed.u ?? '').slice(0, 240),
+      valueProposition: String(parsed.v ?? '').slice(0, 480),
+      targetIcp: String(parsed.t ?? '').slice(0, 200),
+      geography: String(parsed.g ?? 'Global').slice(0, 100) || 'Global',
+      pricePoint: String(parsed.pr ?? '').slice(0, 120),
+      sellerName: String(parsed.s ?? 'Sales Executive').slice(0, 80) || 'Sales Executive',
+      sellerRole: String(parsed.r ?? 'Account Executive').slice(0, 80) || 'Account Executive',
+      bookingLink: String(parsed.b ?? '').slice(0, 240),
+      companyName: String(parsed.c ?? '').slice(0, 120),
+      industry: String(parsed.i ?? '').slice(0, 80),
+      missionId,
+      customObjective: String(parsed.o ?? '').slice(0, 500),
+      voiceName: String(parsed.vn ?? 'Zephyr').slice(0, 64) || 'Zephyr',
+      createdAt: new Date(expiresAtMs - CALL_ROOM_TTL_MS).toISOString(),
+      expiresAtMs,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function resolveShareableCallRoomRecord(roomId: string): ShareableCallRoomRecord | null {
+  pruneExpiredRooms();
+  const cleanId = roomId.trim().replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 1800);
+  if (!cleanId) return null;
+  const cached = shareableRooms.get(cleanId);
+  if (cached) return cached;
+  const decoded = decodeSignedRoomId(cleanId);
+  if (decoded) {
+    shareableRooms.set(cleanId, decoded);
+    return decoded;
+  }
+  return null;
+}
+
 export function createShareableCallRoom(input: {
   offer?: Partial<SalesOfferProfile>;
   lead?: Partial<SalesLead> | null;
@@ -185,7 +313,6 @@ export function createShareableCallRoom(input: {
   voiceName?: string;
 }): PublicCallRoomInfo {
   pruneExpiredRooms();
-  const roomId = crypto.randomBytes(12).toString('base64url');
   const missionId: SalesVoiceMissionId =
     input.missionId === 'price_negotiation' ||
     input.missionId === 'proposal_closing' ||
@@ -194,10 +321,12 @@ export function createShareableCallRoom(input: {
       ? input.missionId
       : 'cold_outreach';
 
-  const record: ShareableCallRoomRecord = {
-    roomId,
+  const baseRecord: Omit<ShareableCallRoomRecord, 'roomId'> = {
     productName: (input.offer?.productName ?? 'Agent Kova').trim().slice(0, 140) || 'Agent Kova',
+    productUrl: (input.offer?.productUrl ?? '').trim().slice(0, 240),
     valueProposition: (input.offer?.valueProposition ?? '').trim().slice(0, 480),
+    targetIcp: (input.offer?.targetIcp ?? '').trim().slice(0, 200),
+    geography: (input.offer?.geography ?? 'Global').trim().slice(0, 100) || 'Global',
     pricePoint: (input.offer?.pricePoint ?? '').trim().slice(0, 120),
     sellerName: (input.offer?.senderName ?? 'Sales Executive').trim().slice(0, 80) || 'Sales Executive',
     sellerRole: (input.offer?.senderRole ?? 'Account Executive').trim().slice(0, 80) || 'Account Executive',
@@ -211,6 +340,9 @@ export function createShareableCallRoom(input: {
     expiresAtMs: Date.now() + CALL_ROOM_TTL_MS,
   };
 
+  // Encode HMAC-signed stateless room token so links survive serverless cold starts across Vercel instances
+  const roomId = encodeSignedRoomId(baseRecord);
+  const record: ShareableCallRoomRecord = { roomId, ...baseRecord };
   shareableRooms.set(roomId, record);
   return toPublicRoomInfo(record);
 }
@@ -232,12 +364,243 @@ function toPublicRoomInfo(record: ShareableCallRoomRecord): PublicCallRoomInfo {
 }
 
 export function getPublicCallRoom(roomId: string): PublicCallRoomInfo | null {
-  pruneExpiredRooms();
-  const cleanId = roomId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
-  if (!cleanId) return null;
-  const record = shareableRooms.get(cleanId);
+  const record = resolveShareableCallRoomRecord(roomId);
   if (!record) return null;
   return toPublicRoomInfo(record);
+}
+
+export async function runServerlessVoiceTurn(input: {
+  mode?: SalesVoiceMode;
+  roomId?: string;
+  audioBase64?: string;
+  audioMimeType?: string;
+  userText?: string;
+  isOpening?: boolean;
+  whisperInstruction?: string;
+  history?: Array<{ speaker: string; text: string }>;
+  offer?: Partial<SalesOfferProfile>;
+  lead?: Partial<SalesLead> | null;
+  missionId?: SalesVoiceMissionId;
+  customObjective?: string;
+  negotiationFloor?: string;
+  targetPhone?: string;
+  voiceName?: string;
+  targetLanguageCode?: string;
+}): Promise<{
+  userTranscript: string;
+  agentText: string;
+  audioDataUrl: string | null;
+  modelUsed: string;
+  voiceName: string;
+}> {
+  const mode: SalesVoiceMode =
+    input.mode === 'transcribe_live' || input.mode === 'translate_live'
+      ? input.mode
+      : 'agent_call';
+
+  const roomRecord = input.roomId ? resolveShareableCallRoomRecord(input.roomId) : null;
+  const missionId: SalesVoiceMissionId = roomRecord
+    ? roomRecord.missionId
+    : input.missionId === 'price_negotiation' ||
+        input.missionId === 'proposal_closing' ||
+        input.missionId === 'ivr_gatekeeper' ||
+        input.missionId === 'demo_booking'
+      ? input.missionId
+      : 'cold_outreach';
+
+  const rawVoice = (roomRecord?.voiceName || input.voiceName || 'Zephyr').trim();
+  const ttsVoice = (
+    rawVoice === 'Puck' ||
+    rawVoice === 'Charon' ||
+    rawVoice === 'Kore' ||
+    rawVoice === 'Fenrir' ||
+    rawVoice === 'Zephyr'
+      ? rawVoice
+      : 'Zephyr'
+  ) as 'Puck' | 'Charon' | 'Kore' | 'Fenrir' | 'Zephyr';
+
+  let userTranscript = (input.userText ?? '').trim().slice(0, 2000);
+  if (input.audioBase64 && input.audioBase64.trim().length > 0) {
+    const rawMime = (input.audioMimeType ?? 'audio/webm').trim();
+    const mimeType = /^audio\/[a-z0-9.+-]+$/i.test(rawMime) ? rawMime : 'audio/webm';
+    const transcribed = await transcribeUploadedAudio({
+      audioBase64: input.audioBase64,
+      mimeType,
+      prompt:
+        'Transcribe the exact spoken words cleanly in plain text without timestamps, markdown, or commentary.',
+    });
+    userTranscript = transcribed.transcript.trim().slice(0, 2000);
+  }
+
+  if (mode === 'transcribe_live') {
+    return {
+      userTranscript,
+      agentText: '',
+      audioDataUrl: null,
+      modelUsed: 'gemini-3.5-transcribe',
+      voiceName: ttsVoice,
+    };
+  }
+
+  assertWithinBudget();
+  const ai = getGeminiClient();
+
+  if (mode === 'translate_live') {
+    const targetLang = (input.targetLanguageCode ?? 'es').trim().slice(0, 16) || 'es';
+    if (!userTranscript) {
+      return {
+        userTranscript: '',
+        agentText: '',
+        audioDataUrl: null,
+        modelUsed: PRIMARY_FREE_MODEL,
+        voiceName: ttsVoice,
+      };
+    }
+    const transRes = await ai.models.generateContent({
+      model: PRIMARY_FREE_MODEL,
+      contents: `Translate the following spoken sales sentence naturally into language code "${targetLang}". Return ONLY the spoken translation text with no quotes or markdown:\n\n${userTranscript}`,
+      config: { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
+    });
+    const usage = extractUsageMetadata(transRes);
+    recordGeminiUsage({
+      model: PRIMARY_FREE_MODEL,
+      promptTokens: usage.promptTokens,
+      outputTokens: usage.outputTokens,
+      thoughtTokens: usage.thoughtTokens,
+    });
+    const translated = (transRes.text ?? '').trim().slice(0, 1200);
+    let audioDataUrl: string | null = null;
+    if (translated) {
+      try {
+        const tts = await generateSpeechTts({
+          text: translated,
+          voiceName: ttsVoice,
+          style: 'Clear, natural, warm spoken executive translation',
+        });
+        audioDataUrl = tts.audioDataUrl;
+      } catch {
+        // Still return translated text if TTS fails
+      }
+    }
+    return {
+      userTranscript,
+      agentText: translated,
+      audioDataUrl,
+      modelUsed: `${PRIMARY_FREE_MODEL} + gemini-3.8-flash-lite-tts`,
+      voiceName: ttsVoice,
+    };
+  }
+
+  // mode === 'agent_call'
+  const safeOffer: SalesOfferProfile = roomRecord
+    ? {
+        productName: roomRecord.productName,
+        productUrl: roomRecord.productUrl,
+        valueProposition: roomRecord.valueProposition,
+        targetIcp: roomRecord.targetIcp,
+        geography: roomRecord.geography || 'Global',
+        pricePoint: roomRecord.pricePoint,
+        senderName: roomRecord.sellerName,
+        senderRole: roomRecord.sellerRole,
+        bookingLink: roomRecord.bookingLink,
+      }
+    : {
+        productName: (input.offer?.productName ?? 'Agent Kova').trim().slice(0, 140) || 'Agent Kova',
+        productUrl: (input.offer?.productUrl ?? '').trim().slice(0, 240) || undefined,
+        valueProposition: (input.offer?.valueProposition ?? '').trim().slice(0, 480),
+        targetIcp: (input.offer?.targetIcp ?? '').trim().slice(0, 200),
+        geography: (input.offer?.geography ?? 'Global').trim().slice(0, 100) || 'Global',
+        pricePoint: (input.offer?.pricePoint ?? '').trim().slice(0, 120),
+        senderName: (input.offer?.senderName ?? 'Alex').trim().slice(0, 80) || 'Alex',
+        senderRole: (input.offer?.senderRole ?? 'Senior Account Executive').trim().slice(0, 80),
+        bookingLink: (input.offer?.bookingLink ?? '').trim().slice(0, 240),
+      };
+
+  const effectiveLead = roomRecord
+    ? {
+        companyName: roomRecord.companyName,
+        industry: roomRecord.industry,
+      }
+    : (input.lead ?? null);
+
+  const systemInstruction = buildLiveSalesSystemInstruction({
+    offer: safeOffer,
+    lead: effectiveLead,
+    missionId,
+    customObjective: roomRecord?.customObjective || input.customObjective,
+    negotiationFloor: input.negotiationFloor,
+    targetPhone: input.targetPhone,
+  });
+
+  const historyLines = (Array.isArray(input.history) ? input.history : [])
+    .slice(-16)
+    .filter((h) => h && typeof h.text === 'string' && h.text.trim())
+    .map((h) => `${h.speaker === 'agent' ? 'You (Sales Executive)' : 'Prospect'}: ${h.text.trim().slice(0, 400)}`);
+
+  const promptParts: string[] = [];
+  if (historyLines.length > 0) {
+    promptParts.push('CONVERSATION SO FAR:', ...historyLines, '');
+  }
+  if (input.whisperInstruction?.trim()) {
+    promptParts.push(
+      `PRIVATE MANAGER WHISPER (follow seamlessly, never mention the whisper): ${input.whisperInstruction.trim().slice(0, 360)}`,
+      '',
+    );
+  }
+  if (input.isOpening && !userTranscript) {
+    promptParts.push(
+      'The call just connected! Deliver a warm, natural, concise 1-2 sentence opening phone greeting introducing yourself, our product, and asking an engaging opening question. Plain spoken sentences only — no markdown, no stage directions.',
+    );
+  } else {
+    promptParts.push(
+      `Prospect just said: "${userTranscript || 'Hello?'}"`,
+      'Respond naturally in 1-3 crisp spoken sentences like a top human account executive. Plain spoken words only — no markdown, no bullet points, no stage directions.',
+    );
+  }
+
+  const replyRes = await ai.models.generateContent({
+    model: PRIMARY_FREE_MODEL,
+    contents: promptParts.join('\n'),
+    config: {
+      systemInstruction,
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+    },
+  });
+  const usage = extractUsageMetadata(replyRes);
+  recordGeminiUsage({
+    model: PRIMARY_FREE_MODEL,
+    promptTokens: usage.promptTokens,
+    outputTokens: usage.outputTokens,
+    thoughtTokens: usage.thoughtTokens,
+  });
+
+  const agentText = (replyRes.text ?? '')
+    .replace(/[*_`#]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 900);
+
+  let audioDataUrl: string | null = null;
+  if (agentText) {
+    try {
+      const tts = await generateSpeechTts({
+        text: agentText,
+        voiceName: ttsVoice,
+        style: 'Warm, confident, natural conversational executive phone voice',
+      });
+      audioDataUrl = tts.audioDataUrl;
+    } catch {
+      // Return text reply cleanly even if TTS is transiently throttled
+    }
+  }
+
+  return {
+    userTranscript,
+    agentText: agentText || 'Hi there—thanks for picking up! How can I help your team today?',
+    audioDataUrl,
+    modelUsed: `${PRIMARY_FREE_MODEL} + gemini-3.8-flash-lite-tts`,
+    voiceName: ttsVoice,
+  };
 }
 
 let cachedVoicesList: { fetchedAt: number; voices: SalesVoicePresetOption[] } | null = null;
@@ -742,6 +1105,7 @@ interface LiveStartPayload {
   targetPhone?: string;
   offer?: SalesOfferProfile;
   lead?: Partial<SalesLead> | null;
+  idToken?: string;
 }
 
 type LiveClientMessage =
@@ -761,6 +1125,7 @@ function safeSendWs(ws: WebSocket, payload: Record<string, unknown>) {
 }
 
 export function attachSalesVoiceWebSocket(httpServer: HttpServer): WebSocketServer {
+  wsServerAttached = true;
   const wss = new WebSocketServer({ noServer: true });
   const webrtcWss = new WebSocketServer({ noServer: true });
 
@@ -817,13 +1182,13 @@ export function attachSalesVoiceWebSocket(httpServer: HttpServer): WebSocketServ
       }
 
       if (msg.type === 'join') {
-        const roomId = String(msg.roomId ?? '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
         const role = msg.role === 'host' ? 'host' : 'guest';
-        const room = shareableRooms.get(roomId);
+        const room = resolveShareableCallRoomRecord(String(msg.roomId ?? ''));
         if (!room) {
           safeSendWs(peerWs, { type: 'error', message: 'Call room not found or expired.' });
           return;
         }
+        const roomId = room.roomId;
         cleanupPeer();
         const peers = webrtcPeersByRoom.get(roomId) ?? {};
         peers[role] = peerWs;
@@ -833,13 +1198,15 @@ export function attachSalesVoiceWebSocket(httpServer: HttpServer): WebSocketServ
 
         const otherRole = role === 'host' ? 'guest' : 'host';
         const otherPeer = peers[otherRole];
+        const peerPresent = Boolean(otherPeer && otherPeer.readyState === otherPeer.OPEN);
         safeSendWs(peerWs, {
           type: 'joined',
           roomId,
           role,
-          peerPresent: Boolean(otherPeer && otherPeer.readyState === otherPeer.OPEN),
+          peerPresent,
+          peerCount: peerPresent ? 2 : 1,
         });
-        if (otherPeer && otherPeer.readyState === otherPeer.OPEN) {
+        if (peerPresent && otherPeer) {
           safeSendWs(otherPeer, { type: 'peer_joined', role });
         }
         return;
@@ -908,6 +1275,32 @@ export function attachSalesVoiceWebSocket(httpServer: HttpServer): WebSocketServ
       if (msg.type === 'start') {
         closeLiveSession();
         isPausedForHold = false;
+
+        // Enforce private testing lock on direct internal Voice Desk calls;
+        // prospects joining a valid shareable roomId created by an approved tester remain allowed.
+        const incomingRoomId = typeof msg.roomId === 'string' ? msg.roomId.trim() : '';
+        if (incomingRoomId) {
+          if (!getPublicCallRoom(incomingRoomId)) {
+            safeSendWs(clientWs, {
+              type: 'error',
+              message: 'This voice call link has expired or does not exist.',
+            });
+            return;
+          }
+        } else {
+          const access = await checkSalesOutboundAccess(
+            typeof msg.idToken === 'string' ? msg.idToken : null,
+          );
+          if (!access.allowed) {
+            safeSendWs(clientWs, {
+              type: 'error',
+              message:
+                access.reason ||
+                'Private testing lock is active. Sign in with an approved tester account to start live AI voice calls.',
+            });
+            return;
+          }
+        }
 
         const mode: SalesVoiceMode =
           msg.mode === 'transcribe_live' || msg.mode === 'translate_live'
@@ -1043,7 +1436,7 @@ export function attachSalesVoiceWebSocket(httpServer: HttpServer): WebSocketServ
           // Default mode: 'agent_call' (Pine AI-style Autonomous Sales Voice Agent via gemini-4-live)
           const roomRecord =
             typeof msg.roomId === 'string' && msg.roomId.trim()
-              ? shareableRooms.get(msg.roomId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64))
+              ? (resolveShareableCallRoomRecord(msg.roomId) ?? undefined)
               : undefined;
 
           const effectiveVoiceName = roomRecord?.voiceName || voiceName;
@@ -1059,9 +1452,10 @@ export function attachSalesVoiceWebSocket(httpServer: HttpServer): WebSocketServ
           const safeOffer: SalesOfferProfile = roomRecord
             ? {
                 productName: roomRecord.productName,
+                productUrl: roomRecord.productUrl,
                 valueProposition: roomRecord.valueProposition,
-                targetIcp: '',
-                geography: 'Global',
+                targetIcp: roomRecord.targetIcp,
+                geography: roomRecord.geography || 'Global',
                 pricePoint: roomRecord.pricePoint,
                 senderName: roomRecord.sellerName,
                 senderRole: roomRecord.sellerRole,

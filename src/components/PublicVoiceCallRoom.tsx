@@ -51,8 +51,25 @@ const ICE_SERVERS: RTCIceServer[] = [
 ];
 
 function buildWsUrl(path: string): string {
+  const custom = (import.meta.env.VITE_VOICE_WS_URL as string | undefined)?.trim();
+  if (custom && /^wss?:\/\//i.test(custom)) {
+    return `${custom.replace(/\/+$/, '')}${path}`;
+  }
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${protocol}//${window.location.host}${path}`;
+}
+
+async function blobToBase64Payload(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(new Error('Could not encode audio clip.'));
+    reader.readAsDataURL(blob);
+  });
 }
 
 export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
@@ -71,12 +88,19 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [captions, setCaptions] = useState<CaptionEntry[]>([]);
   const [textInput, setTextInput] = useState('');
+  const [httpVoiceMode, setHttpVoiceMode] = useState(false);
+  const [isRecordingTurn, setIsRecordingTurn] = useState(false);
+  const [sendingTurn, setSendingTurn] = useState(false);
 
   // Shared refs
   const wsRef = useRef<WebSocket | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<number | null>(null);
   const isMutedRef = useRef(false);
+  const captionsRef = useRef<CaptionEntry[]>([]);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const httpAudioElRef = useRef<HTMLAudioElement | null>(null);
 
   // AI Live audio refs
   const inputAudioCtxRef = useRef<AudioContext | null>(null);
@@ -88,6 +112,10 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
   // WebRTC P2P refs
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    captionsRef.current = captions;
+  }, [captions]);
 
   useEffect(() => {
     isMutedRef.current = isMuted;
@@ -157,10 +185,36 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
       }
     }
     activeSourcesRef.current = [];
+    if (httpAudioElRef.current) {
+      try {
+        httpAudioElRef.current.pause();
+        httpAudioElRef.current.currentTime = 0;
+      } catch {
+        // Ignore
+      }
+      httpAudioElRef.current = null;
+    }
     if (outputAudioCtxRef.current) {
       nextPlayTimeRef.current = outputAudioCtxRef.current.currentTime;
     }
   }, []);
+
+  const playWavDataUrl = useCallback(
+    (audioDataUrl: string) => {
+      stopAllPlayback();
+      try {
+        const audio = new Audio(audioDataUrl);
+        httpAudioElRef.current = audio;
+        audio.onended = () => {
+          if (httpAudioElRef.current === audio) httpAudioElRef.current = null;
+        };
+        void audio.play().catch(() => {});
+      } catch {
+        // Ignore playback errors
+      }
+    },
+    [stopAllPlayback],
+  );
 
   const playPcm24kChunk = useCallback((base64: string) => {
     if (!outputAudioCtxRef.current) {
@@ -234,6 +288,17 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
       }
       wsRef.current = null;
     }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // Ignore
+      }
+    }
+    mediaRecorderRef.current = null;
+    recordedChunksRef.current = [];
+    setIsRecordingTurn(false);
+    setSendingTurn(false);
     if (remoteAudioRef.current) {
       remoteAudioRef.current.srcObject = null;
     }
@@ -272,7 +337,90 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
       setNotice('Microphone unavailable — connected in Text-to-Voice mode so you can hear the executive and type below.');
     }
 
+    const sendPublicHttpTurn = async (params: {
+      audioBase64?: string;
+      audioMimeType?: string;
+      userText?: string;
+      isOpening?: boolean;
+    }): Promise<boolean> => {
+      setSendingTurn(true);
+      try {
+        const history = captionsRef.current
+          .filter((c) => c.speaker === 'agent' || c.speaker === 'prospect')
+          .slice(-14)
+          .map((c) => ({ speaker: c.speaker, text: c.text }));
+
+        const res = await fetch('/api/sales/voice/turn', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mode: 'agent_call',
+            roomId: room.roomId,
+            audioBase64: params.audioBase64,
+            audioMimeType: params.audioMimeType,
+            userText: params.userText,
+            isOpening: params.isOpening === true,
+            history,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          userTranscript?: string;
+          agentText?: string;
+          audioDataUrl?: string | null;
+          error?: string;
+        };
+        if (!res.ok) throw new Error(data.error || 'Voice call turn failed.');
+        if (params.audioBase64 && data.userTranscript) {
+          appendCaption('prospect', data.userTranscript);
+        }
+        if (data.agentText) {
+          appendCaption('agent', data.agentText);
+        }
+        if (data.audioDataUrl) {
+          playWavDataUrl(data.audioDataUrl);
+        }
+        return true;
+      } catch (err) {
+        setNotice(err instanceof Error ? err.message : 'Unable to reach AI executive.');
+        return false;
+      } finally {
+        setSendingTurn(false);
+      }
+    };
+
+    const startHttpFallbackCall = async () => {
+      mediaStreamRef.current = micStream;
+      setHttpVoiceMode(true);
+      setPhase('live');
+      startTimer();
+      appendCaption(
+        'system',
+        `Connected to ${room.productName} AI Executive (${room.voiceName}). Tap "Tap to Speak" or type below.`,
+      );
+      const ok = await sendPublicHttpTurn({ isOpening: true });
+      if (!ok) {
+        setPhase('error');
+        cleanupCall();
+      }
+    };
+
+    // Probe server capabilities; go straight to HTTPS Voice Mode on serverless hosts (e.g. Vercel)
     try {
+      const statusRes = await fetch('/api/sales/voice/status');
+      const statusData = (statusRes.ok ? await statusRes.json() : null) as {
+        websocketSupported?: boolean;
+      } | null;
+      if (statusData && statusData.websocketSupported === false && !import.meta.env.VITE_VOICE_WS_URL) {
+        await startHttpFallbackCall();
+        return;
+      }
+    } catch {
+      // Proceed to WebSocket attempt with automatic fallback
+    }
+
+    try {
+      setHttpVoiceMode(false);
+      let wsConnected = false;
       const ws = new WebSocket(buildWsUrl('/api/sales/voice/live'));
       wsRef.current = ws;
 
@@ -295,6 +443,7 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
           return;
         }
         if (msg.type === 'ready') {
+          wsConnected = true;
           setPhase('live');
           startTimer();
           appendCaption(
@@ -345,19 +494,125 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
       };
 
       ws.onerror = () => {
-        setNotice('Could not reach live voice server.');
+        if (!wsConnected) {
+          wsRef.current = null;
+          void startHttpFallbackCall();
+          return;
+        }
+        setNotice('Live voice connection interrupted.');
         setPhase('error');
         cleanupCall();
       };
 
       ws.onclose = () => {
-        setPhase((prev) => (prev === 'live' || prev === 'connecting' ? 'idle' : prev));
+        if (wsRef.current === ws) {
+          setPhase((prev) => (prev === 'live' || prev === 'connecting' ? 'idle' : prev));
+        }
       };
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Failed to connect.');
-      setPhase('error');
-      cleanupCall();
+    } catch {
+      await startHttpFallbackCall();
     }
+  };
+
+  const dispatchPublicHttpTurn = async (params: {
+    audioBase64?: string;
+    audioMimeType?: string;
+    userText?: string;
+  }) => {
+    if (!room) return;
+    setSendingTurn(true);
+    try {
+      const history = captionsRef.current
+        .filter((c) => c.speaker === 'agent' || c.speaker === 'prospect')
+        .slice(-14)
+        .map((c) => ({ speaker: c.speaker, text: c.text }));
+
+      const res = await fetch('/api/sales/voice/turn', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'agent_call',
+          roomId: room.roomId,
+          audioBase64: params.audioBase64,
+          audioMimeType: params.audioMimeType,
+          userText: params.userText,
+          history,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        userTranscript?: string;
+        agentText?: string;
+        audioDataUrl?: string | null;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || 'Voice call turn failed.');
+      if (params.audioBase64 && data.userTranscript) {
+        appendCaption('prospect', data.userTranscript);
+      }
+      if (data.agentText) {
+        appendCaption('agent', data.agentText);
+      }
+      if (data.audioDataUrl) {
+        playWavDataUrl(data.audioDataUrl);
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Unable to send message.');
+    } finally {
+      setSendingTurn(false);
+    }
+  };
+
+  const handleTogglePublicRecordTurn = async () => {
+    if (isRecordingTurn) {
+      const rec = mediaRecorderRef.current;
+      setIsRecordingTurn(false);
+      if (rec && rec.state !== 'inactive') {
+        rec.stop();
+      }
+      return;
+    }
+
+    stopAllPlayback();
+    setNotice(null);
+    let stream = mediaStreamRef.current;
+    if (!stream || stream.getAudioTracks().every((t) => t.readyState !== 'live')) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+        mediaStreamRef.current = stream;
+      } catch (err) {
+        setNotice(err instanceof Error ? `Microphone error: ${err.message}` : 'Microphone denied.');
+        return;
+      }
+    }
+    if (typeof MediaRecorder === 'undefined') {
+      setNotice('Microphone recording unavailable — type your question below.');
+      return;
+    }
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : '';
+    const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+    recordedChunksRef.current = [];
+    mediaRecorderRef.current = recorder;
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+    };
+    recorder.onstop = () => {
+      const chunks = recordedChunksRef.current;
+      recordedChunksRef.current = [];
+      if (chunks.length === 0) return;
+      const resolvedMime = (recorder.mimeType || mimeType || 'audio/webm').split(';')[0];
+      const blob = new Blob(chunks, { type: resolvedMime });
+      void blobToBase64Payload(blob).then((audioBase64) =>
+        dispatchPublicHttpTurn({ audioBase64, audioMimeType: resolvedMime }),
+      );
+    };
+    recorder.start();
+    setIsRecordingTurn(true);
   };
 
   const handleStartHumanWebRtc = async () => {
@@ -484,7 +739,9 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
       };
 
       ws.onerror = () => {
-        setNotice('Unable to connect to WebRTC signaling server.');
+        setNotice(
+          'Direct P2P audio requires a WebSocket host. Switch to "Talk to AI Executive" above to speak right now in your browser.',
+        );
         setPhase('error');
         cleanupCall();
       };
@@ -506,7 +763,14 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
   const handleSendTextMessage = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = textInput.trim();
-    if (!clean || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN || phase !== 'live') return;
+    if (!clean || phase !== 'live') return;
+    if (httpVoiceMode) {
+      appendCaption('prospect', clean);
+      setTextInput('');
+      void dispatchPublicHttpTurn({ userText: clean });
+      return;
+    }
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
     appendCaption('prospect', clean);
     wsRef.current.send(JSON.stringify({ type: 'text_turn', text: clean }));
     setTextInput('');
@@ -678,18 +942,48 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
                   </button>
                 ) : (
                   <>
-                    <button
-                      type="button"
-                      onClick={() => setIsMuted((m) => !m)}
-                      className={`inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
-                        isMuted
-                          ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200'
-                          : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      {isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-                      {isMuted ? 'Unmute Mic' : 'Mute Mic'}
-                    </button>
+                    {httpVoiceMode && mode === 'ai_agent' ? (
+                      <button
+                        type="button"
+                        disabled={sendingTurn}
+                        onClick={() => void handleTogglePublicRecordTurn()}
+                        className={`inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white rounded-lg transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+                          isRecordingTurn
+                            ? 'bg-red-600 hover:bg-red-700'
+                            : 'bg-emerald-600 hover:bg-emerald-700'
+                        }`}
+                      >
+                        {sendingTurn ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            AI Replying…
+                          </>
+                        ) : isRecordingTurn ? (
+                          <>
+                            <MicOff className="w-4 h-4" />
+                            Stop &amp; Send Voice
+                          </>
+                        ) : (
+                          <>
+                            <Mic className="w-4 h-4" />
+                            Tap to Speak
+                          </>
+                        )}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setIsMuted((m) => !m)}
+                        className={`inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+                          isMuted
+                            ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200'
+                            : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        {isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                        {isMuted ? 'Unmute Mic' : 'Mute Mic'}
+                      </button>
+                    )}
 
                     <button
                       type="button"

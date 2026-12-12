@@ -22,11 +22,13 @@ import {
   Play,
   Radio,
   Send,
+  ShieldCheck,
   Sparkles,
   Upload,
   UserCheck,
   Volume2,
 } from 'lucide-react';
+import { getFirebaseIdToken } from '../../lib/firebase';
 import { buildCallLinkEmailInviteSnippet } from '../../lib/salesMailEngine';
 import {
   buildVoicemailDropScript,
@@ -63,6 +65,10 @@ interface VoiceGatewayStatus {
     twilio: boolean;
   };
   webrtcFreeRoomsEnabled?: boolean;
+  websocketSupported?: boolean;
+  httpVoiceTurnSupported?: boolean;
+  testingLockActive?: boolean;
+  callerAuthorized?: boolean;
   models: {
     liveCall: string;
     liveTranscribe: string;
@@ -117,14 +123,34 @@ const WEBRTC_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun1.l.google.com:19302' },
 ];
 
-function buildLiveWsUrl(): string {
+function resolveVoiceWsOrigin(): string {
+  const custom = (import.meta.env.VITE_VOICE_WS_URL as string | undefined)?.trim();
+  if (custom && /^wss?:\/\//i.test(custom)) {
+    return custom.replace(/\/+$/, '');
+  }
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.host}/api/sales/voice/live`;
+  return `${protocol}//${window.location.host}`;
+}
+
+function buildLiveWsUrl(): string {
+  return `${resolveVoiceWsOrigin()}/api/sales/voice/live`;
 }
 
 function buildWebRtcWsUrl(): string {
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.host}/api/sales/voice/webrtc`;
+  return `${resolveVoiceWsOrigin()}/api/sales/voice/webrtc`;
+}
+
+async function blobToBase64Payload(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(new Error('Could not encode recorded microphone audio.'));
+    reader.readAsDataURL(blob);
+  });
 }
 
 function outcomeLabel(outcome: SalesVoiceCallAnalysis['outcome']): string {
@@ -173,6 +199,9 @@ export function SalesVoiceDeskPanel({
 
   // Active Live Session State
   const [callState, setCallState] = useState<'idle' | 'connecting' | 'live' | 'error'>('idle');
+  const [voiceTransport, setVoiceTransport] = useState<'websocket' | 'http'>('websocket');
+  const [isRecordingTurn, setIsRecordingTurn] = useState(false);
+  const [sendingHttpTurn, setSendingHttpTurn] = useState(false);
   const [agentActivity, setAgentActivity] = useState<'listening' | 'speaking' | 'thinking'>('listening');
   const [elapsedSec, setElapsedSec] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
@@ -244,6 +273,15 @@ export function SalesVoiceDeskPanel({
   const timerRef = useRef<number | null>(null);
   const transcriptEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const transcriptRef = useRef<SalesVoiceTranscriptEntry[]>([]);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const httpAudioElRef = useRef<HTMLAudioElement | null>(null);
+  const pendingWhisperRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    transcriptRef.current = transcript;
+  }, [transcript]);
 
   // Keep refs in sync with UI toggles
   useEffect(() => {
@@ -280,12 +318,18 @@ export function SalesVoiceDeskPanel({
   // Fetch gateway status & dynamic Gemini voices on mount
   useEffect(() => {
     let active = true;
-    fetch('/api/sales/voice/status')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: VoiceGatewayStatus | null) => {
+    void (async () => {
+      try {
+        const idToken = await getFirebaseIdToken();
+        const r = await fetch('/api/sales/voice/status', {
+          headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
+        });
+        const data = (r.ok ? await r.json() : null) as VoiceGatewayStatus | null;
         if (active && data) setGatewayStatus(data);
-      })
-      .catch(() => {});
+      } catch {
+        // Ignore transient status fetch failure
+      }
+    })();
 
     setLoadingVoices(true);
     fetch('/api/sales/voice/voices')
@@ -384,8 +428,39 @@ export function SalesVoiceDeskPanel({
       }
     }
     activeSourcesRef.current.clear();
+    if (httpAudioElRef.current) {
+      try {
+        httpAudioElRef.current.pause();
+        httpAudioElRef.current.currentTime = 0;
+      } catch {
+        // Ignore
+      }
+      httpAudioElRef.current = null;
+    }
     if (outputAudioCtxRef.current) {
       nextStartTimeRef.current = outputAudioCtxRef.current.currentTime;
+    }
+  };
+
+  const playWavAudioDataUrl = (audioDataUrl: string) => {
+    stopAllPlayback();
+    try {
+      const audio = new Audio(audioDataUrl);
+      httpAudioElRef.current = audio;
+      setAgentActivity('speaking');
+      audio.onended = () => {
+        if (httpAudioElRef.current === audio) httpAudioElRef.current = null;
+        setAgentActivity('listening');
+      };
+      audio.onerror = () => {
+        if (httpAudioElRef.current === audio) httpAudioElRef.current = null;
+        setAgentActivity('listening');
+      };
+      void audio.play().catch(() => {
+        setAgentActivity('listening');
+      });
+    } catch {
+      setAgentActivity('listening');
     }
   };
 
@@ -487,6 +562,17 @@ export function SalesVoiceDeskPanel({
       }
       wsRef.current = null;
     }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // Ignore
+      }
+    }
+    mediaRecorderRef.current = null;
+    recordedChunksRef.current = [];
+    setIsRecordingTurn(false);
+    setSendingHttpTurn(false);
     setMicLevel(0);
     setInterimText('');
   };
@@ -545,7 +631,137 @@ export function SalesVoiceDeskPanel({
       });
     }
 
+    const sendHttpVoiceTurn = async (params: {
+      audioBase64?: string;
+      audioMimeType?: string;
+      userText?: string;
+      isOpening?: boolean;
+    }): Promise<boolean> => {
+      setSendingHttpTurn(true);
+      setAgentActivity('thinking');
+      try {
+        const idToken = await getFirebaseIdToken();
+        const whisperInstruction = pendingWhisperRef.current ?? undefined;
+        pendingWhisperRef.current = null;
+
+        const history = transcriptRef.current
+          .filter((e) => e.speaker === 'agent' || e.speaker === 'prospect')
+          .slice(-14)
+          .map((e) => ({ speaker: e.speaker, text: e.text }));
+
+        const res = await fetch('/api/sales/voice/turn', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+          },
+          body: JSON.stringify({
+            mode,
+            audioBase64: params.audioBase64,
+            audioMimeType: params.audioMimeType,
+            userText: params.userText,
+            isOpening: params.isOpening === true,
+            whisperInstruction,
+            history,
+            offer,
+            lead: lead
+              ? {
+                  companyName: lead.companyName,
+                  industry: lead.industry,
+                  contactName: lead.contactName,
+                  contactRole: lead.contactRole,
+                  buyingSignalSummary: lead.buyingSignalSummary,
+                  dossier: lead.dossier,
+                }
+              : null,
+            missionId,
+            customObjective: customObjective.trim() || undefined,
+            negotiationFloor: negotiationFloor.trim() || undefined,
+            targetPhone: phoneNumber.trim() || undefined,
+            voiceName,
+            targetLanguageCode,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          userTranscript?: string;
+          agentText?: string;
+          audioDataUrl?: string | null;
+          error?: string;
+        };
+        if (!res.ok) {
+          throw new Error(data.error || 'Voice turn failed.');
+        }
+
+        if (params.audioBase64 && data.userTranscript) {
+          appendTranscript('prospect', data.userTranscript);
+        }
+        if (data.agentText) {
+          appendTranscript(mode === 'translate_live' ? 'translation' : 'agent', data.agentText);
+        }
+        if (data.audioDataUrl && !humanTakeoverRef.current && !isOnHoldRef.current) {
+          playWavAudioDataUrl(data.audioDataUrl);
+        } else {
+          setAgentActivity('listening');
+        }
+        return true;
+      } catch (err) {
+        setAgentActivity('listening');
+        setVoiceNotice({
+          ok: false,
+          text: err instanceof Error ? err.message : 'Unable to complete HTTPS voice turn.',
+        });
+        return false;
+      } finally {
+        setSendingHttpTurn(false);
+      }
+    };
+
+    const startServerlessHttpSession = async (stream: MediaStream | null) => {
+      if (wsRef.current) {
+        try {
+          wsRef.current.close();
+        } catch {
+          // Ignore
+        }
+        wsRef.current = null;
+      }
+      mediaStreamRef.current = stream;
+      callStartedAtRef.current = new Date().toISOString();
+      setVoiceTransport('http');
+      setCallState('live');
+      if (timerRef.current !== null) window.clearInterval(timerRef.current);
+      timerRef.current = window.setInterval(() => {
+        setElapsedSec((s) => s + 1);
+      }, 1000);
+
+      appendTranscript(
+        'system',
+        mode === 'agent_call'
+          ? `Connected in Serverless Voice Mode (${voiceName}) — ${activeMission.label}. Tap "Speak Turn" or type below to talk.`
+          : mode === 'transcribe_live'
+            ? 'Connected in Serverless Transcribe Mode (gemini-3.5-transcribe). Tap "Speak Turn" to record and transcribe.'
+            : `Connected in Serverless Translate Mode → ${targetLanguageCode.toUpperCase()}. Tap "Speak Turn" to translate aloud.`,
+      );
+
+      if (mode === 'agent_call') {
+        const ok = await sendHttpVoiceTurn({ isOpening: true });
+        if (!ok) {
+          teardownMediaAndSocket();
+          setCallState('error');
+        }
+      }
+    };
+
+    // On Vercel serverless hosts where WebSockets are unavailable, go straight to HTTPS Voice Mode
+    if (gatewayStatus && gatewayStatus.websocketSupported === false && !import.meta.env.VITE_VOICE_WS_URL) {
+      await startServerlessHttpSession(micStream);
+      return;
+    }
+
     try {
+      setVoiceTransport('websocket');
+      let wsConnected = false;
+      const idToken = await getFirebaseIdToken();
       const ws = new WebSocket(buildLiveWsUrl());
       wsRef.current = ws;
 
@@ -562,6 +778,7 @@ export function SalesVoiceDeskPanel({
             customObjective: customObjective.trim() || undefined,
             negotiationFloor: negotiationFloor.trim() || undefined,
             targetPhone: phoneNumber.trim() || undefined,
+            idToken: idToken || undefined,
             offer,
             lead: lead
               ? {
@@ -586,6 +803,7 @@ export function SalesVoiceDeskPanel({
         }
 
         if (msg.type === 'ready') {
+          wsConnected = true;
           setCallState('live');
           const startedModel = String(msg.model ?? '');
           appendTranscript(
@@ -725,25 +943,181 @@ export function SalesVoiceDeskPanel({
       };
 
       ws.onerror = () => {
+        if (!wsConnected) {
+          // Automatic fallback to Serverless HTTPS Voice Mode when WebSockets are blocked (e.g. Vercel)
+          wsRef.current = null;
+          void startServerlessHttpSession(micStream);
+          return;
+        }
         setCallState('error');
         setVoiceNotice({
           ok: false,
-          text: 'Live voice WebSocket connection failed. Ensure the server is running with GEMINI_API_KEY configured.',
+          text: 'Live voice WebSocket connection interrupted. Click Start to reconnect.',
         });
         teardownMediaAndSocket();
       };
 
       ws.onclose = () => {
-        setCallState((prev) => (prev === 'connecting' || prev === 'live' ? 'idle' : prev));
+        if (wsRef.current === ws) {
+          setCallState((prev) => (prev === 'connecting' || prev === 'live' ? 'idle' : prev));
+        }
       };
+    } catch {
+      await startServerlessHttpSession(micStream);
+    }
+  };
+
+  const dispatchActiveHttpTurn = async (params: {
+    audioBase64?: string;
+    audioMimeType?: string;
+    userText?: string;
+  }) => {
+    setSendingHttpTurn(true);
+    setAgentActivity('thinking');
+    try {
+      const idToken = await getFirebaseIdToken();
+      const whisperInstruction = pendingWhisperRef.current ?? undefined;
+      pendingWhisperRef.current = null;
+
+      const history = transcriptRef.current
+        .filter((e) => e.speaker === 'agent' || e.speaker === 'prospect')
+        .slice(-14)
+        .map((e) => ({ speaker: e.speaker, text: e.text }));
+
+      const res = await fetch('/api/sales/voice/turn', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
+        body: JSON.stringify({
+          mode,
+          audioBase64: params.audioBase64,
+          audioMimeType: params.audioMimeType,
+          userText: params.userText,
+          whisperInstruction,
+          history,
+          offer,
+          lead: lead
+            ? {
+                companyName: lead.companyName,
+                industry: lead.industry,
+                contactName: lead.contactName,
+                contactRole: lead.contactRole,
+                buyingSignalSummary: lead.buyingSignalSummary,
+                dossier: lead.dossier,
+              }
+            : null,
+          missionId,
+          customObjective: customObjective.trim() || undefined,
+          negotiationFloor: negotiationFloor.trim() || undefined,
+          targetPhone: phoneNumber.trim() || undefined,
+          voiceName,
+          targetLanguageCode,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        userTranscript?: string;
+        agentText?: string;
+        audioDataUrl?: string | null;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || 'Voice turn failed.');
+
+      if (params.audioBase64 && data.userTranscript) {
+        appendTranscript('prospect', data.userTranscript);
+      }
+      if (data.agentText) {
+        appendTranscript(mode === 'translate_live' ? 'translation' : 'agent', data.agentText);
+      }
+      if (data.audioDataUrl && !humanTakeoverRef.current && !isOnHoldRef.current) {
+        playWavAudioDataUrl(data.audioDataUrl);
+      } else {
+        setAgentActivity('listening');
+      }
     } catch (err) {
-      setCallState('error');
+      setAgentActivity('listening');
       setVoiceNotice({
         ok: false,
-        text: err instanceof Error ? err.message : 'Failed to start live voice call.',
+        text: err instanceof Error ? err.message : 'Unable to send voice turn.',
       });
-      teardownMediaAndSocket();
+    } finally {
+      setSendingHttpTurn(false);
     }
+  };
+
+  const handleToggleHttpRecordTurn = async () => {
+    if (isRecordingTurn) {
+      const rec = mediaRecorderRef.current;
+      setIsRecordingTurn(false);
+      if (rec && rec.state !== 'inactive') {
+        rec.stop();
+      }
+      return;
+    }
+
+    stopAllPlayback();
+    setVoiceNotice(null);
+    let stream = mediaStreamRef.current;
+    if (!stream || stream.getAudioTracks().every((t) => t.readyState !== 'live')) {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error('Microphone recording is not supported in this browser.');
+        }
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+        mediaStreamRef.current = stream;
+      } catch (err) {
+        setVoiceNotice({
+          ok: false,
+          text:
+            err instanceof Error
+              ? `Microphone access denied: ${err.message}`
+              : 'Microphone access denied.',
+        });
+        return;
+      }
+    }
+
+    if (typeof MediaRecorder === 'undefined') {
+      setVoiceNotice({
+        ok: false,
+        text: 'MediaRecorder is unavailable in this browser — type your message below to talk with the agent.',
+      });
+      return;
+    }
+
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : MediaRecorder.isTypeSupported('audio/mp4')
+          ? 'audio/mp4'
+          : '';
+
+    const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+    recordedChunksRef.current = [];
+    mediaRecorderRef.current = recorder;
+
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) {
+        recordedChunksRef.current.push(ev.data);
+      }
+    };
+    recorder.onstop = () => {
+      const chunks = recordedChunksRef.current;
+      recordedChunksRef.current = [];
+      if (chunks.length === 0) return;
+      const resolvedMime = (recorder.mimeType || mimeType || 'audio/webm').split(';')[0];
+      const blob = new Blob(chunks, { type: resolvedMime });
+      void blobToBase64Payload(blob).then((audioBase64) =>
+        dispatchActiveHttpTurn({ audioBase64, audioMimeType: resolvedMime }),
+      );
+    };
+
+    recorder.start();
+    setIsRecordingTurn(true);
   };
 
   const buildRawTranscriptText = (entries: SalesVoiceTranscriptEntry[]) =>
@@ -813,9 +1187,13 @@ export function SalesVoiceDeskPanel({
     e.preventDefault();
     const text = whisperInput.trim();
     if (!text) return;
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN && callState === 'live') {
+    if (callState === 'live' && voiceTransport === 'websocket' && wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: 'whisper', instruction: text }));
       setWhisperInput('');
+    } else if (callState === 'live' && voiceTransport === 'http') {
+      pendingWhisperRef.current = text;
+      setWhisperInput('');
+      appendTranscript('system', `Whisper queued for next AI turn: "${text}"`);
     } else {
       setCustomObjective((prev) => (prev ? `${prev}\n${text}` : text));
       setWhisperInput('');
@@ -830,8 +1208,18 @@ export function SalesVoiceDeskPanel({
     e.preventDefault();
     const text = textTurnInput.trim();
     if (!text) return;
-    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN || callState !== 'live') {
+    if (callState !== 'live') {
       setVoiceNotice({ ok: false, text: 'Start the Live Voice Call first to speak or send prospect turns.' });
+      return;
+    }
+    if (voiceTransport === 'http') {
+      appendTranscript('prospect', text);
+      setTextTurnInput('');
+      void dispatchActiveHttpTurn({ userText: text });
+      return;
+    }
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+      setVoiceNotice({ ok: false, text: 'Live call socket is not connected.' });
       return;
     }
     appendTranscript('prospect', text);
@@ -1127,9 +1515,13 @@ export function SalesVoiceDeskPanel({
     setCreatingRoom(true);
     setVoiceNotice(null);
     try {
+      const idToken = await getFirebaseIdToken();
       const res = await fetch('/api/sales/voice/rooms', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
         body: JSON.stringify({
           missionId,
           voiceName,
@@ -1185,6 +1577,13 @@ export function SalesVoiceDeskPanel({
     if (!activeRoom) return;
     if (hostWebRtcState !== 'idle') {
       cleanupHostWebRtc();
+      return;
+    }
+    if (gatewayStatus && gatewayStatus.websocketSupported === false && !import.meta.env.VITE_VOICE_WS_URL) {
+      setVoiceNotice({
+        ok: true,
+        text: 'This host runs serverless HTTPS (no WebSockets for direct P2P host audio). Share your call link above — prospects can speak directly with your AI Sales Executive at $0/min on this site!',
+      });
       return;
     }
     setVoiceNotice(null);
@@ -1317,9 +1716,13 @@ export function SalesVoiceDeskPanel({
     setDialingPstn(true);
     setVoiceNotice(null);
     try {
+      const idToken = await getFirebaseIdToken();
       const res = await fetch('/api/sales/voice/pstn-dial', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
         body: JSON.stringify({
           toPhone: check.normalized,
           provider: pstnCarrier,
@@ -1461,16 +1864,35 @@ export function SalesVoiceDeskPanel({
             })}
           </div>
 
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-            {mode === 'agent_call'
-              ? 'Engine: gemini-4-live'
-              : mode === 'transcribe_live'
-                ? 'Engine: gemini-3.5-transcribe-live'
-                : 'Engine: gemini-4-live-translate'}
-            {' · '}
-            {gatewayStatus?.pstnConfigured
-              ? `${(gatewayStatus.activeCarrier || 'Carrier').toUpperCase()} PSTN Ready`
-              : 'Free WebRTC Ready'}
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>
+              {gatewayStatus?.websocketSupported === false
+                ? 'Engine: Serverless Voice (HTTPS)'
+                : mode === 'agent_call'
+                  ? 'Engine: gemini-4-live'
+                  : mode === 'transcribe_live'
+                    ? 'Engine: gemini-3.5-transcribe-live'
+                    : 'Engine: gemini-4-live-translate'}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {gatewayStatus?.pstnConfigured
+                ? `${(gatewayStatus.activeCarrier || 'Carrier').toUpperCase()} PSTN Ready`
+                : gatewayStatus?.websocketSupported === false
+                  ? 'Shareable AI Call Link Ready'
+                  : 'Free WebRTC Ready'}
+            </span>
+            {gatewayStatus?.testingLockActive && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 font-sans font-medium">
+                  <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                  {gatewayStatus.callerAuthorized
+                    ? 'Private Testing Lock (Approved Tester)'
+                    : 'Private Testing Lock (Owner / Testers Only)'}
+                </span>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -1950,13 +2372,43 @@ export function SalesVoiceDeskPanel({
                   </div>
                 </div>
 
-                {/* Live Audio Meter */}
-                <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                  <div
-                    className="h-full bg-[#1D4ED8] dark:bg-[#60A5FA] transition-[width] duration-75"
-                    style={{ width: `${Math.max(4, micLevel)}%` }}
-                  />
-                </div>
+                {/* Live Audio Meter / Serverless Speak Turn Button */}
+                {voiceTransport === 'http' ? (
+                  <button
+                    type="button"
+                    disabled={sendingHttpTurn}
+                    onClick={() => void handleToggleHttpRecordTurn()}
+                    className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-60 ${
+                      isRecordingTurn
+                        ? 'bg-red-600 hover:bg-red-700 text-white'
+                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    }`}
+                  >
+                    {sendingHttpTurn ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                        AI Executive Responding…
+                      </>
+                    ) : isRecordingTurn ? (
+                      <>
+                        <MicOff className="w-4 h-4" aria-hidden="true" />
+                        Stop &amp; Send Spoken Turn
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="w-4 h-4" aria-hidden="true" />
+                        Tap to Speak (HTTPS Voice Turn)
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full bg-[#1D4ED8] dark:bg-[#60A5FA] transition-[width] duration-75"
+                      style={{ width: `${Math.max(4, micLevel)}%` }}
+                    />
+                  </div>
+                )}
 
                 <div className="grid grid-cols-3 gap-2">
                   <button

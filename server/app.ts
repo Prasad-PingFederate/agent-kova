@@ -25,11 +25,13 @@ import {
 import { runHarnessLoop } from './harnessRunner.ts';
 import { generateMiniApp } from './miniGenerator.ts';
 import { runSalesAgentAction } from './salesRunner.ts';
+import { checkSalesOutboundAccess, enforceSalesOutboundAccess } from './salesAccessGuard.ts';
 import {
   getSalesMailStatus,
   sendSalesServerEmail,
   syncSalesImapReplies,
 } from './salesMailer.ts';
+import { extractBearerToken } from '../src/lib/salesAccessPolicy.ts';
 import {
   analyzeSalesCallTranscript,
   createShareableCallRoom,
@@ -38,6 +40,8 @@ import {
   getVoiceGatewayStatus,
   listLiveVoicePresets,
   placeLowCostPstnSalesCall,
+  resolveShareableCallRoomRecord,
+  runServerlessVoiceTurn,
 } from './salesVoiceGateway.ts';
 import { analyzeDeviceFrame } from './visionAnalyzer.ts';
 import { extractPublicWebpage } from './webReader.ts';
@@ -1130,9 +1134,14 @@ export function createApiApp(): express.Express {
     }
   });
 
-  // Pine AI-style Sales Voice Desk Endpoints (Gemini 4 Live, 3.5 Transcribe, 3.8 TTS, & Optional Twilio PSTN)
-  app.get('/api/sales/voice/status', (_req, res) => {
-    res.json(getVoiceGatewayStatus());
+  // Pine AI-style Sales Voice Desk Endpoints (Gemini 4 Live, 3.5 Transcribe, 3.8 TTS, & Low-Cost Carrier PSTN)
+  app.get('/api/sales/voice/status', async (req, res) => {
+    const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    res.json({
+      ...getVoiceGatewayStatus(),
+      testingLockActive: access.testingLockActive,
+      callerAuthorized: access.allowed,
+    });
   });
 
   app.get('/api/sales/voice/voices', async (req, res) => {
@@ -1297,6 +1306,7 @@ export function createApiApp(): express.Express {
   });
 
   app.post('/api/sales/voice/pstn-dial', async (req, res) => {
+    if (!(await enforceSalesOutboundAccess(req, res))) return;
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const rawProvider = typeof body.provider === 'string' ? body.provider : 'auto';
@@ -1318,7 +1328,8 @@ export function createApiApp(): express.Express {
   });
 
   // Free Shareable WebRTC & Live AI Call Rooms ($0 telecom cost)
-  app.post('/api/sales/voice/rooms', (req, res) => {
+  app.post('/api/sales/voice/rooms', async (req, res) => {
+    if (!(await enforceSalesOutboundAccess(req, res))) return;
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const room = createShareableCallRoom({
@@ -1349,12 +1360,65 @@ export function createApiApp(): express.Express {
     res.json({ room });
   });
 
+  // Serverless-compatible HTTPS Voice Turn (works natively on Vercel & Cloud Run without WebSockets)
+  app.post('/api/sales/voice/turn', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const rawRoomId = typeof body.roomId === 'string' ? body.roomId.trim() : '';
+
+      if (rawRoomId) {
+        const room = resolveShareableCallRoomRecord(rawRoomId);
+        if (!room) {
+          res.status(404).json({ error: 'This voice call room link has expired or does not exist.' });
+          return;
+        }
+      } else {
+        if (!(await enforceSalesOutboundAccess(req, res))) return;
+      }
+
+      const result = await runServerlessVoiceTurn({
+        mode: typeof body.mode === 'string' ? (body.mode as never) : undefined,
+        roomId: rawRoomId || undefined,
+        audioBase64: typeof body.audioBase64 === 'string' ? body.audioBase64 : undefined,
+        audioMimeType: typeof body.audioMimeType === 'string' ? body.audioMimeType : undefined,
+        userText: typeof body.userText === 'string' ? body.userText : undefined,
+        isOpening: body.isOpening === true,
+        whisperInstruction:
+          typeof body.whisperInstruction === 'string' ? body.whisperInstruction : undefined,
+        history: Array.isArray(body.history) ? (body.history as never) : undefined,
+        offer: body.offer && typeof body.offer === 'object' ? (body.offer as never) : undefined,
+        lead: body.lead && typeof body.lead === 'object' ? (body.lead as never) : null,
+        missionId: typeof body.missionId === 'string' ? (body.missionId as never) : undefined,
+        customObjective:
+          typeof body.customObjective === 'string' ? body.customObjective : undefined,
+        negotiationFloor:
+          typeof body.negotiationFloor === 'string' ? body.negotiationFloor : undefined,
+        targetPhone: typeof body.targetPhone === 'string' ? body.targetPhone : undefined,
+        voiceName: typeof body.voiceName === 'string' ? body.voiceName : undefined,
+        targetLanguageCode:
+          typeof body.targetLanguageCode === 'string' ? body.targetLanguageCode : undefined,
+      });
+
+      res.json(result);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      console.error('[Sales Voice Turn Error]', err instanceof Error ? err.message : String(err));
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
   // Free & Low-Cost Open-Source Mailing (Nodemailer SMTP / Brevo / Resend + IMAP Reply Sync)
-  app.get('/api/sales/mail/status', (_req, res) => {
-    res.json(getSalesMailStatus());
+  app.get('/api/sales/mail/status', async (req, res) => {
+    const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    res.json({
+      ...getSalesMailStatus(),
+      testingLockActive: access.testingLockActive,
+      callerAuthorized: access.allowed,
+    });
   });
 
   app.post('/api/sales/mail/send', async (req, res) => {
+    if (!(await enforceSalesOutboundAccess(req, res))) return;
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const sent = await sendSalesServerEmail({
@@ -1376,6 +1440,7 @@ export function createApiApp(): express.Express {
   });
 
   app.post('/api/sales/mail/sync-replies', async (req, res) => {
+    if (!(await enforceSalesOutboundAccess(req, res))) return;
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const maxMessages = typeof body.maxMessages === 'number' ? body.maxMessages : 25;

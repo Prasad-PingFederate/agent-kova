@@ -210,8 +210,11 @@ export function buildLiveSalesSystemInstruction(params: {
     '',
     'OUR OFFER:',
     `- Product: ${params.offer.productName.slice(0, 140)}`,
+    params.offer.productUrl ? `- Website: ${params.offer.productUrl.slice(0, 180)}` : '',
     params.offer.valueProposition ? `- Value: ${params.offer.valueProposition.slice(0, 420)}` : '',
     params.offer.pricePoint ? `- Pricing: ${params.offer.pricePoint.slice(0, 140)}` : '',
+    params.offer.targetIcp ? `- Ideal Customer Profile: ${params.offer.targetIcp.slice(0, 180)}` : '',
+    params.offer.geography ? `- Target Market / Geography: ${params.offer.geography.slice(0, 100)}` : '',
     params.offer.bookingLink ? `- Booking / Checkout Link (offer to email after call): ${params.offer.bookingLink.slice(0, 180)}` : '',
   );
 

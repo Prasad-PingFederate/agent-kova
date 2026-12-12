@@ -1,0 +1,295 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import net from 'node:net';
+import WebSocket from 'ws';
+import { createApiApp } from './app';
+import { sendSalesServerEmail } from './salesMailer';
+import { attachSalesVoiceWebSocket, createShareableCallRoom } from './salesVoiceGateway';
+
+function startLocalSmtpSimulator(): Promise<{
+  port: number;
+  received: { mailFrom: string; rcptTo: string; data: string };
+  close: () => Promise<void>;
+}> {
+  return new Promise((resolve) => {
+    const received = { mailFrom: '', rcptTo: '', data: '' };
+    const server = net.createServer((socket) => {
+      let inData = false;
+      let buffer = '';
+      socket.write('220 localhost ESMTP LocalSimulator\r\n');
+
+      socket.on('data', (chunk) => {
+        buffer += chunk.toString('utf8');
+        while (true) {
+          if (inData) {
+            const endIdx = buffer.indexOf('\r\n.\r\n');
+            if (endIdx === -1) break;
+            received.data += buffer.slice(0, endIdx);
+            buffer = buffer.slice(endIdx + 5);
+            inData = false;
+            socket.write('250 2.0.0 OK queued as local-sim-001\r\n');
+            continue;
+          }
+          const lineEnd = buffer.indexOf('\r\n');
+          if (lineEnd === -1) break;
+          const line = buffer.slice(0, lineEnd);
+          buffer = buffer.slice(lineEnd + 2);
+          const upper = line.toUpperCase();
+
+          if (upper.startsWith('EHLO') || upper.startsWith('HELO')) {
+            socket.write('250-localhost\r\n250 AUTH PLAIN LOGIN\r\n');
+          } else if (upper.startsWith('AUTH PLAIN')) {
+            socket.write('235 2.7.0 Authentication successful\r\n');
+          } else if (upper.startsWith('AUTH LOGIN')) {
+            socket.write('334 VXNlcm5hbWU6\r\n');
+          } else if (upper.startsWith('MAIL FROM:')) {
+            received.mailFrom = line.slice(10).trim();
+            socket.write('250 2.1.0 OK\r\n');
+          } else if (upper.startsWith('RCPT TO:')) {
+            received.rcptTo = line.slice(8).trim();
+            socket.write('250 2.1.5 OK\r\n');
+          } else if (upper === 'DATA') {
+            inData = true;
+            socket.write('354 End data with <CR><LF>.<CR><LF>\r\n');
+          } else if (upper === 'QUIT') {
+            socket.write('221 2.0.0 Bye\r\n');
+            socket.end();
+          } else {
+            socket.write('250 OK\r\n');
+          }
+        }
+      });
+    });
+
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      resolve({
+        port,
+        received,
+        close: () => new Promise<void>((res) => server.close(() => res())),
+      });
+    });
+  });
+}
+
+function waitForWsMessage(ws: WebSocket): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('WebSocket message timeout')), 4000);
+    ws.once('message', (data) => {
+      clearTimeout(timer);
+      try {
+        resolve(JSON.parse(data.toString()) as Record<string, unknown>);
+      } catch (err) {
+        reject(err);
+      }
+    });
+    ws.once('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+  });
+}
+
+test('Local SMTP Simulator: Nodemailer delivers outbound sales email end-to-end', async () => {
+  const smtp = await startLocalSmtpSimulator();
+  const prevEnv = {
+    SMTP_HOST: process.env.SMTP_HOST,
+    SMTP_PORT: process.env.SMTP_PORT,
+    SMTP_USER: process.env.SMTP_USER,
+    SMTP_PASS: process.env.SMTP_PASS,
+    SMTP_FROM: process.env.SMTP_FROM,
+  };
+
+  process.env.SMTP_HOST = '127.0.0.1';
+  process.env.SMTP_PORT = String(smtp.port);
+  process.env.SMTP_USER = 'founder@agentkova.com';
+  process.env.SMTP_PASS = 'local-sim-app-pass';
+  process.env.SMTP_FROM = 'founder@agentkova.com';
+
+  try {
+    const result = await sendSalesServerEmail({
+      to: 'buyer@northstarlogistics.io',
+      subject: 'Quick browser call link — Agent Kova',
+      body: 'Join our free browser voice line: http://localhost:3000/call/demoRoom123',
+      senderName: 'Prasad',
+    });
+
+    assert.match(result.provider, /^SMTP/i);
+    assert.ok(result.id.length > 0);
+    assert.ok(smtp.received.mailFrom.includes('founder@agentkova.com'));
+    assert.ok(smtp.received.rcptTo.includes('buyer@northstarlogistics.io'));
+    assert.match(smtp.received.data, /Quick[_ ]browser[_ ]call[_ ]link/);
+    assert.ok(smtp.received.data.includes('/call/demoRoom123'));
+  } finally {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    await smtp.close();
+  }
+});
+
+test('Local Server Simulator: Private testing lock blocks anonymous/forged callers and allows P2P WebRTC room signaling', async () => {
+  const prevPublic = process.env.SALES_PUBLIC_OUTBOUND_ACCESS;
+  delete process.env.SALES_PUBLIC_OUTBOUND_ACCESS;
+
+  const app = createApiApp();
+  const httpServer = http.createServer(app);
+  attachSalesVoiceWebSocket(httpServer);
+
+  await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()));
+  const addr = httpServer.address();
+  const port = typeof addr === 'object' && addr ? addr.port : 0;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Status endpoints report testingLockActive without leaking any allowlist emails
+    const voiceStatusRes = await fetch(`${baseUrl}/api/sales/voice/status`);
+    const voiceStatusText = await voiceStatusRes.text();
+    const voiceStatus = JSON.parse(voiceStatusText) as Record<string, unknown>;
+    assert.equal(voiceStatus.testingLockActive, true);
+    assert.equal(voiceStatus.callerAuthorized, false);
+    assert.equal(voiceStatusText.includes('@'), false);
+
+    const mailStatusRes = await fetch(`${baseUrl}/api/sales/mail/status`);
+    const mailStatus = (await mailStatusRes.json()) as Record<string, unknown>;
+    assert.equal(mailStatus.testingLockActive, true);
+    assert.equal(mailStatus.callerAuthorized, false);
+
+    // 2. Anonymous & forged Bearer calls to paid calling, SMTP, IMAP, room creation, and voice turn must be blocked (HTTP 401)
+    const protectedEndpoints = [
+      { path: '/api/sales/voice/pstn-dial', body: { toPhone: '+14155550199', provider: 'telnyx' } },
+      { path: '/api/sales/mail/send', body: { to: 'a@b.com', subject: 'Test', body: 'Hello' } },
+      { path: '/api/sales/mail/sync-replies', body: { maxMessages: 5 } },
+      { path: '/api/sales/voice/rooms', body: { missionId: 'cold_outreach' } },
+      { path: '/api/sales/voice/turn', body: { mode: 'agent_call', userText: 'Hello' } },
+    ];
+
+    for (const ep of protectedEndpoints) {
+      const anonRes = await fetch(`${baseUrl}${ep.path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(ep.body),
+      });
+      assert.equal(anonRes.status, 401, `${ep.path} must block anonymous callers with 401`);
+
+      const forgedRes = await fetch(`${baseUrl}${ep.path}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer eyJhbGciOiJub25lIn0.eyJlbWFpbCI6InByYXNhZHBjMjUxMkBnbWFpbC5jb20ifQ.fake',
+        },
+        body: JSON.stringify(ep.body),
+      });
+      assert.equal(forgedRes.status, 401, `${ep.path} must reject forged JWTs with 401`);
+    }
+
+    // Tampered roomId on /api/sales/voice/turn must be rejected with 404
+    const badRoomTurn = await fetch(`${baseUrl}/api/sales/voice/turn`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId: 'r1.ZmFrZQ.badSig123456', userText: 'Hi' }),
+    });
+    assert.equal(badRoomTurn.status, 404);
+
+    // Verify websocketSupported reflects runtime capability (true on Node, false on Vercel)
+    assert.equal(voiceStatus.websocketSupported, true);
+    const prevVercel = process.env.VERCEL;
+    process.env.VERCEL = '1';
+    try {
+      const vercelStatusRes = await fetch(`${baseUrl}/api/sales/voice/status`);
+      const vercelStatus = (await vercelStatusRes.json()) as Record<string, unknown>;
+      assert.equal(vercelStatus.websocketSupported, false);
+    } finally {
+      if (prevVercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = prevVercel;
+    }
+
+    // 3. Direct Live AI WebSocket without a roomId or verified token must be rejected
+    const liveWs = new WebSocket(`ws://127.0.0.1:${port}/api/sales/voice/live`);
+    await new Promise<void>((res, rej) => {
+      liveWs.once('open', () => res());
+      liveWs.once('error', rej);
+    });
+    const liveErrPromise = waitForWsMessage(liveWs);
+    liveWs.send(JSON.stringify({ type: 'start', mode: 'agent_call' }));
+    const liveErr = await liveErrPromise;
+    assert.equal(liveErr.type, 'error');
+    assert.match(String(liveErr.message), /testing lock/i);
+    liveWs.close();
+
+    // 4. Local WebRTC 2-Peer Signaling + Stateless Signed Room Simulator (Vercel + Cloud Run)
+    const room = createShareableCallRoom({
+      offer: {
+        productName: 'Agent Kova',
+        productUrl: 'https://www.agentkova.com',
+        valueProposition: 'Autonomous sales execution',
+        targetIcp: 'B2B Ops',
+        geography: 'Global',
+        pricePoint: '$99/mo',
+        senderName: 'Prasad',
+        senderRole: 'Founder',
+        bookingLink: 'https://cal.com/agentkova',
+      },
+      lead: { companyName: 'Northstar Logistics' },
+    });
+    assert.ok(room.roomId.startsWith('r1.'), 'Shareable roomId must be HMAC-signed for serverless compatibility');
+
+    const publicRoomRes = await fetch(`${baseUrl}/api/sales/voice/rooms/${encodeURIComponent(room.roomId)}`);
+    assert.equal(publicRoomRes.status, 200);
+    const publicRoomJson = (await publicRoomRes.json()) as { room: { companyName: string; productName: string } };
+    assert.equal(publicRoomJson.room.companyName, 'Northstar Logistics');
+    assert.equal(publicRoomJson.room.productName, 'Agent Kova');
+
+    // Tampered room token must return 404
+    const tamperedRes = await fetch(`${baseUrl}/api/sales/voice/rooms/${encodeURIComponent(`${room.roomId}x`)}`);
+    assert.equal(tamperedRes.status, 404);
+
+    const hostWs = new WebSocket(`ws://127.0.0.1:${port}/api/sales/voice/webrtc`);
+    const guestWs = new WebSocket(`ws://127.0.0.1:${port}/api/sales/voice/webrtc`);
+    await Promise.all([
+      new Promise<void>((res, rej) => {
+        hostWs.once('open', () => res());
+        hostWs.once('error', rej);
+      }),
+      new Promise<void>((res, rej) => {
+        guestWs.once('open', () => res());
+        guestWs.once('error', rej);
+      }),
+    ]);
+
+    const hostJoinedP = waitForWsMessage(hostWs);
+    hostWs.send(JSON.stringify({ type: 'join', roomId: room.roomId, role: 'host' }));
+    const hostJoined = await hostJoinedP;
+    assert.equal(hostJoined.type, 'joined');
+    assert.equal(hostJoined.peerCount, 1);
+
+    const hostPeerJoinedP = waitForWsMessage(hostWs);
+    const guestJoinedP = waitForWsMessage(guestWs);
+    guestWs.send(JSON.stringify({ type: 'join', roomId: room.roomId, role: 'guest' }));
+    const [hostPeerJoined, guestJoined] = await Promise.all([hostPeerJoinedP, guestJoinedP]);
+    assert.equal(hostPeerJoined.type, 'peer_joined');
+    assert.equal(guestJoined.type, 'joined');
+    assert.equal(guestJoined.peerCount, 2);
+
+    // Relay SDP offer host -> guest and answer guest -> host
+    const guestOfferP = waitForWsMessage(guestWs);
+    hostWs.send(JSON.stringify({ type: 'offer', sdp: { type: 'offer', sdp: 'v=0\r\nm=audio 9 RTP/SAVPF 111' } }));
+    const guestOffer = await guestOfferP;
+    assert.equal(guestOffer.type, 'offer');
+
+    const hostAnswerP = waitForWsMessage(hostWs);
+    guestWs.send(JSON.stringify({ type: 'answer', sdp: { type: 'answer', sdp: 'v=0\r\nm=audio 9 RTP/SAVPF 111' } }));
+    const hostAnswer = await hostAnswerP;
+    assert.equal(hostAnswer.type, 'answer');
+
+    hostWs.close();
+    guestWs.close();
+  } finally {
+    if (prevPublic === undefined) delete process.env.SALES_PUBLIC_OUTBOUND_ACCESS;
+    else process.env.SALES_PUBLIC_OUTBOUND_ACCESS = prevPublic;
+    await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+  }
+});

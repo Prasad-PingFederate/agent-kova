@@ -24,7 +24,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import type { FormattedAuthError } from '../lib/firebase';
+import { getFirebaseIdToken, type FormattedAuthError } from '../lib/firebase';
 import { GoogleTasksAuthError } from '../lib/googleTasks';
 import {
   fetchGmailMessages,
@@ -232,9 +232,13 @@ export function SalesAgentView({
 
   useEffect(() => {
     let active = true;
-    fetch('/api/sales/mail/status')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: SalesMailStatus | null) => {
+    void (async () => {
+      try {
+        const idToken = await getFirebaseIdToken();
+        const res = await fetch('/api/sales/mail/status', {
+          headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
+        });
+        const data = (res.ok ? await res.json() : null) as SalesMailStatus | null;
         if (!active || !data) return;
         setMailStatus(data);
         if (data.configured) {
@@ -242,12 +246,14 @@ export function SalesAgentView({
         } else if (googleAccessToken) {
           setMailTransport('gmail');
         }
-      })
-      .catch(() => {});
+      } catch {
+        // Ignore transient status fetch failure
+      }
+    })();
     return () => {
       active = false;
     };
-  }, [googleAccessToken]);
+  }, [googleAccessToken, userEmail]);
 
   useEffect(() => {
     try {
@@ -1010,9 +1016,13 @@ export function SalesAgentView({
     setRunningAction('sync_imap');
     setStatusNotice(null);
     try {
+      const idToken = await getFirebaseIdToken();
       const res = await fetch('/api/sales/mail/sync-replies', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
         body: JSON.stringify({ maxMessages: 25 }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -1096,9 +1106,13 @@ export function SalesAgentView({
         let threadId = item.threadId;
 
         if (useServerMail) {
+          const idToken = await getFirebaseIdToken();
           const res = await fetch('/api/sales/mail/send', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+            },
             body: JSON.stringify({
               to: item.to,
               subject: item.subject,
@@ -1108,13 +1122,14 @@ export function SalesAgentView({
             }),
           });
           const data = (await res.json().catch(() => ({}))) as {
+            id?: string;
             messageId?: string;
             error?: string;
           };
           if (!res.ok) {
             throw new Error(data.error || 'Server mail send failed.');
           }
-          messageId = data.messageId || `smtp_${Date.now()}`;
+          messageId = data.id || data.messageId || `smtp_${Date.now()}`;
         } else {
           const sent = await sendGmailMessage(token!, {
             to: item.to,
