@@ -18,6 +18,11 @@ import {
 } from 'lucide-react';
 import { getFirebaseIdToken } from '../../lib/firebase';
 import {
+  runLocalSalesPitchDrafting,
+  runLocalSalesSellerDiscovery,
+  runLocalSingleTestPitch,
+} from '../../lib/localLlmClient';
+import {
   BHARATBAZARO_OFFER_PROFILE,
   BHARATBAZARO_PARTNERSHIP_PRESET,
   buildFallbackSellerPartnershipEmail,
@@ -29,7 +34,7 @@ import {
   type AutopilotSellerResult,
   type SalesAutopilotConfig,
 } from '../../lib/salesAutopilotEngine';
-import type { SalesLead, SalesOfferProfile } from '../../lib/types';
+import type { LlmRuntimeConfig, SalesLead, SalesOfferProfile } from '../../lib/types';
 
 const AUTOPILOT_CONFIG_KEY = 'kova_sales_autopilot_config_v1';
 const AUTOPILOT_HISTORY_KEY = 'kova_sales_autopilot_history_v1';
@@ -55,6 +60,7 @@ interface ContactedSuppressionStore {
 }
 
 interface SalesAutopilotPanelProps {
+  llmConfig?: LlmRuntimeConfig;
   offer: SalesOfferProfile;
   existingLeads: SalesLead[];
   userEmail?: string;
@@ -150,6 +156,7 @@ function formatNonJsonHttpError(status: number, rawText: string, fallback: strin
 }
 
 export function SalesAutopilotPanel({
+  llmConfig,
   offer,
   existingLeads,
   userEmail,
@@ -173,6 +180,7 @@ export function SalesAutopilotPanel({
   const [serverStatus, setServerStatus] = useState<AutopilotServerStatus | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
   const [runningMode, setRunningMode] = useState<'preview' | 'live' | null>(null);
+  const [runStageLabel, setRunStageLabel] = useState<string>('');
   const [sendingDraftIds, setSendingDraftIds] = useState<Record<string, boolean>>({});
   const [sendingAllDrafts, setSendingAllDrafts] = useState(false);
   const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
@@ -192,6 +200,12 @@ export function SalesAutopilotPanel({
   const autoTriggeredRef = useRef(false);
 
   const effectiveIsOwner = isOwnerAccount || Boolean(serverStatus?.callerAuthorized);
+  const isLocalLlmActive = Boolean(
+    llmConfig && llmConfig.engine === 'local_llm' && llmConfig.model?.trim(),
+  );
+  const localEngineDisplay = isLocalLlmActive && llmConfig
+    ? `${llmConfig.provider} · ${llmConfig.model}`
+    : '';
 
   useEffect(() => {
     if (effectiveIsOwner && !config.platformName && !config.platformUrl) {
@@ -333,24 +347,77 @@ export function SalesAutopilotPanel({
       });
       setConfig(effectiveConfig);
       setRunningMode(dryRun ? 'preview' : 'live');
+      setRunStageLabel('');
 
       const useConnectedGmailForLive =
         !dryRun && !serverStatus?.mailConfigured && Boolean(gmailConnected && onSendViaGmail);
+      const effectiveCategory =
+        categoryOverride.trim() ||
+        pickDailyCategoryQuery(effectiveConfig.categories, effectiveConfig.dayCursor);
 
       try {
         const idToken = await getFirebaseIdToken();
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (idToken) headers.Authorization = `Bearer ${idToken}`;
 
+        let preDiscoveredSellers:
+          | Array<{
+              companyName: string;
+              websiteUrl: string;
+              category: string;
+              marketplaceSignal: string;
+              contactEmail?: string;
+              contactPageUrl?: string;
+            }>
+          | undefined;
+        let usedLocalModel = false;
+
+        // When user has Local Ollama / Local LLM active, run brand discovery directly in the browser!
+        // Server then only runs the fast ~3-5s website email crawler (zero Vercel 504 timeouts & zero Gemini cost).
+        if (isLocalLlmActive && llmConfig) {
+          setRunStageLabel(`Discovering brands with ${localEngineDisplay}...`);
+          const localRes = await runLocalSalesSellerDiscovery({
+            config: llmConfig,
+            categoryQuery: effectiveCategory,
+            geography: effectiveConfig.geography,
+            platformName: effectiveConfig.platformName,
+            platformUrl: effectiveConfig.platformUrl,
+            partnershipOffer: effectiveConfig.partnershipOffer,
+            targetCount: effectiveConfig.dailyLimit,
+            excludeDomains: combinedContacted.domains,
+          });
+          if (localRes.ok && localRes.sellers.length > 0) {
+            usedLocalModel = true;
+            preDiscoveredSellers = localRes.sellers.map((s) => ({
+              companyName: s.companyName,
+              websiteUrl: s.websiteUrl,
+              category: s.category,
+              marketplaceSignal: s.marketplaceSignal,
+              contactEmail: s.searchEmails[0],
+              contactPageUrl: s.contactPageUrl,
+            }));
+          }
+        }
+
+        // If Local LLM is drafting personalized pitches before sending, ask server for dryRun crawl first
+        const deferDeliveryForLocalDrafts = usedLocalModel && !dryRun;
+        setRunStageLabel(
+          usedLocalModel
+            ? 'Crawling seller websites for verified business emails...'
+            : 'Discovering sellers & crawling business emails...',
+        );
+
         const res = await fetch('/api/sales/autopilot/run', {
           method: 'POST',
           headers,
           body: JSON.stringify({
             config: effectiveConfig,
-            dryRun: dryRun || useConnectedGmailForLive,
+            dryRun: dryRun || useConnectedGmailForLive || deferDeliveryForLocalDrafts,
             categoryOverride: categoryOverride.trim() || undefined,
             alreadyContactedEmails: combinedContacted.emails,
             alreadyContactedDomains: combinedContacted.domains,
+            preDiscoveredSellers,
+            skipAiDrafts: usedLocalModel,
           }),
         });
 
@@ -375,47 +442,126 @@ export function SalesAutopilotPanel({
 
         let run: AutopilotRunRecord = payload.run;
 
-        // If user clicked Live Send while Gmail is connected (and no server SMTP/Resend yet),
-        // deliver every ready draft automatically via their connected Gmail account!
-        if (useConnectedGmailForLive && onSendViaGmail) {
-          let gmailSentCount = 0;
-          let gmailFailedCount = 0;
+        // Upgrade crawled seller drafts with Local LLM personalized pitches!
+        if (usedLocalModel && llmConfig) {
+          const readyRows = run.results.filter(
+            (r) => r.status === 'draft_ready' && Boolean(r.contactEmail),
+          );
+          if (readyRows.length > 0) {
+            setRunStageLabel(`Drafting personalized pitches with ${localEngineDisplay}...`);
+            const localDrafts = await runLocalSalesPitchDrafting({
+              config: llmConfig,
+              sellers: readyRows.map((r) => ({
+                domain: r.domain,
+                companyName: r.companyName,
+                category: r.category,
+                marketplaceSignal: r.marketplaceSignal,
+              })),
+              autopilotConfig: effectiveConfig,
+            });
+            if (localDrafts.size > 0) {
+              run = {
+                ...run,
+                results: run.results.map((row) => {
+                  const custom = localDrafts.get(row.domain.toLowerCase().replace(/^www\./, ''));
+                  return custom ? { ...row, subject: custom.subject, body: custom.body } : row;
+                }),
+              };
+            }
+          }
+        }
+
+        // Deliver ready drafts live when Local LLM deferred sending OR user is sending via connected Gmail
+        if ((useConnectedGmailForLive && onSendViaGmail) || deferDeliveryForLocalDrafts) {
+          if (deferDeliveryForLocalDrafts && !serverStatus?.mailConfigured && !useConnectedGmailForLive) {
+            onNotify({
+              ok: false,
+              text: 'No outbound email provider configured yet. Connect Gmail or add BREVO_API_KEY / RESEND_API_KEY / SMTP_* + SMTP_FROM in Vercel.',
+            });
+            return;
+          }
+
+          setRunStageLabel(
+            serverStatus?.mailConfigured
+              ? `Sending emails via ${serverStatus.mailProviderLabel}...`
+              : 'Sending emails via connected Gmail...',
+          );
+          let liveSentCount = 0;
+          let liveFailedCount = 0;
           const updatedResults: AutopilotSellerResult[] = [];
           for (const item of run.results) {
             if (item.status !== 'draft_ready' || !item.contactEmail || !item.subject || !item.body) {
               updatedResults.push(item);
               continue;
             }
-            const gmailRes = await onSendViaGmail({
-              to: item.contactEmail,
-              subject: item.subject,
-              body: item.body,
-            });
-            if (gmailRes.ok) {
-              gmailSentCount += 1;
-              updatedResults.push({
-                ...item,
-                status: 'sent',
-                messageId: gmailRes.id,
-                provider: 'Gmail API',
-                error: undefined,
+            if (serverStatus?.mailConfigured) {
+              const sendRes = await fetch('/api/sales/mail/send', {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                  to: item.contactEmail,
+                  subject: item.subject,
+                  body: item.body,
+                  senderName: effectiveConfig.senderName,
+                }),
               });
-            } else {
-              gmailFailedCount += 1;
-              updatedResults.push({
-                ...item,
-                status: 'failed',
-                error: gmailRes.error || 'Gmail delivery failed.',
+              const { data: sendPayload, rawText: sendRaw } = await parseJsonResponseSafely<{
+                ok?: boolean;
+                id?: string;
+                provider?: string;
+                error?: string;
+              }>(sendRes);
+              if (sendRes.ok && sendPayload?.ok) {
+                liveSentCount += 1;
+                updatedResults.push({
+                  ...item,
+                  status: 'sent',
+                  messageId: sendPayload.id,
+                  provider: sendPayload.provider || serverStatus.mailProviderLabel,
+                  error: undefined,
+                });
+              } else {
+                liveFailedCount += 1;
+                updatedResults.push({
+                  ...item,
+                  status: 'failed',
+                  error:
+                    sendPayload?.error ||
+                    formatNonJsonHttpError(sendRes.status, sendRaw, 'Server mail delivery failed'),
+                });
+              }
+            } else if (onSendViaGmail) {
+              const gmailRes = await onSendViaGmail({
+                to: item.contactEmail,
+                subject: item.subject,
+                body: item.body,
               });
+              if (gmailRes.ok) {
+                liveSentCount += 1;
+                updatedResults.push({
+                  ...item,
+                  status: 'sent',
+                  messageId: gmailRes.id,
+                  provider: 'Gmail API',
+                  error: undefined,
+                });
+              } else {
+                liveFailedCount += 1;
+                updatedResults.push({
+                  ...item,
+                  status: 'failed',
+                  error: gmailRes.error || 'Gmail delivery failed.',
+                });
+              }
             }
             await new Promise((r) => setTimeout(r, 250));
           }
           run = {
             ...run,
             dryRun: false,
-            sentCount: run.sentCount + gmailSentCount,
+            sentCount: run.sentCount + liveSentCount,
             draftCount: updatedResults.filter((r) => r.status === 'draft_ready').length,
-            failedCount: run.failedCount + gmailFailedCount,
+            failedCount: run.failedCount + liveFailedCount,
             results: updatedResults,
           };
         }
@@ -446,15 +592,16 @@ export function SalesAutopilotPanel({
 
         onImportAutopilotResults(run.results, dryRun);
 
+        const engineNote = usedLocalModel ? ` using Local ${localEngineDisplay}` : '';
         if (dryRun) {
           onNotify({
             ok: true,
-            text: `Preview complete: found ${run.discoveredCount} sellers, verified ${run.emailsFoundCount} business emails, and drafted ${run.draftCount} partnership pitches.`,
+            text: `Preview complete${engineNote}: found ${run.discoveredCount} sellers, verified ${run.emailsFoundCount} business emails, and drafted ${run.draftCount} partnership pitches.`,
           });
         } else {
           onNotify({
             ok: true,
-            text: `Autopilot sent ${run.sentCount} partnership emails${useConnectedGmailForLive ? ' via your connected Gmail' : ''} (${run.discoveredCount} sellers scanned, ${run.failedCount} failed) and logged them into your Leads pipeline.`,
+            text: `Autopilot sent ${run.sentCount} partnership emails${engineNote}${useConnectedGmailForLive ? ' via your connected Gmail' : ''} (${run.discoveredCount} sellers scanned, ${run.failedCount} failed) and logged them into your Leads pipeline.`,
           });
         }
       } catch (err) {
@@ -464,6 +611,7 @@ export function SalesAutopilotPanel({
         });
       } finally {
         setRunningMode(null);
+        setRunStageLabel('');
       }
     },
     [
@@ -472,7 +620,11 @@ export function SalesAutopilotPanel({
       config,
       categoryOverride,
       combinedContacted,
+      isLocalLlmActive,
+      llmConfig,
+      localEngineDisplay,
       serverStatus?.mailConfigured,
+      serverStatus?.mailProviderLabel,
       gmailConnected,
       onSendViaGmail,
       onImportAutopilotResults,
@@ -619,32 +771,44 @@ export function SalesAutopilotPanel({
       onNotify({ ok: false, text: 'Enter a valid email address for the test simulation.' });
       return;
     }
-    const draft = buildFallbackSellerPartnershipEmail({
-      sellerName: testSellerName.trim() || 'Apex Gadgets India',
+    const sellerBrand = testSellerName.trim() || 'Apex Gadgets India';
+    let draft = buildFallbackSellerPartnershipEmail({
+      sellerName: sellerBrand,
       productFocus: 'Amazon.in electronics, home & lifestyle products',
       config,
     });
 
-    if (simulateOnly || (!serverStatus?.mailConfigured && !gmailConnected)) {
-      setSimulatedPreview({
-        to: cleanTo,
-        from: serverStatus?.mailFromAddress || userEmail || 'partnerships@yourdomain.com',
-        subject: draft.subject,
-        body: draft.body,
-        mode: 'simulated',
-        sentAt: new Date().toISOString(),
-      });
-      onNotify({
-        ok: true,
-        text: simulateOnly
-          ? `Simulated seller pitch to ${cleanTo} below.`
-          : `Showing local simulation preview for ${cleanTo}. Click "Connect Gmail" above or connect your custom domain email to deliver to your real inbox.`,
-      });
-      return;
-    }
-
     setSendingTestMail(true);
     try {
+      if (isLocalLlmActive && llmConfig) {
+        const localPitch = await runLocalSingleTestPitch({
+          config: llmConfig,
+          sellerName: sellerBrand,
+          productFocus: 'Amazon.in electronics, home & lifestyle products',
+          autopilotConfig: config,
+        });
+        if (localPitch) {
+          draft = localPitch;
+        }
+      }
+
+      if (simulateOnly || (!serverStatus?.mailConfigured && !gmailConnected)) {
+        setSimulatedPreview({
+          to: cleanTo,
+          from: serverStatus?.mailFromAddress || userEmail || 'partnerships@yourdomain.com',
+          subject: draft.subject,
+          body: draft.body,
+          mode: 'simulated',
+          sentAt: new Date().toISOString(),
+        });
+        onNotify({
+          ok: true,
+          text: simulateOnly
+            ? `Simulated seller pitch to ${cleanTo}${isLocalLlmActive ? ` (crafted by ${localEngineDisplay})` : ''} below.`
+            : `Showing local simulation preview for ${cleanTo}. Click "Connect Gmail" above or connect your custom domain email to deliver to your real inbox.`,
+        });
+        return;
+      }
       if (serverStatus?.mailConfigured) {
         const idToken = await getFirebaseIdToken();
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -827,6 +991,21 @@ export function SalesAutopilotPanel({
                   {serverStatus?.cronEnabled
                     ? `Active (${serverStatus.scheduleLabel})`
                     : 'Paused until AUTOPILOT_ENABLED=true'}
+                </strong>
+              </span>
+            </span>
+
+            <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+              <Sparkles
+                className={`w-3.5 h-3.5 ${isLocalLlmActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-[#1D4ED8] dark:text-[#60A5FA]'}`}
+                aria-hidden="true"
+              />
+              <span>
+                Research &amp; Pitch AI:{' '}
+                <strong className="font-semibold text-slate-900 dark:text-slate-100">
+                  {isLocalLlmActive
+                    ? `Local (${localEngineDisplay}) + Live Website Crawler`
+                    : 'Cloud Search + Live Website Crawler'}
                 </strong>
               </span>
             </span>
@@ -1058,7 +1237,7 @@ export function SalesAutopilotPanel({
                 <Play className="w-3.5 h-3.5" aria-hidden="true" />
               )}
               {runningMode === 'preview'
-                ? 'Finding Sellers & Crawling Emails...'
+                ? runStageLabel || 'Finding Sellers & Crawling Emails...'
                 : 'Preview Batch (Find & Draft)'}
             </button>
 
@@ -1074,7 +1253,7 @@ export function SalesAutopilotPanel({
                 <Send className="w-3.5 h-3.5" aria-hidden="true" />
               )}
               {runningMode === 'live'
-                ? 'Discovering & Sending Emails...'
+                ? runStageLabel || 'Discovering & Sending Emails...'
                 : 'Find Sellers & Send Emails Now'}
             </button>
           </div>

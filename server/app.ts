@@ -1612,6 +1612,22 @@ export function createApiApp(): express.Express {
     if (!(await enforceSalesOutboundAccess(req, res))) return;
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
+      const rawPreSellers = Array.isArray(body.preDiscoveredSellers)
+        ? body.preDiscoveredSellers
+            .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+            .slice(0, 20)
+            .map((item) => ({
+              companyName: typeof item.companyName === 'string' ? item.companyName : '',
+              websiteUrl: typeof item.websiteUrl === 'string' ? item.websiteUrl : '',
+              category: typeof item.category === 'string' ? item.category : undefined,
+              marketplaceSignal:
+                typeof item.marketplaceSignal === 'string' ? item.marketplaceSignal : undefined,
+              contactEmail:
+                typeof item.contactEmail === 'string' ? item.contactEmail : undefined,
+              contactPageUrl:
+                typeof item.contactPageUrl === 'string' ? item.contactPageUrl : undefined,
+            }))
+        : undefined;
       const run = await runDailySellerAutopilotBatch({
         config:
           body.config && typeof body.config === 'object'
@@ -1626,12 +1642,15 @@ export function createApiApp(): express.Express {
         alreadyContactedDomains: Array.isArray(body.alreadyContactedDomains)
           ? body.alreadyContactedDomains.filter((x): x is string => typeof x === 'string')
           : [],
+        preDiscoveredSellers: rawPreSellers,
+        skipAiDrafts: body.skipAiDrafts === true,
       });
       res.json({ ok: true, run });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Autopilot batch failed.';
       const isClientError = /no outbound email provider|not configured/i.test(message);
-      const status = isClientError ? 400 : formatAgentApiError(err).status;
+      const isTimeout = /exceeded \d+s limit/i.test(message);
+      const status = isClientError ? 400 : isTimeout ? 503 : formatAgentApiError(err).status;
       console.error('[Sales Autopilot Run Error]', message);
       res.status(status).json({ error: message });
     }
@@ -1701,6 +1720,32 @@ export function createApiApp(): express.Express {
     if (!(await enforceSalesOutboundAccess(req, res))) return;
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
+      const rawPreCompanies = Array.isArray(body.preDiscoveredCompanies)
+        ? body.preDiscoveredCompanies
+            .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+            .slice(0, 20)
+            .map((item) => ({
+              companyName: typeof item.companyName === 'string' ? item.companyName : '',
+              websiteUrl: typeof item.websiteUrl === 'string' ? item.websiteUrl : '',
+              category: typeof item.category === 'string' ? item.category : undefined,
+              heroProducts: Array.isArray(item.heroProducts)
+                ? item.heroProducts.filter((p): p is string => typeof p === 'string')
+                : undefined,
+              marketplacePresence:
+                typeof item.marketplacePresence === 'string' ? item.marketplacePresence : undefined,
+              whyTarget: typeof item.whyTarget === 'string' ? item.whyTarget : undefined,
+              idealContactRole:
+                typeof item.idealContactRole === 'string' ? item.idealContactRole : undefined,
+              partnershipAngle:
+                typeof item.partnershipAngle === 'string' ? item.partnershipAngle : undefined,
+              searchEmails: Array.isArray(item.searchEmails)
+                ? item.searchEmails.filter((e): e is string => typeof e === 'string')
+                : undefined,
+              contactPageUrl:
+                typeof item.contactPageUrl === 'string' ? item.contactPageUrl : undefined,
+            }))
+        : undefined;
+
       const report = await runCompleteSellerResearch({
         platformName: typeof body.platformName === 'string' ? body.platformName : undefined,
         platformUrl: typeof body.platformUrl === 'string' ? body.platformUrl : undefined,
@@ -1716,15 +1761,32 @@ export function createApiApp(): express.Express {
         excludeDomains: Array.isArray(body.excludeDomains)
           ? body.excludeDomains.filter((d): d is string => typeof d === 'string')
           : [],
+        preDiscoveredCompanies: rawPreCompanies,
+        executiveSummaryOverride:
+          typeof body.executiveSummaryOverride === 'string'
+            ? body.executiveSummaryOverride
+            : undefined,
+        productOpportunitiesOverride: Array.isArray(body.productOpportunitiesOverride)
+          ? (body.productOpportunitiesOverride.slice(0, 6) as Array<{
+              id: string;
+              categoryName: string;
+              whyItSellsWell: string;
+              typicalPriceRangeInr: string;
+              dealConversionPotential: 'very_high' | 'high' | 'medium';
+              idealSellerProfile: string;
+              exampleProducts: string[];
+              searchFocusQuery: string;
+            }>)
+          : undefined,
+        skipAiDrafts: body.skipAiDrafts === true,
       });
       res.json({ ok: true, report });
     } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      const isTimeout = /exceeded \d+s limit/i.test(message);
       const formatted = formatAgentApiError(err);
-      console.error(
-        '[Sales Complete Research Error]',
-        err instanceof Error ? err.message : String(err),
-      );
-      res.status(formatted.status).json({ error: formatted.message });
+      console.error('[Sales Complete Research Error]', message);
+      res.status(isTimeout ? 503 : formatted.status).json({ error: isTimeout ? message : formatted.message });
     }
   });
 

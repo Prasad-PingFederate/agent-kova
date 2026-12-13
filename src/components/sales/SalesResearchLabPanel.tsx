@@ -16,6 +16,10 @@ import {
 } from 'lucide-react';
 import { getFirebaseIdToken } from '../../lib/firebase';
 import {
+  runLocalSalesPitchDrafting,
+  runLocalSalesSellerDiscovery,
+} from '../../lib/localLlmClient';
+import {
   BHARATBAZARO_OFFER_PROFILE,
   BHARATBAZARO_PARTNERSHIP_PRESET,
 } from '../../lib/salesAutopilotEngine';
@@ -25,11 +29,12 @@ import {
   type CompleteMarketResearchReport,
   type ResearchedTargetCompany,
 } from '../../lib/salesResearchEngine';
-import type { SalesLead, SalesOfferProfile } from '../../lib/types';
+import type { LlmRuntimeConfig, SalesLead, SalesOfferProfile } from '../../lib/types';
 
 const RESEARCH_REPORT_STORAGE_KEY = 'kova_sales_complete_research_v1';
 
 interface SalesResearchLabPanelProps {
+  llmConfig?: LlmRuntimeConfig;
   offer: SalesOfferProfile;
   existingLeads: SalesLead[];
   userEmail?: string;
@@ -79,6 +84,7 @@ function loadStoredReport(): CompleteMarketResearchReport | null {
 }
 
 export function SalesResearchLabPanel({
+  llmConfig,
   offer,
   existingLeads,
   userEmail,
@@ -92,6 +98,12 @@ export function SalesResearchLabPanel({
   onImportResearchedCompanies,
   onNotify,
 }: SalesResearchLabPanelProps) {
+  const isLocalLlmActive = Boolean(
+    llmConfig && llmConfig.engine === 'local_llm' && llmConfig.model?.trim(),
+  );
+  const localEngineDisplay =
+    isLocalLlmActive && llmConfig ? `${llmConfig.provider} · ${llmConfig.model}` : '';
+
   const hasRealUserOfferName =
     Boolean(offer.productName?.trim()) && !/^your product/i.test(offer.productName.trim());
   const [platformName, setPlatformName] = useState(
@@ -118,6 +130,7 @@ export function SalesResearchLabPanel({
 
   const [report, setReport] = useState<CompleteMarketResearchReport | null>(() => loadStoredReport());
   const [runningResearch, setRunningResearch] = useState(false);
+  const [researchStageLabel, setResearchStageLabel] = useState('');
 
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
   const [chosenEmailByCompany, setChosenEmailByCompany] = useState<Record<string, string>>({});
@@ -210,39 +223,108 @@ export function SalesResearchLabPanel({
     }
 
     setRunningResearch(true);
+    setResearchStageLabel('');
     setSentStatusByCompany({});
+
+    const resolvedPlatformName =
+      platformName.trim() ||
+      (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.platformName : offer.productName || 'Your Brand');
+    const resolvedPlatformUrl =
+      platformUrl.trim() ||
+      (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.platformUrl : offer.productUrl || '');
+    const resolvedSenderName =
+      offer.senderName ||
+      (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.senderName : 'Partnerships Team');
+    const resolvedSenderRole =
+      offer.senderRole ||
+      (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.senderRole : 'Partnerships');
+    const resolvedValueProp =
+      offer.valueProposition ||
+      (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.valueProposition : '');
+    const resolvedPartnershipOffer = isOwnerAccount
+      ? BHARATBAZARO_PARTNERSHIP_PRESET.partnershipOffer
+      : offer.valueProposition || '';
+    const resolvedGeo = geography.trim() || 'India';
 
     try {
       const idToken = await getFirebaseIdToken();
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (idToken) headers.Authorization = `Bearer ${idToken}`;
 
+      let usedLocalModel = false;
+      let preDiscoveredCompanies:
+        | Array<{
+            companyName: string;
+            websiteUrl: string;
+            category: string;
+            heroProducts: string[];
+            marketplacePresence: string;
+            whyTarget: string;
+            idealContactRole: string;
+            partnershipAngle: string;
+            searchEmails: string[];
+            contactPageUrl?: string;
+          }>
+        | undefined;
+      let executiveSummaryOverride: string | undefined;
+      let productOpportunitiesOverride: CompleteMarketResearchReport['productOpportunities'] | undefined;
+
+      if (isLocalLlmActive && llmConfig) {
+        setResearchStageLabel(`Researching products & brands with Local ${localEngineDisplay}...`);
+        const localRes = await runLocalSalesSellerDiscovery({
+          config: llmConfig,
+          categoryQuery: effectiveQuery,
+          geography: resolvedGeo,
+          platformName: resolvedPlatformName,
+          platformUrl: resolvedPlatformUrl,
+          partnershipOffer: resolvedPartnershipOffer,
+          targetCount,
+          excludeDomains: contactedDomains,
+          includeOpportunities: true,
+        });
+        if (localRes.ok && localRes.sellers.length > 0) {
+          usedLocalModel = true;
+          executiveSummaryOverride = localRes.executiveSummary;
+          productOpportunitiesOverride = localRes.productOpportunities;
+          preDiscoveredCompanies = localRes.sellers.map((s) => ({
+            companyName: s.companyName,
+            websiteUrl: s.websiteUrl,
+            category: s.category,
+            heroProducts: s.heroProducts,
+            marketplacePresence: s.marketplacePresence,
+            whyTarget: s.whyTarget,
+            idealContactRole: s.idealContactRole,
+            partnershipAngle: s.partnershipAngle,
+            searchEmails: s.searchEmails,
+            contactPageUrl: s.contactPageUrl,
+          }));
+        }
+      }
+
+      setResearchStageLabel(
+        usedLocalModel
+          ? 'Crawling brand websites for all verified emails...'
+          : 'Researching products, crawling sites & ranking all emails...',
+      );
+
       const res = await fetch('/api/sales/research/complete', {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          platformName:
-            platformName.trim() ||
-            (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.platformName : offer.productName || 'Your Brand'),
-          platformUrl:
-            platformUrl.trim() ||
-            (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.platformUrl : offer.productUrl || ''),
-          senderName:
-            offer.senderName ||
-            (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.senderName : 'Partnerships Team'),
-          senderRole:
-            offer.senderRole ||
-            (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.senderRole : 'Partnerships'),
-          valueProposition:
-            offer.valueProposition ||
-            (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.valueProposition : ''),
-          partnershipOffer: isOwnerAccount
-            ? BHARATBAZARO_PARTNERSHIP_PRESET.partnershipOffer
-            : offer.valueProposition || '',
+          platformName: resolvedPlatformName,
+          platformUrl: resolvedPlatformUrl,
+          senderName: resolvedSenderName,
+          senderRole: resolvedSenderRole,
+          valueProposition: resolvedValueProp,
+          partnershipOffer: resolvedPartnershipOffer,
           nicheQuery: effectiveQuery,
-          geography: geography.trim() || 'India',
+          geography: resolvedGeo,
           targetCount,
           excludeDomains: contactedDomains,
+          preDiscoveredCompanies,
+          executiveSummaryOverride,
+          productOpportunitiesOverride,
+          skipAiDrafts: usedLocalModel,
         }),
       });
 
@@ -256,18 +338,53 @@ export function SalesResearchLabPanel({
         const msg =
           data?.error ||
           (res.status === 504
-            ? 'Research timed out on the server (HTTP 504). Try lowering Target Companies to 5 and run again.'
+            ? 'Research timed out on the server (HTTP 504). Try lowering Target Companies to 5 or enable Local Ollama and run again.'
             : `Research failed (HTTP ${res.status}): ${rawText.replace(/<[^>]+>/g, ' ').trim().slice(0, 140) || 'Please try again.'}`);
         onNotify({ ok: false, text: msg });
         return;
       }
 
-      setReport(data.report);
-      const firstWithEmail = data.report.companies.find((c) => c.allEmails.length > 0);
-      setExpandedCompanyId(firstWithEmail?.id ?? data.report.companies[0]?.id ?? null);
+      let finalReport = data.report;
+
+      if (usedLocalModel && llmConfig && finalReport.companies.length > 0) {
+        setResearchStageLabel(`Drafting tailored pitches with Local ${localEngineDisplay}...`);
+        const localDrafts = await runLocalSalesPitchDrafting({
+          config: llmConfig,
+          sellers: finalReport.companies.map((c) => ({
+            domain: c.domain,
+            companyName: c.companyName,
+            category: c.category,
+            heroProducts: c.heroProducts,
+            marketplaceSignal: c.marketplacePresence,
+          })),
+          autopilotConfig: {
+            platformName: resolvedPlatformName,
+            platformUrl: resolvedPlatformUrl,
+            senderName: resolvedSenderName,
+            senderRole: resolvedSenderRole,
+            valueProposition: resolvedValueProp,
+            partnershipOffer: resolvedPartnershipOffer,
+          },
+        });
+        if (localDrafts.size > 0) {
+          finalReport = {
+            ...finalReport,
+            companies: finalReport.companies.map((c) => {
+              const custom = localDrafts.get(c.domain.toLowerCase().replace(/^www\./, ''));
+              return custom
+                ? { ...c, pitchSubject: custom.subject, pitchBody: custom.body }
+                : c;
+            }),
+          };
+        }
+      }
+
+      setReport(finalReport);
+      const firstWithEmail = finalReport.companies.find((c) => c.allEmails.length > 0);
+      setExpandedCompanyId(firstWithEmail?.id ?? finalReport.companies[0]?.id ?? null);
       onNotify({
         ok: true,
-        text: `Research complete: identified ${data.report.productOpportunities.length} winning product categories, ${data.report.totalCompaniesFound} target brands, and ${data.report.totalVerifiedEmailsFound} verified business emails.`,
+        text: `Research complete${usedLocalModel ? ` (Local ${localEngineDisplay} + Live Crawler)` : ''}: identified ${finalReport.productOpportunities.length} winning product categories, ${finalReport.totalCompaniesFound} target brands, and ${finalReport.totalVerifiedEmailsFound} verified business emails.`,
       });
     } catch (err) {
       onNotify({
@@ -276,6 +393,7 @@ export function SalesResearchLabPanel({
       });
     } finally {
       setRunningResearch(false);
+      setResearchStageLabel('');
     }
   };
 
@@ -564,17 +682,27 @@ export function SalesResearchLabPanel({
         </label>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div className="text-xs text-slate-500 dark:text-slate-400">
-            Outbound Mail Channel:{' '}
-            <strong className="text-slate-900 dark:text-slate-100">
-              {serverMailConfigured
-                ? serverMailFromAddress
-                  ? `${serverMailFromAddress} · ${serverMailLabel || 'Custom Email'}`
-                  : serverMailLabel || 'Custom Email Ready'
-                : gmailConnected
-                  ? `Connected Gmail (${userEmail || 'Ready'})`
-                  : 'Configure Custom Email or Connect Gmail above'}
-            </strong>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+            <span>
+              Outbound Mail Channel:{' '}
+              <strong className="text-slate-900 dark:text-slate-100">
+                {serverMailConfigured
+                  ? serverMailFromAddress
+                    ? `${serverMailFromAddress} · ${serverMailLabel || 'Custom Email'}`
+                    : serverMailLabel || 'Custom Email Ready'
+                  : gmailConnected
+                    ? `Connected Gmail (${userEmail || 'Ready'})`
+                    : 'Configure Custom Email or Connect Gmail above'}
+              </strong>
+            </span>
+            <span>
+              AI Engine:{' '}
+              <strong className="text-slate-900 dark:text-slate-100">
+                {isLocalLlmActive
+                  ? `Local (${localEngineDisplay}) + Live Crawler`
+                  : 'Cloud Search + Live Crawler'}
+              </strong>
+            </span>
           </div>
           <button
             type="button"
@@ -588,7 +716,7 @@ export function SalesResearchLabPanel({
               <Search className="w-3.5 h-3.5" aria-hidden="true" />
             )}
             {runningResearch
-              ? 'Researching Products, Crawling Sites & Ranking All Emails...'
+              ? researchStageLabel || 'Researching Products, Crawling Sites & Ranking All Emails...'
               : 'Run Complete Research & Find All Emails'}
           </button>
         </div>

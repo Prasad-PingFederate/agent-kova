@@ -51,6 +51,7 @@ import type { SalesMailStatus } from '../lib/salesMailEngine';
 import type {
   AutomationCadence,
   DiscoveredBusinessEmail,
+  LlmRuntimeConfig,
   SalesEmailLogEntry,
   SalesLead,
   SalesOfferProfile,
@@ -83,6 +84,7 @@ const LEGACY_OFFER_KEY = 'kova_sales_offer_v1';
 const LEGACY_LEADS_KEY = 'kova_sales_leads_v1';
 
 interface SalesAgentViewProps {
+  llmConfig?: LlmRuntimeConfig;
   googleAccessToken?: string | null;
   userEmail?: string;
   authDomainIssue?: FormattedAuthError | null;
@@ -181,6 +183,7 @@ function stageTextClass(stage: SalesStage): string {
 }
 
 export function SalesAgentView({
+  llmConfig,
   googleAccessToken,
   userEmail,
   authDomainIssue,
@@ -1970,6 +1973,7 @@ export function SalesAgentView({
 
           {activeTab === 'market_research' && (
             <SalesResearchLabPanel
+              llmConfig={llmConfig}
               offer={offer}
               existingLeads={leads}
               userEmail={userEmail}
@@ -2108,6 +2112,7 @@ export function SalesAgentView({
 
           {activeTab === 'autopilot' && (
             <SalesAutopilotPanel
+              llmConfig={llmConfig}
               offer={offer}
               existingLeads={leads}
               userEmail={userEmail}

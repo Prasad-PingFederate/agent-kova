@@ -67,6 +67,19 @@ interface RawResearchedCompany {
   contactPageUrl?: string;
 }
 
+export interface PreDiscoveredResearchCompanyInput {
+  companyName: string;
+  websiteUrl: string;
+  category?: string;
+  heroProducts?: string[];
+  marketplacePresence?: string;
+  whyTarget?: string;
+  idealContactRole?: string;
+  partnershipAngle?: string;
+  searchEmails?: string[];
+  contactPageUrl?: string;
+}
+
 export interface CompleteResearchInput {
   platformName?: string;
   platformUrl?: string;
@@ -78,6 +91,85 @@ export interface CompleteResearchInput {
   geography?: string;
   targetCount?: number;
   excludeDomains?: string[];
+  preDiscoveredCompanies?: PreDiscoveredResearchCompanyInput[];
+  executiveSummaryOverride?: string;
+  productOpportunitiesOverride?: ProductCategoryOpportunity[];
+  skipAiDrafts?: boolean;
+}
+
+async function withResearchDeadline<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(
+            new Error(
+              `${label} exceeded ${Math.round(ms / 1000)}s limit. Keep Local Ollama active or reduce Target Companies to 5 and retry.`,
+            ),
+          );
+        }, ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function normalizePreDiscoveredCompanies(
+  rawList: PreDiscoveredResearchCompanyInput[] | undefined,
+  nicheQuery: string,
+  platformUrl: string,
+): RawResearchedCompany[] {
+  if (!Array.isArray(rawList) || rawList.length === 0) return [];
+  const deduped = new Map<string, RawResearchedCompany>();
+  for (const item of rawList.slice(0, 20)) {
+    const companyName = String(item?.companyName ?? '').trim().slice(0, 120);
+    const checked = validatePublicWebsiteUrl(String(item?.websiteUrl ?? ''));
+    if (!companyName || !checked.ok) continue;
+    const domain = checked.domain.toLowerCase();
+    if (
+      EXCLUDED_MARKETPLACE_DOMAINS.has(domain) ||
+      Array.from(EXCLUDED_MARKETPLACE_DOMAINS).some((blocked) => domain.endsWith(`.${blocked}`))
+    ) {
+      continue;
+    }
+    if (deduped.has(domain)) continue;
+
+    const searchEmails = Array.isArray(item?.searchEmails)
+      ? item.searchEmails.map((e) => sanitizeEmailAddress(String(e ?? ''))).filter(Boolean)
+      : [];
+    const contactPageChecked = validatePublicWebsiteUrl(String(item?.contactPageUrl ?? ''));
+    const heroProducts = Array.isArray(item?.heroProducts)
+      ? item.heroProducts.map((p) => String(p ?? '').trim().slice(0, 70)).filter(Boolean).slice(0, 5)
+      : [];
+
+    deduped.set(domain, {
+      companyName,
+      websiteUrl: checked.url,
+      domain,
+      category: String(item?.category ?? nicheQuery).trim().slice(0, 90) || nicheQuery,
+      heroProducts: heroProducts.length > 0 ? heroProducts : [String(item?.category ?? 'Online Products').slice(0, 60)],
+      marketplacePresence: String(item?.marketplacePresence ?? 'Online D2C & Amazon India seller')
+        .trim()
+        .slice(0, 220),
+      whyTarget: String(item?.whyTarget ?? 'Strong fit for direct product link promotion and deal discovery')
+        .trim()
+        .slice(0, 260),
+      idealContactRole: String(item?.idealContactRole ?? 'Brand Partnerships / Marketing Manager')
+        .trim()
+        .slice(0, 100),
+      partnershipAngle: String(
+        item?.partnershipAngle ?? `Feature their bestselling product links directly on ${platformUrl}`,
+      )
+        .trim()
+        .slice(0, 240),
+      searchEmails,
+      contactPageUrl: contactPageChecked.ok ? contactPageChecked.url : undefined,
+    });
+  }
+  return Array.from(deduped.values());
 }
 
 async function discoverMarketStrategyAndCompanies(params: {
@@ -96,7 +188,7 @@ async function discoverMarketStrategyAndCompanies(params: {
   assertWithinBudget();
   const ai = getGeminiClient();
 
-  const requestCount = Math.min(14, Math.max(params.targetCount + 3, 8));
+  const requestCount = Math.min(12, Math.max(params.targetCount + 2, 6));
   const excludeList = params.excludeDomains.slice(0, 35).join(', ');
 
   const prompt = [
@@ -148,16 +240,20 @@ async function discoverMarketStrategyAndCompanies(params: {
     .filter(Boolean)
     .join('\n');
 
-  const response = await ai.models.generateContent({
-    model: PRIMARY_FREE_MODEL,
-    contents: prompt,
-    config: {
-      systemInstruction:
-        'You are a B2B market research analyst discovering real, verifiable brands, product categories, and public business emails via live Google Search. Return ONLY strict valid JSON.',
-      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      tools: [{ googleSearch: {} }],
-    },
-  });
+  const response = await withResearchDeadline(
+    ai.models.generateContent({
+      model: PRIMARY_FREE_MODEL,
+      contents: prompt,
+      config: {
+        systemInstruction:
+          'You are a B2B market research analyst discovering real, verifiable brands, product categories, and public business emails via live Google Search. Return ONLY strict valid JSON.',
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        tools: [{ googleSearch: {} }],
+      },
+    }),
+    22_000,
+    'Market research discovery',
+  );
 
   const usage = extractUsageMetadata(response);
   recordGeminiUsage({
@@ -271,6 +367,7 @@ async function draftResearchedCompanyPitchesBatch(params: {
     primaryEmailRole: string;
   }>;
   config: ReturnType<typeof normalizeAutopilotConfig>;
+  skipAi?: boolean;
 }): Promise<Map<string, { subject: string; body: string }>> {
   const drafts = new Map<string, { subject: string; body: string }>();
   for (const c of params.companies) {
@@ -283,7 +380,7 @@ async function draftResearchedCompanyPitchesBatch(params: {
       }),
     );
   }
-  if (params.companies.length === 0) return drafts;
+  if (params.companies.length === 0 || params.skipAi) return drafts;
 
   try {
     assertWithinBudget();
@@ -312,14 +409,18 @@ async function draftResearchedCompanyPitchesBatch(params: {
       '- Return ONLY strict JSON: { "drafts": [ { "domain": "...", "subject": "...", "body": "..." } ] }',
     ].join('\n');
 
-    const response = await ai.models.generateContent({
-      model: PRIMARY_FREE_MODEL,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      },
-    });
+    const response = await withResearchDeadline(
+      ai.models.generateContent({
+        model: PRIMARY_FREE_MODEL,
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      }),
+      10_000,
+      'Research pitch drafting',
+    );
 
     const usage = extractUsageMetadata(response);
     recordGeminiUsage({
@@ -372,16 +473,32 @@ export async function runCompleteSellerResearch(
     ? input.excludeDomains.map((d) => String(d ?? '').trim().toLowerCase()).filter(Boolean)
     : [];
 
-  // Phase 1: Discover best product categories & target seller brands via Google Search
-  const discovery = await discoverMarketStrategyAndCompanies({
-    platformName: config.platformName,
-    platformUrl: config.platformUrl,
-    partnershipOffer: config.partnershipOffer,
+  // Phase 1: Use Local-LLM pre-discovered companies when provided, otherwise run deadline-capped Google Search
+  const preDiscovered = normalizePreDiscoveredCompanies(
+    input.preDiscoveredCompanies,
     nicheQuery,
-    geography: config.geography,
-    targetCount,
-    excludeDomains,
-  });
+    config.platformUrl,
+  );
+  const discovery =
+    preDiscovered.length > 0
+      ? {
+          executiveSummary:
+            (input.executiveSummaryOverride ?? '').trim().slice(0, 600) ||
+            `Local AI selected ${preDiscovered.length} high-fit ${config.geography} D2C and Amazon.in brands for ${config.platformName}; live website crawling verified their public partnership and business emails.`,
+          productOpportunities: Array.isArray(input.productOpportunitiesOverride)
+            ? input.productOpportunitiesOverride.slice(0, 6)
+            : [],
+          companies: preDiscovered,
+        }
+      : await discoverMarketStrategyAndCompanies({
+          platformName: config.platformName,
+          platformUrl: config.platformUrl,
+          partnershipOffer: config.partnershipOffer,
+          nicheQuery,
+          geography: config.geography,
+          targetCount,
+          excludeDomains,
+        });
 
   // Phase 2: Crawl every discovered company's official website & partnership/contact pages in parallel
   const crawlPool = discovery.companies.slice(0, Math.min(discovery.companies.length, targetCount + 2));
@@ -403,9 +520,10 @@ export async function runCompleteSellerResearch(
       const crawlWork = (async () => {
         try {
           const crawl = await crawlCompanyBusinessEmails(company.websiteUrl, {
-            homeTimeoutMs: 3600,
-            subpageTimeoutMs: 2600,
-            maxSubpages: 3,
+            homeTimeoutMs: 2600,
+            subpageTimeoutMs: 1800,
+            maxSubpages: 2,
+            stopOnFirstEmail: true,
           });
           const mergedCandidates: RawEmailCandidate[] = [
             ...crawl.emails.map((e) => ({
@@ -427,7 +545,7 @@ export async function runCompleteSellerResearch(
       })();
 
       const timeoutGuard = new Promise<typeof fallback>((resolve) =>
-        setTimeout(() => resolve(fallback), 6800),
+        setTimeout(() => resolve(fallback), 5000),
       );
       return Promise.race([crawlWork, timeoutGuard]);
     }),
@@ -465,7 +583,8 @@ export async function runCompleteSellerResearch(
     .sort((a, b) => b.fitScore - a.fitScore)
     .slice(0, targetCount);
 
-  // Phase 3: Draft personalized emails for all researched companies in ONE batched call
+  // Phase 3: Draft personalized emails (skip Gemini if Local LLM will draft or elapsed time is tight)
+  const skipAiDrafts = input.skipAiDrafts === true || Date.now() - startedAt > 30_000;
   const draftsByDomain = await draftResearchedCompanyPitchesBatch({
     companies: scoredRows.map((r) => ({
       domain: r.company.domain,
@@ -476,6 +595,7 @@ export async function runCompleteSellerResearch(
       primaryEmailRole: r.primaryEmailRole,
     })),
     config,
+    skipAi: skipAiDrafts,
   });
 
   const companies: ResearchedTargetCompany[] = scoredRows.map((r, idx) => {

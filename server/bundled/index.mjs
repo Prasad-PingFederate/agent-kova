@@ -1,6 +1,6 @@
 // server/app.ts
 import "dotenv/config";
-import crypto3 from "crypto";
+import crypto4 from "crypto";
 import express from "express";
 import { ThinkingLevel as ThinkingLevel10 } from "@google/genai";
 
@@ -1336,6 +1336,10 @@ function describeToolStartAction(toolName, args) {
   }
 }
 
+// server/webReader.ts
+import dns2 from "node:dns/promises";
+import net2 from "node:net";
+
 // src/lib/salesEngine.ts
 var SALES_STAGES = [
   { id: "new", label: "New Lead" },
@@ -1760,119 +1764,6 @@ function normalizeCallPlaybook(raw) {
   };
 }
 
-// server/webReader.ts
-function decodeHtmlEntities(text) {
-  return text.replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&#(\d+);/g, (_m, dec) => {
-    const code = Number(dec);
-    return Number.isFinite(code) && code > 0 && code < 1114111 ? String.fromCodePoint(code) : "";
-  });
-}
-function stripTags(html) {
-  return decodeHtmlEntities(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
-}
-function extractStructuredWebpage(html, baseUrl) {
-  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  const title = titleMatch ? stripTags(titleMatch[1]).slice(0, 200) : baseUrl;
-  const metaDescMatch = html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i) ?? html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+name=["']description["']/i);
-  const description = metaDescMatch ? decodeHtmlEntities(metaDescMatch[1]).trim().slice(0, 400) : "";
-  const headings = [];
-  const headingRegex = /<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi;
-  let hm;
-  while ((hm = headingRegex.exec(html)) !== null && headings.length < 25) {
-    const clean = stripTags(hm[1]);
-    if (clean && !headings.includes(clean)) {
-      headings.push(clean.slice(0, 180));
-    }
-  }
-  const links = [];
-  const seenHref = /* @__PURE__ */ new Set();
-  const linkRegex = /<a\b[^>]*href=["']([^"'#][^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
-  let lm;
-  while ((lm = linkRegex.exec(html)) !== null && links.length < 40) {
-    const rawHref = lm[1].trim();
-    const label = stripTags(lm[2]).slice(0, 120);
-    if (!label || /^(javascript|mailto|tel):/i.test(rawHref)) continue;
-    try {
-      const resolved = new URL(rawHref, baseUrl).toString();
-      if (!/^https?:\/\//i.test(resolved) || seenHref.has(resolved)) continue;
-      seenHref.add(resolved);
-      links.push({ text: label, href: resolved });
-    } catch {
-    }
-  }
-  const cleanedBody = html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<noscript[\s\S]*?<\/noscript>/gi, " ").replace(/<\/(p|div|li|tr|h[1-6]|section|article|br)>/gi, "\n").replace(/<[^>]+>/g, " ");
-  const textContent = decodeHtmlEntities(cleanedBody).split(/\r?\n/).map((line) => line.replace(/[ \t]+/g, " ").trim()).filter((line) => line.length > 0).join("\n").slice(0, 14e3);
-  const wordCount = textContent ? textContent.split(/\s+/).filter(Boolean).length : 0;
-  return {
-    url: baseUrl,
-    title,
-    description,
-    headings,
-    links,
-    textContent,
-    wordCount
-  };
-}
-async function extractPublicWebpage(rawUrl) {
-  const checked = validatePublicWebsiteUrl(rawUrl);
-  if (!checked.ok) {
-    throw new Error(checked.error || "Enter a valid public https:// URL.");
-  }
-  const safeUrl = checked.url;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12e3);
-  try {
-    const res = await fetch(safeUrl, {
-      method: "GET",
-      redirect: "follow",
-      signal: controller.signal,
-      headers: {
-        "User-Agent": "KovaWebReader/1.0 (+https://agentkova.com)",
-        Accept: "text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.5"
-      }
-    });
-    clearTimeout(timer);
-    const finalCheck = validatePublicWebsiteUrl(res.url || safeUrl);
-    if (!finalCheck.ok) {
-      throw new Error("Redirect target blocked: non-public host.");
-    }
-    const contentType = res.headers.get("content-type") || "";
-    const rawText = (await res.text()).slice(0, 15e5);
-    if (!res.ok) {
-      throw new Error(`Website returned HTTP ${res.status} (${res.statusText || "error"}).`);
-    }
-    if (contentType.includes("application/json") || contentType.includes("text/plain")) {
-      const clipped = rawText.slice(0, 14e3);
-      return {
-        url: safeUrl,
-        finalUrl: res.url || safeUrl,
-        statusCode: res.status,
-        title: res.url || safeUrl,
-        description: contentType,
-        headings: [],
-        links: [],
-        textContent: clipped,
-        wordCount: clipped.split(/\s+/).filter(Boolean).length,
-        fetchedAt: (/* @__PURE__ */ new Date()).toISOString()
-      };
-    }
-    const extracted = extractStructuredWebpage(rawText, res.url || safeUrl);
-    return {
-      ...extracted,
-      url: safeUrl,
-      finalUrl: res.url || safeUrl,
-      statusCode: res.status,
-      fetchedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-  } catch (err) {
-    clearTimeout(timer);
-    if (err instanceof Error && err.name === "AbortError") {
-      throw new Error("Website request timed out after 12 seconds.");
-    }
-    throw err;
-  }
-}
-
 // server/secretsProxy.ts
 import dns from "node:dns/promises";
 import net from "node:net";
@@ -2027,14 +1918,67 @@ var RESERVED_SYSTEM_ENV_NAMES = /* @__PURE__ */ new Set([
   "GOOGLE_APPLICATION_CREDENTIALS",
   "FIREBASE_CONFIG",
   "SESSION_SECRET",
-  "JWT_SECRET"
+  "JWT_SECRET",
+  // Internal platform mail, telecom, cron, auth & vault secrets MUST NEVER be proxied to arbitrary URLs
+  "BREVO_API_KEY",
+  "RESEND_API_KEY",
+  "SMTP_HOST",
+  "SMTP_PORT",
+  "SMTP_USER",
+  "SMTP_PASS",
+  "SMTP_FROM",
+  "IMAP_HOST",
+  "IMAP_PORT",
+  "IMAP_USER",
+  "IMAP_PASS",
+  "TELNYX_API_KEY",
+  "TELNYX_CONNECTION_ID",
+  "TELNYX_FROM_NUMBER",
+  "PLIVO_AUTH_ID",
+  "PLIVO_AUTH_TOKEN",
+  "PLIVO_FROM_NUMBER",
+  "TWILIO_ACCOUNT_SID",
+  "TWILIO_AUTH_TOKEN",
+  "TWILIO_FROM_NUMBER",
+  "CRON_SECRET",
+  "VAULT_MASTER_KEY",
+  "SALES_ROOM_SIGNING_SECRET",
+  "ADMIN_PASSCODE",
+  "VERCEL_OIDC_TOKEN",
+  "VERCEL_TOKEN",
+  "VERCEL_ARTIFACTS_TOKEN"
 ]);
 var KNOWN_ENV_SET = new Set(KNOWN_SECRET_PROVIDERS.map((p) => p.envVar));
+var SECRET_ALLOWED_HOSTS = {
+  GEMINI_API_KEY: ["generativelanguage.googleapis.com", "googleapis.com"],
+  GOOGLE_API_KEY: ["googleapis.com", "generativelanguage.googleapis.com"],
+  OPENAI_API_KEY: ["api.openai.com"],
+  ANTHROPIC_API_KEY: ["api.anthropic.com"],
+  OPENROUTER_API_KEY: ["openrouter.ai"],
+  GROQ_API_KEY: ["api.groq.com"],
+  AWS_BEARER_TOKEN_BEDROCK: ["amazonaws.com"],
+  HF_TOKEN: ["huggingface.co", "api-inference.huggingface.co"],
+  GITHUB_TOKEN: ["api.github.com", "uploads.github.com"],
+  SLACK_BOT_TOKEN: ["slack.com"],
+  NOTION_API_KEY: ["api.notion.com"],
+  STRIPE_SECRET_KEY: ["api.stripe.com"],
+  SERPER_API_KEY: ["google.serper.dev"]
+};
+function isHostAllowedForSecretEnv(secretEnvVar, targetHost) {
+  const key = secretEnvVar.trim();
+  const host = targetHost.trim().toLowerCase().replace(/\.$/, "");
+  if (!host) return false;
+  const allowed = SECRET_ALLOWED_HOSTS[key];
+  if (!allowed) return true;
+  return allowed.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+}
 function isAllowedSecretEnvName(rawName) {
   const name = rawName.trim();
   if (!name || !/^[A-Z][A-Z0-9_]{2,63}$/.test(name)) return false;
   if (RESERVED_SYSTEM_ENV_NAMES.has(name)) return false;
-  if (name.startsWith("VITE_") || name.startsWith("NEXT_PUBLIC_")) return false;
+  if (name.startsWith("VITE_") || name.startsWith("NEXT_PUBLIC_") || name.startsWith("VERCEL_") || name.startsWith("SMTP_") || name.startsWith("IMAP_") || name.startsWith("TWILIO_") || name.startsWith("TELNYX_") || name.startsWith("PLIVO_")) {
+    return false;
+  }
   if (KNOWN_ENV_SET.has(name)) return true;
   if (name.startsWith("KOVA_SECRET_")) return true;
   if (name.endsWith("_API_KEY") || name.endsWith("_ACCESS_TOKEN") || name.endsWith("_BOT_TOKEN")) {
@@ -2205,6 +2149,11 @@ async function executeExternalApiProxy(req) {
   if (requestedEnv) {
     if (!isAllowedSecretEnvName(requestedEnv)) {
       throw new Error(`Secret variable "${requestedEnv}" is not permitted.`);
+    }
+    if (!isHostAllowedForSecretEnv(requestedEnv, initialUrl.hostname)) {
+      throw new Error(
+        `Security block: "${requestedEnv}" is pinned to its official provider API host and cannot be sent to "${initialUrl.hostname}".`
+      );
     }
     const found = process.env[requestedEnv]?.trim();
     const aliasFallback = requestedEnv === "GEMINI_API_KEY" ? process.env.GOOGLE_API_KEY?.trim() : requestedEnv === "GOOGLE_API_KEY" ? process.env.GEMINI_API_KEY?.trim() : "";
@@ -2403,6 +2352,150 @@ async function invokeExternalCloudLlm(input) {
   const data = proxyRes.bodyJson;
   const reply = data?.choices?.[0]?.message?.content?.trim() || proxyRes.bodyText;
   return { providerEnvVar: envVar, modelUsed: model, reply, durationMs: Date.now() - startedAt };
+}
+
+// server/webReader.ts
+function decodeHtmlEntities(text) {
+  return text.replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&#(\d+);/g, (_m, dec) => {
+    const code = Number(dec);
+    return Number.isFinite(code) && code > 0 && code < 1114111 ? String.fromCodePoint(code) : "";
+  });
+}
+function stripTags(html) {
+  return decodeHtmlEntities(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+}
+function extractStructuredWebpage(html, baseUrl) {
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleMatch ? stripTags(titleMatch[1]).slice(0, 200) : baseUrl;
+  const metaDescMatch = html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i) ?? html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+name=["']description["']/i);
+  const description = metaDescMatch ? decodeHtmlEntities(metaDescMatch[1]).trim().slice(0, 400) : "";
+  const headings = [];
+  const headingRegex = /<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi;
+  let hm;
+  while ((hm = headingRegex.exec(html)) !== null && headings.length < 25) {
+    const clean = stripTags(hm[1]);
+    if (clean && !headings.includes(clean)) {
+      headings.push(clean.slice(0, 180));
+    }
+  }
+  const links = [];
+  const seenHref = /* @__PURE__ */ new Set();
+  const linkRegex = /<a\b[^>]*href=["']([^"'#][^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let lm;
+  while ((lm = linkRegex.exec(html)) !== null && links.length < 40) {
+    const rawHref = lm[1].trim();
+    const label = stripTags(lm[2]).slice(0, 120);
+    if (!label || /^(javascript|mailto|tel):/i.test(rawHref)) continue;
+    try {
+      const resolved = new URL(rawHref, baseUrl).toString();
+      if (!/^https?:\/\//i.test(resolved) || seenHref.has(resolved)) continue;
+      seenHref.add(resolved);
+      links.push({ text: label, href: resolved });
+    } catch {
+    }
+  }
+  const cleanedBody = html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<noscript[\s\S]*?<\/noscript>/gi, " ").replace(/<\/(p|div|li|tr|h[1-6]|section|article|br)>/gi, "\n").replace(/<[^>]+>/g, " ");
+  const textContent = decodeHtmlEntities(cleanedBody).split(/\r?\n/).map((line) => line.replace(/[ \t]+/g, " ").trim()).filter((line) => line.length > 0).join("\n").slice(0, 14e3);
+  const wordCount = textContent ? textContent.split(/\s+/).filter(Boolean).length : 0;
+  return {
+    url: baseUrl,
+    title,
+    description,
+    headings,
+    links,
+    textContent,
+    wordCount
+  };
+}
+async function assertDnsPublicWebsiteUrl(rawUrl) {
+  const checked = validatePublicWebsiteUrl(rawUrl);
+  if (!checked.ok) {
+    throw new Error(checked.error || "Enter a valid public https:// URL.");
+  }
+  const parsed = new URL(checked.url);
+  const host = parsed.hostname.toLowerCase();
+  if (net2.isIP(host)) {
+    if (isPrivateOrReservedIp(host)) {
+      throw new Error("Private, loopback, or metadata IP addresses are blocked.");
+    }
+    return checked.url;
+  }
+  const records = await dns2.lookup(host, { all: true }).catch(() => []);
+  if (records.length === 0) {
+    throw new Error(`Could not resolve DNS for "${host}".`);
+  }
+  for (const rec of records) {
+    if (isPrivateOrReservedIp(rec.address)) {
+      throw new Error(`Blocked non-public resolved IP address for "${host}".`);
+    }
+  }
+  return checked.url;
+}
+async function extractPublicWebpage(rawUrl) {
+  let currentUrl = await assertDnsPublicWebsiteUrl(rawUrl);
+  const initialSafeUrl = currentUrl;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12e3);
+  try {
+    let res = null;
+    for (let hop = 0; hop < 4; hop += 1) {
+      res = await fetch(currentUrl, {
+        method: "GET",
+        redirect: "manual",
+        signal: controller.signal,
+        headers: {
+          "User-Agent": "KovaWebReader/1.0 (+https://www.agentkova.com)",
+          Accept: "text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.5"
+        }
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get("location");
+        if (!location) break;
+        const resolvedNext = new URL(location, currentUrl).toString();
+        currentUrl = await assertDnsPublicWebsiteUrl(resolvedNext);
+        continue;
+      }
+      break;
+    }
+    clearTimeout(timer);
+    if (!res) {
+      throw new Error("Website did not return a response.");
+    }
+    const contentType = res.headers.get("content-type") || "";
+    const rawText = (await res.text()).slice(0, 15e5);
+    if (!res.ok) {
+      throw new Error(`Website returned HTTP ${res.status} (${res.statusText || "error"}).`);
+    }
+    if (contentType.includes("application/json") || contentType.includes("text/plain")) {
+      const clipped = rawText.slice(0, 14e3);
+      return {
+        url: initialSafeUrl,
+        finalUrl: currentUrl,
+        statusCode: res.status,
+        title: currentUrl,
+        description: contentType,
+        headings: [],
+        links: [],
+        textContent: clipped,
+        wordCount: clipped.split(/\s+/).filter(Boolean).length,
+        fetchedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+    }
+    const extracted = extractStructuredWebpage(rawText, currentUrl);
+    return {
+      ...extracted,
+      url: initialSafeUrl,
+      finalUrl: currentUrl,
+      statusCode: res.status,
+      fetchedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+  } catch (err) {
+    clearTimeout(timer);
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error("Website request timed out after 12 seconds.");
+    }
+    throw err;
+  }
 }
 
 // src/lib/agentGuardrails.ts
@@ -4393,6 +4486,37 @@ function getEsbuildLoader(filePath) {
 function isTestFilePath(filePath) {
   return /\.(test|spec)\.(ts|tsx|js|mjs)$/i.test(filePath);
 }
+var DISALLOWED_SANDBOX_PATTERNS = [
+  {
+    regex: /\b(?:from\s+['"]|require\s*\(\s*['"]|import\s*\(\s*['"])(?:node:)?(?:fs|fs\/promises|child_process|net|tls|http|https|http2|dgram|dns|os|vm|worker_threads|cluster|inspector|module|perf_hooks|v8|repl)['"]/i,
+    reason: "Direct filesystem, network, OS, and subprocess Node modules are disabled in the sandbox."
+  },
+  {
+    regex: /\bprocess\s*\.\s*(?:binding|dlopen|mainModule|kill|chdir|setuid|setgid)\b/,
+    reason: "Low-level process manipulation is disabled in the sandbox."
+  },
+  {
+    regex: /\b(?:globalThis\.)?fetch\s*\(/,
+    reason: "Outbound network fetch calls are disabled in the offline code test sandbox."
+  }
+];
+function scanSandboxSourceForUnsafeApis(files) {
+  const issues = [];
+  for (const file of files) {
+    if (!/\.(ts|tsx|js|jsx|mjs|cjs)$/i.test(file.path)) continue;
+    for (const rule of DISALLOWED_SANDBOX_PATTERNS) {
+      if (rule.regex.test(file.content)) {
+        issues.push({
+          path: file.path,
+          line: 1,
+          column: 1,
+          message: `Sandbox security policy: ${rule.reason}`
+        });
+      }
+    }
+  }
+  return issues;
+}
 async function verifyProjectInSandbox(rawFiles, options = {}) {
   const startedAt = Date.now();
   const diagnostics = [];
@@ -4469,6 +4593,8 @@ async function verifyProjectInSandbox(rawFiles, options = {}) {
     }
     normalizedFiles.push({ path: safePath, content });
   }
+  const securityDiagnostics = scanSandboxSourceForUnsafeApis(normalizedFiles);
+  diagnostics.push(...securityDiagnostics);
   if (diagnostics.length > 0) {
     return {
       ok: false,
@@ -4480,7 +4606,7 @@ async function verifyProjectInSandbox(rawFiles, options = {}) {
       diagnostics,
       stdout: "",
       stderr: diagnostics.map((d) => `${d.path}:${d.line}:${d.column} ${d.message}`).join("\n"),
-      summary: `Blocked by ${diagnostics.length} path/validation error(s).`
+      summary: `Blocked by ${diagnostics.length} path/security validation error(s).`
     };
   }
   for (const file of normalizedFiles) {
@@ -4630,11 +4756,21 @@ async function verifyProjectInSandbox(rawFiles, options = {}) {
       TZ: "UTC"
     };
     try {
+      const nodeMajor = Number(process.versions.node.split(".")[0]) || 0;
+      const realRoot = fs2.realpathSync(resolvedRoot);
+      const runnerPath = path2.join(realRoot, "__kova_compiled__", "__kova_runner__.mjs");
+      const runnerImports = compiledEntryPaths.map((p) => {
+        const rel = path2.relative(path2.dirname(runnerPath), p).replace(/\\/g, "/");
+        return `import ${JSON.stringify(rel.startsWith(".") ? rel : `./${rel}`)};`;
+      }).join("\n");
+      fs2.writeFileSync(runnerPath, `${runnerImports}
+`, "utf8");
+      const execArgs = nodeMajor >= 22 ? ["--permission", `--allow-fs-read=${realRoot}`, runnerPath] : ["--test", ...compiledEntryPaths];
       const { stdout, stderr } = await execFileAsync(
         process.execPath,
-        ["--test", ...compiledEntryPaths],
+        execArgs,
         {
-          cwd: resolvedRoot,
+          cwd: realRoot,
           timeout: TEST_EXEC_TIMEOUT_MS,
           maxBuffer: TEST_MAX_BUFFER_BYTES,
           env: cleanEnv
@@ -6272,8 +6408,8 @@ ${prompt}`;
 import { ThinkingLevel as ThinkingLevel4 } from "@google/genai";
 
 // server/salesEmailFinder.ts
-import dns2 from "node:dns/promises";
-import net2 from "node:net";
+import dns3 from "node:dns/promises";
+import net3 from "node:net";
 async function assertPublicDnsHost(rawUrl) {
   const checked = validatePublicWebsiteUrl(rawUrl);
   if (!checked.ok) {
@@ -6281,13 +6417,16 @@ async function assertPublicDnsHost(rawUrl) {
   }
   const parsed = new URL(checked.url);
   const host = parsed.hostname.toLowerCase();
-  if (net2.isIP(host)) {
+  if (net3.isIP(host)) {
     if (isPrivateOrReservedIp(host)) {
       throw new Error("Private or reserved IP addresses are blocked.");
     }
     return { url: checked.url, domain: checked.domain };
   }
-  const records = await dns2.lookup(host, { all: true }).catch(() => []);
+  const records = await Promise.race([
+    dns3.lookup(host, { all: true }).catch(() => []),
+    new Promise((resolve) => setTimeout(() => resolve([]), 2500))
+  ]);
   if (records.length === 0) {
     throw new Error(`Could not resolve public domain "${host}".`);
   }
@@ -6299,29 +6438,38 @@ async function assertPublicDnsHost(rawUrl) {
   return { url: checked.url, domain: checked.domain };
 }
 async function fetchPublicHtmlSafely(rawUrl, timeoutMs = 7e3) {
-  const safe = await assertPublicDnsHost(rawUrl);
+  let currentUrl = (await assertPublicDnsHost(rawUrl)).url;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(safe.url, {
-      method: "GET",
-      redirect: "follow",
-      signal: controller.signal,
-      headers: {
-        "User-Agent": "KovaSalesCrawler/1.0 (+https://www.agentkova.com)",
-        Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5"
+    let res = null;
+    for (let hop = 0; hop < 4; hop += 1) {
+      res = await fetch(currentUrl, {
+        method: "GET",
+        redirect: "manual",
+        signal: controller.signal,
+        headers: {
+          "User-Agent": "KovaSalesCrawler/1.0 (+https://www.agentkova.com)",
+          Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5"
+        }
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get("location");
+        if (!location) break;
+        const nextUrl = new URL(location, currentUrl).toString();
+        currentUrl = (await assertPublicDnsHost(nextUrl)).url;
+        continue;
       }
-    });
+      break;
+    }
     clearTimeout(timer);
-    if (!res.ok) return null;
-    const finalUrl = res.url || safe.url;
-    await assertPublicDnsHost(finalUrl);
+    if (!res || !res.ok) return null;
     const contentType = (res.headers.get("content-type") || "").toLowerCase();
     if (!contentType.includes("text/html") && !contentType.includes("application/xhtml") && !contentType.includes("text/plain")) {
       return null;
     }
     const html = (await res.text()).slice(0, 5e5);
-    return { finalUrl, html };
+    return { finalUrl: currentUrl, html };
   } catch {
     clearTimeout(timer);
     return null;
@@ -6346,6 +6494,7 @@ async function crawlCompanyBusinessEmails(rawWebsiteUrl, options) {
   const homeTimeoutMs = options?.homeTimeoutMs ?? 7500;
   const subpageTimeoutMs = options?.subpageTimeoutMs ?? 6e3;
   const maxSubpages = options?.maxSubpages ?? 3;
+  const stopOnFirstEmail = options?.stopOnFirstEmail === true;
   const mergeList = (list) => {
     for (const item of list) {
       const prev = mergedMap.get(item.email);
@@ -6361,16 +6510,18 @@ async function crawlCompanyBusinessEmails(rawWebsiteUrl, options) {
     mergeList(extractBusinessEmailsFromHtml(home.html, home.finalUrl, safe.domain));
     const subpages = discoverContactSubpageUrls(home.html, home.finalUrl).slice(0, maxSubpages);
     contactPageUrl = subpages.find((u) => /contact/i.test(u)) || subpages[0];
-    const subResults = await Promise.all(
-      subpages.map((pageUrl) => fetchPublicHtmlSafely(pageUrl, subpageTimeoutMs))
-    );
-    for (const page of subResults) {
-      if (!page) continue;
-      crawledPages.push(page.finalUrl);
-      if (!contactPageUrl && /contact/i.test(page.finalUrl)) {
-        contactPageUrl = page.finalUrl;
+    if (!stopOnFirstEmail || mergedMap.size === 0) {
+      const subResults = await Promise.all(
+        subpages.map((pageUrl) => fetchPublicHtmlSafely(pageUrl, subpageTimeoutMs))
+      );
+      for (const page of subResults) {
+        if (!page) continue;
+        crawledPages.push(page.finalUrl);
+        if (!contactPageUrl && /contact/i.test(page.finalUrl)) {
+          contactPageUrl = page.finalUrl;
+        }
+        mergeList(extractBusinessEmailsFromHtml(page.html, page.finalUrl, safe.domain));
       }
-      mergeList(extractBusinessEmailsFromHtml(page.html, page.finalUrl, safe.domain));
     }
   }
   return {
@@ -7099,7 +7250,7 @@ ${wrappedReply}`,
 }
 
 // server/salesAccessGuard.ts
-import crypto from "node:crypto";
+import crypto2 from "node:crypto";
 import fs3 from "node:fs";
 import path3 from "node:path";
 
@@ -7148,6 +7299,196 @@ function extractBearerToken(authorizationHeader) {
   if (!/^Bearer\s+/i.test(trimmed)) return null;
   const token = trimmed.replace(/^Bearer\s+/i, "").trim();
   return token.length >= 20 ? token : null;
+}
+
+// server/cryptoSecurity.ts
+import crypto from "node:crypto";
+var EPHEMERAL_PROCESS_KEY = crypto.randomBytes(32);
+function resolveMasterKeyMaterial() {
+  const configured = (process.env.VAULT_MASTER_KEY ?? "").trim();
+  if (configured.length >= 16) {
+    return crypto.createHash("sha256").update(configured, "utf8").digest();
+  }
+  const roomFallback = (process.env.SALES_ROOM_SIGNING_SECRET ?? "").trim();
+  if (roomFallback.length >= 16) {
+    return crypto.createHash("sha256").update(roomFallback, "utf8").digest();
+  }
+  return EPHEMERAL_PROCESS_KEY;
+}
+function deriveDomainKey(domain, salt = "agentkova-hkdf-salt-v1") {
+  const ikm = resolveMasterKeyMaterial();
+  const derived = crypto.hkdfSync(
+    "sha256",
+    ikm,
+    Buffer.from(salt, "utf8"),
+    Buffer.from(`kova:${domain}`, "utf8"),
+    32
+  );
+  return Buffer.from(derived);
+}
+function signCapabilityToken(subject, ttlMs, domain = "run-capability-v1") {
+  const exp = Date.now() + Math.max(1e3, ttlMs);
+  const payload = Buffer.from(JSON.stringify({ sub: subject, exp }), "utf8").toString("base64url");
+  const key = deriveDomainKey(domain);
+  const sig = crypto.createHmac("sha256", key).update(payload).digest("base64url");
+  return `kcap1.${payload}.${sig}`;
+}
+function verifyCapabilityToken(token, expectedSubject, domain = "run-capability-v1") {
+  if (!token || typeof token !== "string") return false;
+  const parts = token.trim().split(".");
+  if (parts.length !== 3 || parts[0] !== "kcap1") return false;
+  const [, payload, sig] = parts;
+  if (!payload || !sig) return false;
+  const key = deriveDomainKey(domain);
+  const expectedSig = crypto.createHmac("sha256", key).update(payload).digest();
+  let providedSig;
+  try {
+    providedSig = Buffer.from(sig, "base64url");
+  } catch {
+    return false;
+  }
+  if (providedSig.length !== expectedSig.length || !crypto.timingSafeEqual(providedSig, expectedSig)) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (parsed.sub !== expectedSubject) return false;
+    if (typeof parsed.exp !== "number" || Date.now() >= parsed.exp) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+function generateCsprngId(prefix, bytes = 24) {
+  return `${prefix}_${crypto.randomBytes(bytes).toString("base64url")}`;
+}
+var MAX_AUDIT_ENTRIES = 120;
+var auditLedger = [];
+var GENESIS_HASH = "0".repeat(64);
+function computeAuditEntryHash(entry) {
+  const canonical = JSON.stringify({
+    seq: entry.seq,
+    timestamp: entry.timestamp,
+    event: entry.event,
+    outcome: entry.outcome,
+    route: entry.route,
+    actorHint: entry.actorHint,
+    prevHash: entry.prevHash
+  });
+  return crypto.createHash("sha256").update(canonical, "utf8").digest("hex");
+}
+function recordSecurityAuditEvent(input) {
+  const prev = auditLedger[auditLedger.length - 1];
+  const base = {
+    seq: prev ? prev.seq + 1 : 1,
+    timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+    event: input.event.slice(0, 80),
+    outcome: input.outcome,
+    route: input.route.slice(0, 120),
+    actorHint: (input.actorHint || "anonymous").slice(0, 48),
+    prevHash: prev ? prev.hash : GENESIS_HASH
+  };
+  const entry = {
+    ...base,
+    hash: computeAuditEntryHash(base)
+  };
+  auditLedger.push(entry);
+  if (auditLedger.length > MAX_AUDIT_ENTRIES) {
+    auditLedger.shift();
+  }
+  return entry;
+}
+function verifyAuditChainIntegrity(entries = auditLedger) {
+  if (entries.length === 0) {
+    return { valid: true, checkedCount: 0, headHash: GENESIS_HASH };
+  }
+  for (let i = 0; i < entries.length; i += 1) {
+    const curr = entries[i];
+    const { hash, ...rest } = curr;
+    const expectedHash = computeAuditEntryHash(rest);
+    if (hash !== expectedHash) {
+      return { valid: false, checkedCount: i + 1, headHash: curr.hash };
+    }
+    if (i > 0 && curr.prevHash !== entries[i - 1].hash) {
+      return { valid: false, checkedCount: i + 1, headHash: curr.hash };
+    }
+  }
+  return {
+    valid: true,
+    checkedCount: entries.length,
+    headHash: entries[entries.length - 1].hash
+  };
+}
+function getRecentSecurityAuditEntries(limit = 25) {
+  return auditLedger.slice(-Math.max(1, Math.min(limit, MAX_AUDIT_ENTRIES))).reverse();
+}
+function applySecurityHeadersMiddleware(req, res, next) {
+  res.setHeader("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  res.setHeader("X-DNS-Prefetch-Control", "off");
+  if (req.path.startsWith("/api")) {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.setHeader("Pragma", "no-cache");
+  }
+  next();
+}
+function createRateLimitMiddleware(options) {
+  const buckets = /* @__PURE__ */ new Map();
+  return (req, res, next) => {
+    const now = Date.now();
+    const rawForwarded = (req.header("x-forwarded-for") ?? "").split(",")[0]?.trim();
+    const clientKey = rawForwarded || req.ip || req.socket?.remoteAddress || "unknown";
+    if (buckets.size > 2e3) {
+      for (const [k, b] of buckets.entries()) {
+        b.timestamps = b.timestamps.filter((t) => now - t < options.windowMs);
+        if (b.timestamps.length === 0) buckets.delete(k);
+      }
+    }
+    const bucket = buckets.get(clientKey) ?? { timestamps: [] };
+    bucket.timestamps = bucket.timestamps.filter((t) => now - t < options.windowMs);
+    if (bucket.timestamps.length >= options.maxRequests) {
+      const retryAfterSec = Math.max(
+        1,
+        Math.ceil((options.windowMs - (now - bucket.timestamps[0])) / 1e3)
+      );
+      res.setHeader("Retry-After", String(retryAfterSec));
+      recordSecurityAuditEvent({
+        event: `rate_limit_${options.bucketLabel}`,
+        outcome: "blocked",
+        route: req.path,
+        actorHint: crypto.createHash("sha256").update(clientKey).digest("hex").slice(0, 12)
+      });
+      res.status(429).json({
+        error: `Too many requests. Please wait ${retryAfterSec} seconds and try again.`
+      });
+      return;
+    }
+    bucket.timestamps.push(now);
+    buckets.set(clientKey, bucket);
+    next();
+  };
+}
+function getCryptographicSecurityPosture(includeOwnerDetails) {
+  const chain = verifyAuditChainIntegrity();
+  const customMasterKeySet = (process.env.VAULT_MASTER_KEY ?? "").trim().length >= 16;
+  return {
+    encryptionCipher: "AES-256-GCM (96-bit CSPRNG IV + 128-bit Auth Tag + AAD)",
+    keyDerivation: "HKDF-SHA256 (RFC 5869 domain-separated 256-bit keys)",
+    authVerification: "RS256 Firebase JWT verified against Google X.509 certificates",
+    clientVault: "Web Crypto API AES-GCM-256 + PBKDF2-SHA256 (210,000 iterations)",
+    firestoreIsolation: "Default-deny Zero-Trust rules (verified owner UID + strict schema allowlists)",
+    ssrfProtection: "Hop-by-hop DNS resolution + private/loopback/metadata IP blocklist",
+    sandboxIsolation: "Node.js --permission filesystem confinement + static dangerous-module guard",
+    secretHostBinding: "Per-provider destination host pinning + internal mail/infra secret blocklist",
+    auditChainValid: chain.valid,
+    auditEntryCount: chain.checkedCount,
+    customMasterKeyConfigured: includeOwnerDetails ? customMasterKeySet : void 0,
+    auditHeadHash: includeOwnerDetails ? chain.headHash : void 0,
+    recentAuditEvents: includeOwnerDetails ? getRecentSecurityAuditEntries(20) : []
+  };
 }
 
 // server/salesAccessGuard.ts
@@ -7227,7 +7568,7 @@ async function verifyFirebaseIdToken(idToken) {
   const certPem = certs[header.kid];
   if (!certPem) return null;
   try {
-    const verifier = crypto.createVerify("RSA-SHA256");
+    const verifier = crypto2.createVerify("RSA-SHA256");
     verifier.update(`${headerB64}.${payloadB64}`);
     verifier.end();
     const signatureBuf = decodeBase64UrlToBuffer(signatureB64);
@@ -7264,6 +7605,14 @@ async function enforceSalesOutboundAccess(req, res) {
   const token = extractBearerToken(req.headers.authorization);
   const check = await checkSalesOutboundAccess(token);
   if (!check.allowed) {
+    const rawIp = (req.header("x-forwarded-for") ?? "").split(",")[0]?.trim() || req.ip || req.socket?.remoteAddress || "unknown";
+    const ipHint = crypto2.createHash("sha256").update(rawIp).digest("hex").slice(0, 12);
+    recordSecurityAuditEvent({
+      event: `access_blocked_${check.status}`,
+      outcome: "blocked",
+      route: req.path || "unknown",
+      actorHint: check.callerEmail ? `user:${crypto2.createHash("sha256").update(check.callerEmail).digest("hex").slice(0, 10)}` : `ip:${ipHint}`
+    });
     res.status(check.status).json({
       error: check.reason || "Access restricted during private testing.",
       testingLockActive: true
@@ -7274,8 +7623,307 @@ async function enforceSalesOutboundAccess(req, res) {
 }
 
 // server/salesMailer.ts
+import { promises as dns4 } from "node:dns";
 import nodemailer from "nodemailer";
 import { ImapFlow } from "imapflow";
+
+// src/lib/customDomainMail.ts
+var CUSTOM_MAIL_PROVIDERS = [
+  {
+    id: "brevo",
+    name: "Brevo API + Free Inbox",
+    badge: "300/day Free",
+    summary: "Best $0 setup for any custom domain: Brevo sends up to 300 emails/day via API while your existing inbox (Zoho Free, Gmail, Cloudflare, GoDaddy) receives all replies.",
+    mode: "api",
+    dailyFreeLimit: "300 emails/day free forever",
+    spfInclude: "include:spf.brevo.com",
+    dkimHint: "Add Brevo\u2019s 2 DKIM CNAME/TXT records under Brevo \u2192 Senders, Domains & IPs \u2192 Domains.",
+    consoleUrl: "https://app.brevo.com/settings/keys/api",
+    consoleLabel: "Open Brevo API Keys",
+    setupSteps: [
+      "Authenticate your domain under Brevo \u2192 Senders, Domains & IPs \u2192 Domains (supports 1-click GoDaddy/Cloudflare DNS).",
+      "Verify your sender email (e.g. sales@yourdomain.com) under Senders using the code sent to your inbox.",
+      "Create a Restricted API Key with Transactional Email = All, then add BREVO_API_KEY and SMTP_FROM to Vercel / Settings \u2192 Secrets."
+    ]
+  },
+  {
+    id: "resend",
+    name: "Resend API + Free Inbox",
+    badge: "100/day Free",
+    summary: "Fast transactional API (3,000 emails/month free) with automatic DKIM & SPF verification for any custom domain.",
+    mode: "api",
+    dailyFreeLimit: "100 emails/day (3,000/mo free)",
+    spfInclude: "include:amazonses.com",
+    dkimHint: "Add the 3 DKIM/SPF DNS records shown under Resend \u2192 Domains \u2192 Add Domain.",
+    consoleUrl: "https://resend.com/domains",
+    consoleLabel: "Open Resend Domains",
+    setupSteps: [
+      "Add your custom domain in Resend \u2192 Domains and paste the DKIM & SPF records in your DNS manager.",
+      "Wait for green Verified status in Resend.",
+      "Create a Sending Access API key and add RESEND_API_KEY + SMTP_FROM to Vercel / Settings \u2192 Secrets."
+    ]
+  },
+  {
+    id: "zoho_com",
+    name: "Zoho Mail (Global .com)",
+    badge: "SMTP + IMAP",
+    summary: "Direct SMTP sending + automatic IMAP reply sync on Zoho Mail Lite/Workplace (.com US data center).",
+    mode: "smtp",
+    dailyFreeLimit: "Paid Lite (~$1/mo) required for SMTP/IMAP",
+    smtpHost: "smtppro.zoho.com",
+    smtpPort: 465,
+    imapHost: "imappro.zoho.com",
+    imapPort: 993,
+    spfInclude: "include:zoho.com",
+    dkimHint: "Enable DKIM under Zoho Mail Admin \u2192 Domains \u2192 Email Configuration \u2192 DKIM.",
+    consoleUrl: "https://accounts.zoho.com/home#security/security_pwd",
+    consoleLabel: "Open Zoho App Passwords",
+    setupSteps: [
+      "Enable IMAP Access in mail.zoho.com \u2192 Settings \u2192 Mail Accounts \u2192 your custom email.",
+      "Generate an App Password in accounts.zoho.com \u2192 Security \u2192 App Passwords.",
+      "Add SMTP_* and IMAP_* variables below to Vercel / Settings \u2192 Secrets and redeploy."
+    ]
+  },
+  {
+    id: "zoho_in",
+    name: "Zoho Mail (India .in)",
+    badge: "SMTP + IMAP",
+    summary: "Direct SMTP sending + IMAP reply sync for Zoho Mail India (.in) mailboxes.",
+    mode: "smtp",
+    dailyFreeLimit: "Paid Lite (\u20B959/mo) required for SMTP/IMAP",
+    smtpHost: "smtppro.zoho.in",
+    smtpPort: 465,
+    imapHost: "imappro.zoho.in",
+    imapPort: 993,
+    spfInclude: "include:zoho.in",
+    dkimHint: "Enable DKIM under Zoho Mail Admin (.in) \u2192 Domains \u2192 Email Configuration \u2192 DKIM.",
+    consoleUrl: "https://accounts.zoho.in/home#security/security_pwd",
+    consoleLabel: "Open Zoho India App Passwords",
+    setupSteps: [
+      "Enable IMAP Access in mail.zoho.in \u2192 Settings \u2192 Mail Accounts.",
+      "Generate an App Password in accounts.zoho.in \u2192 Security \u2192 App Passwords.",
+      "Add SMTP_* and IMAP_* variables below to Vercel / Settings \u2192 Secrets and redeploy."
+    ]
+  },
+  {
+    id: "zoho_eu",
+    name: "Zoho Mail (Europe .eu)",
+    badge: "SMTP + IMAP",
+    summary: "Direct SMTP sending + IMAP reply sync for Zoho Mail Europe (.eu) mailboxes.",
+    mode: "smtp",
+    dailyFreeLimit: "Paid Lite required for SMTP/IMAP",
+    smtpHost: "smtppro.zoho.eu",
+    smtpPort: 465,
+    imapHost: "imappro.zoho.eu",
+    imapPort: 993,
+    spfInclude: "include:zoho.eu",
+    dkimHint: "Enable DKIM under Zoho Mail Admin (.eu) \u2192 Domains \u2192 Email Configuration \u2192 DKIM.",
+    consoleUrl: "https://accounts.zoho.eu/home#security/security_pwd",
+    consoleLabel: "Open Zoho EU App Passwords",
+    setupSteps: [
+      "Enable IMAP Access in mail.zoho.eu \u2192 Settings \u2192 Mail Accounts.",
+      "Generate an App Password in accounts.zoho.eu \u2192 Security \u2192 App Passwords.",
+      "Add SMTP_* and IMAP_* variables below to Vercel / Settings \u2192 Secrets and redeploy."
+    ]
+  },
+  {
+    id: "google_workspace",
+    name: "Google Workspace Custom Domain",
+    badge: "SMTP + IMAP",
+    summary: "Send & sync replies from your Google Workspace domain mailbox (e.g. you@yourcompany.com) via App Password or OAuth.",
+    mode: "smtp",
+    dailyFreeLimit: "Up to 2,000 emails/day (Workspace)",
+    smtpHost: "smtp.gmail.com",
+    smtpPort: 465,
+    imapHost: "imap.gmail.com",
+    imapPort: 993,
+    spfInclude: "include:_spf.google.com",
+    dkimHint: "Generate DKIM key in Google Admin Console \u2192 Apps \u2192 Gmail \u2192 Authenticate email.",
+    consoleUrl: "https://myaccount.google.com/apppasswords",
+    consoleLabel: "Open Google App Passwords",
+    setupSteps: [
+      "Turn on 2-Step Verification on your Google Workspace mailbox and enable IMAP in Gmail settings.",
+      "Create a 16-character App Password at myaccount.google.com/apppasswords.",
+      "Add SMTP_* and IMAP_* variables below to Vercel / Settings \u2192 Secrets and redeploy."
+    ]
+  },
+  {
+    id: "microsoft_365",
+    name: "Microsoft 365 / Outlook Business",
+    badge: "SMTP + IMAP",
+    summary: "Connect any Microsoft 365 / Exchange Online custom domain mailbox via authenticated SMTP & IMAP.",
+    mode: "smtp",
+    dailyFreeLimit: "Up to 10,000 recipients/day (M365)",
+    smtpHost: "smtp.office365.com",
+    smtpPort: 587,
+    imapHost: "outlook.office365.com",
+    imapPort: 993,
+    spfInclude: "include:spf.protection.outlook.com",
+    dkimHint: "Enable DKIM in Microsoft 365 Defender \u2192 Policies & rules \u2192 Email authentication.",
+    consoleUrl: "https://admin.microsoft.com/",
+    consoleLabel: "Open Microsoft 365 Admin",
+    setupSteps: [
+      "Enable Authenticated SMTP for your mailbox in Microsoft 365 Admin Center \u2192 Active Users \u2192 Mail \u2192 Manage email apps.",
+      "Generate an App Password (if MFA is enabled) in Microsoft Account Security.",
+      "Add SMTP_* and IMAP_* variables below to Vercel / Settings \u2192 Secrets and redeploy."
+    ]
+  },
+  {
+    id: "hostinger",
+    name: "Hostinger / Titan / cPanel Mail",
+    badge: "SMTP + IMAP",
+    summary: "Direct SMTP + IMAP integration for Hostinger Business Email, Titan, Namecheap PrivateEmail, or GoDaddy cPanel.",
+    mode: "smtp",
+    dailyFreeLimit: "Depends on host plan (typically 200\u20131,000/day)",
+    smtpHost: "smtp.hostinger.com",
+    smtpPort: 465,
+    imapHost: "imap.hostinger.com",
+    imapPort: 993,
+    spfInclude: "include:_spf.mail.hostinger.com",
+    dkimHint: "Enable DKIM & SPF inside your Hostinger / Titan / cPanel Email Deliverability panel.",
+    consoleUrl: "https://hpanel.hostinger.com/",
+    consoleLabel: "Open Hostinger hPanel",
+    setupSteps: [
+      "Confirm your mailbox SMTP/IMAP hostnames in your hosting Email Accounts settings.",
+      "Ensure SPF, DKIM, and DMARC records are active in your DNS zone.",
+      "Add SMTP_* and IMAP_* variables below to Vercel / Settings \u2192 Secrets and redeploy."
+    ]
+  },
+  {
+    id: "custom_smtp",
+    name: "Any Custom SMTP / AWS SES / Mailgun",
+    badge: "Universal",
+    summary: "Works with AWS SES, Postmark, Mailgun, Fastmail, Proton Bridge, or any self-hosted custom domain mail server.",
+    mode: "smtp",
+    dailyFreeLimit: "Provider-defined sending quota",
+    smtpHost: "smtp.yourdomain.com",
+    smtpPort: 587,
+    imapHost: "imap.yourdomain.com",
+    imapPort: 993,
+    spfInclude: "mx",
+    dkimHint: "Add your mail server\u2019s DKIM TXT/CNAME record to your domain DNS.",
+    consoleUrl: "",
+    consoleLabel: "",
+    setupSteps: [
+      "Copy your mail provider\u2019s SMTP host, port (465 or 587), and username/password.",
+      "Verify your domain\u2019s MX, SPF, DKIM, and DMARC records in DNS.",
+      "Add SMTP_* (and optional IMAP_*) variables below to Vercel / Settings \u2192 Secrets and redeploy."
+    ]
+  }
+];
+var BLOCKED_INTERNAL_TLDS = /* @__PURE__ */ new Set([
+  "localhost",
+  "local",
+  "internal",
+  "lan",
+  "home",
+  "corp",
+  "localdomain",
+  "arpa",
+  "invalid",
+  "test",
+  "example"
+]);
+var DOMAIN_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+function extractValidPublicDomain(rawInput) {
+  const trimmed = (rawInput ?? "").trim().toLowerCase();
+  if (!trimmed || trimmed.length > 253) return null;
+  let candidate = trimmed;
+  if (candidate.includes("@")) {
+    const cleanEmail = sanitizeEmailAddress(candidate);
+    if (!cleanEmail) return null;
+    candidate = cleanEmail.split("@")[1] ?? "";
+  } else {
+    candidate = candidate.replace(/^https?:\/\//i, "").split(/[/?#:\s]/)[0].replace(/^www\./i, "").replace(/\.+$/, "");
+  }
+  if (!candidate || candidate.length > 253) return null;
+  if (!DOMAIN_REGEX.test(candidate)) return null;
+  if (/^\d+(?:\.\d+)+$/.test(candidate)) return null;
+  const labels = candidate.split(".");
+  const tld = labels[labels.length - 1] ?? "";
+  if (tld.length < 2 || BLOCKED_INTERNAL_TLDS.has(tld)) return null;
+  return candidate;
+}
+function getCustomMailProvider(providerId) {
+  return CUSTOM_MAIL_PROVIDERS.find((p) => p.id === providerId) ?? CUSTOM_MAIL_PROVIDERS[0];
+}
+function detectInboxProviderFromMx(mxRecords) {
+  if (!mxRecords || mxRecords.length === 0) return "None detected";
+  const joined = mxRecords.map((m) => m.exchange.toLowerCase()).join(" ");
+  if (joined.includes("zoho.in")) return "Zoho Mail (India .in)";
+  if (joined.includes("zoho.eu")) return "Zoho Mail (Europe .eu)";
+  if (joined.includes("zoho.com") || joined.includes("zohomail")) return "Zoho Mail (Global .com)";
+  if (joined.includes("google.com") || joined.includes("googlemail.com")) return "Google Workspace";
+  if (joined.includes("outlook.com") || joined.includes("protection.outlook")) return "Microsoft 365";
+  if (joined.includes("hostinger.com")) return "Hostinger Mail";
+  if (joined.includes("titan.email")) return "Titan Email";
+  if (joined.includes("privateemail.com")) return "Namecheap PrivateEmail";
+  if (joined.includes("secureserver.net")) return "GoDaddy Email";
+  if (joined.includes("cloudflare.net")) return "Cloudflare Email Routing";
+  if (joined.includes("fastmail.com")) return "Fastmail";
+  if (joined.includes("protonmail.ch")) return "Proton Mail";
+  return `Custom MX (${mxRecords[0].exchange})`;
+}
+function inferSpfIncludeForMx(mxRecords) {
+  const joined = mxRecords.map((m) => m.exchange.toLowerCase()).join(" ");
+  if (joined.includes("zoho.in")) return "include:zoho.in";
+  if (joined.includes("zoho.eu")) return "include:zoho.eu";
+  if (joined.includes("zoho.com") || joined.includes("zohomail")) return "include:zoho.com";
+  if (joined.includes("google.com") || joined.includes("googlemail.com")) return "include:_spf.google.com";
+  if (joined.includes("outlook.com") || joined.includes("protection.outlook")) return "include:spf.protection.outlook.com";
+  if (joined.includes("hostinger.com")) return "include:_spf.mail.hostinger.com";
+  if (joined.includes("titan.email")) return "include:spf.titan.email";
+  return null;
+}
+function buildMergedSpfRecord(params) {
+  const tokens = [];
+  const seen = /* @__PURE__ */ new Set();
+  let qualifier = "~all";
+  const addToken = (raw) => {
+    const clean = raw.trim();
+    if (!clean) return;
+    if (/^[-~?+]all$/i.test(clean)) {
+      qualifier = clean.toLowerCase();
+      return;
+    }
+    if (/^v=spf1$/i.test(clean)) return;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      tokens.push(clean);
+    }
+  };
+  if (params.existingSpf) {
+    for (const part of params.existingSpf.split(/\s+/)) {
+      addToken(part);
+    }
+  }
+  if (params.mxInclude) {
+    addToken(params.mxInclude);
+  }
+  if (params.providerInclude) {
+    addToken(params.providerInclude);
+  }
+  return ["v=spf1", ...tokens, qualifier].join(" ");
+}
+function buildRecommendedDmarcRecord(domain, reportEmail) {
+  const cleanEmail = sanitizeEmailAddress(reportEmail) || `dmarc@${domain}`;
+  return `v=DMARC1; p=none; rua=mailto:${cleanEmail}`;
+}
+function isDomainAllowedForSenderOverride(params) {
+  const cleanRequested = sanitizeEmailAddress(params.requestedFromEmail);
+  if (!cleanRequested) return false;
+  const reqDomain = extractValidPublicDomain(cleanRequested);
+  if (!reqDomain) return false;
+  const allowedSet = /* @__PURE__ */ new Set();
+  const defaultDomain = extractValidPublicDomain(params.defaultFromEmail);
+  if (defaultDomain) allowedSet.add(defaultDomain);
+  for (const part of (params.allowedDomainsEnv ?? "").split(/[,;\s]+/)) {
+    const d = extractValidPublicDomain(part);
+    if (d) allowedSet.add(d);
+  }
+  return allowedSet.has(reqDomain);
+}
 
 // src/lib/salesMailEngine.ts
 function sanitizeHeaderValue(value, maxLength = 240) {
@@ -7338,18 +7986,28 @@ function readMailEnv() {
   const smtpUser = (process.env.SMTP_USER ?? "").trim();
   const smtpPass = (process.env.SMTP_PASS ?? "").trim();
   const smtpFrom = (process.env.SMTP_FROM ?? smtpUser).trim();
+  const allowedSenderDomainsEnv = (process.env.ALLOWED_SENDER_DOMAINS ?? "").trim();
   const brevoApiKey = (process.env.BREVO_API_KEY ?? "").trim();
   const resendApiKey = (process.env.RESEND_API_KEY ?? "").trim();
   const imapHost = (process.env.IMAP_HOST ?? "").trim();
   const imapPort = parseSafePort(process.env.IMAP_PORT, 993);
   const imapUser = (process.env.IMAP_USER ?? smtpUser).trim();
   const imapPass = (process.env.IMAP_PASS ?? smtpPass).trim();
+  const allowedDomainSet = /* @__PURE__ */ new Set();
+  const defaultDomain = extractValidPublicDomain(smtpFrom);
+  if (defaultDomain) allowedDomainSet.add(defaultDomain);
+  for (const part of allowedSenderDomainsEnv.split(/[,;\s]+/)) {
+    const parsed = extractValidPublicDomain(part);
+    if (parsed) allowedDomainSet.add(parsed);
+  }
   return {
     smtpHost,
     smtpPort,
     smtpUser,
     smtpPass,
     smtpFrom,
+    allowedSenderDomainsEnv,
+    allowedDomains: Array.from(allowedDomainSet),
     brevoApiKey,
     resendApiKey,
     imapHost,
@@ -7370,6 +8028,7 @@ function getSalesMailStatus() {
       provider: "smtp",
       providerLabel: `SMTP (${env.smtpHost})`,
       fromAddress: env.smtpFrom,
+      allowedDomains: env.allowedDomains,
       imapConfigured: imapReady,
       imapHostLabel: imapReady ? env.imapHost : null
     };
@@ -7380,6 +8039,7 @@ function getSalesMailStatus() {
       provider: "brevo",
       providerLabel: "Brevo API (300/day Free)",
       fromAddress: env.smtpFrom,
+      allowedDomains: env.allowedDomains,
       imapConfigured: imapReady,
       imapHostLabel: imapReady ? env.imapHost : null
     };
@@ -7390,6 +8050,7 @@ function getSalesMailStatus() {
       provider: "resend",
       providerLabel: "Resend API (100/day Free)",
       fromAddress: env.smtpFrom,
+      allowedDomains: env.allowedDomains,
       imapConfigured: imapReady,
       imapHostLabel: imapReady ? env.imapHost : null
     };
@@ -7399,9 +8060,17 @@ function getSalesMailStatus() {
     provider: "none",
     providerLabel: "Not configured",
     fromAddress: null,
+    allowedDomains: env.allowedDomains,
     imapConfigured: imapReady,
     imapHostLabel: imapReady ? env.imapHost : null
   };
+}
+function formatBrevoApiError(rawMessage, status) {
+  const msg = (rawMessage ?? "").trim();
+  if (/unrecogni[sz]ed\s+ip\s+address|authori[sz]ed_ips/i.test(msg)) {
+    return 'Brevo blocked this cloud server IP because Vercel rotates IPs. Open https://app.brevo.com/security/authorised_ips and click "Deactivate blocking" (do not just whitelist one IP), then retry sending.';
+  }
+  return msg || `Brevo email send failed (HTTP ${status}).`;
 }
 async function sendSalesServerEmail(input) {
   const validated = validateOutboundMailPayload(input);
@@ -7409,7 +8078,14 @@ async function sendSalesServerEmail(input) {
     throw new Error(validated.error);
   }
   const env = readMailEnv();
-  if (env.smtpHost && env.smtpUser && env.smtpPass && env.smtpFrom) {
+  const requestedFrom = sanitizeEmailAddress(input.fromAddress);
+  const effectiveFrom = requestedFrom && isDomainAllowedForSenderOverride({
+    requestedFromEmail: requestedFrom,
+    defaultFromEmail: env.smtpFrom,
+    allowedDomainsEnv: env.allowedSenderDomainsEnv
+  }) ? requestedFrom : env.smtpFrom;
+  const cleanReplyTo = sanitizeEmailAddress(input.replyTo) || void 0;
+  if (env.smtpHost && env.smtpUser && env.smtpPass && effectiveFrom) {
     const transporter = nodemailer.createTransport({
       host: env.smtpHost,
       port: env.smtpPort,
@@ -7421,21 +8097,22 @@ async function sendSalesServerEmail(input) {
       connectionTimeout: 12e3,
       greetingTimeout: 1e4
     });
-    const fromHeader = formatSenderHeader(env.smtpFrom, validated.senderName);
+    const fromHeader = formatSenderHeader(effectiveFrom, validated.senderName);
     const info = await transporter.sendMail({
       from: fromHeader,
       to: validated.to,
       subject: validated.subject,
       text: validated.body,
+      ...cleanReplyTo ? { replyTo: cleanReplyTo } : {},
       ...validated.inReplyTo ? { inReplyTo: validated.inReplyTo, references: validated.inReplyTo } : {}
     });
     return {
       id: String(info.messageId || `smtp_${Date.now()}`),
       provider: `SMTP (${env.smtpHost})`,
-      from: env.smtpFrom
+      from: effectiveFrom
     };
   }
-  if (env.brevoApiKey && env.smtpFrom) {
+  if (env.brevoApiKey && effectiveFrom) {
     const response = await fetch("https://api.brevo.com/v3/smtp/email", {
       method: "POST",
       headers: {
@@ -7445,9 +8122,10 @@ async function sendSalesServerEmail(input) {
       },
       body: JSON.stringify({
         sender: {
-          email: env.smtpFrom,
+          email: effectiveFrom,
           ...validated.senderName ? { name: validated.senderName } : {}
         },
+        ...cleanReplyTo ? { replyTo: { email: cleanReplyTo } } : {},
         to: [{ email: validated.to }],
         subject: validated.subject,
         textContent: validated.body,
@@ -7456,15 +8134,15 @@ async function sendSalesServerEmail(input) {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(data.message || `Brevo email send failed (HTTP ${response.status}).`);
+      throw new Error(formatBrevoApiError(data.message, response.status));
     }
     return {
       id: data.messageId || `brevo_${Date.now()}`,
       provider: "Brevo API",
-      from: env.smtpFrom
+      from: effectiveFrom
     };
   }
-  if (env.resendApiKey && env.smtpFrom) {
+  if (env.resendApiKey && effectiveFrom) {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: {
@@ -7472,7 +8150,8 @@ async function sendSalesServerEmail(input) {
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        from: formatSenderHeader(env.smtpFrom, validated.senderName),
+        from: formatSenderHeader(effectiveFrom, validated.senderName),
+        ...cleanReplyTo ? { reply_to: cleanReplyTo } : {},
         to: [validated.to],
         subject: validated.subject,
         text: validated.body,
@@ -7486,12 +8165,96 @@ async function sendSalesServerEmail(input) {
     return {
       id: data.id || `resend_${Date.now()}`,
       provider: "Resend API",
-      from: env.smtpFrom
+      from: effectiveFrom
     };
   }
   throw new Error(
     "Server mailing is not configured yet. Add SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and SMTP_FROM (or BREVO_API_KEY / RESEND_API_KEY + SMTP_FROM) in Settings > Secrets."
   );
+}
+async function resolveWithTimeout(promise, timeoutMs = 4500) {
+  return Promise.race([
+    promise.catch(() => null),
+    new Promise((resolve) => setTimeout(() => resolve(null), timeoutMs))
+  ]);
+}
+async function checkCustomDomainMailDns(input) {
+  const domain = extractValidPublicDomain(input.domainOrEmail);
+  if (!domain) {
+    throw new Error("Enter a valid public custom email or domain (e.g. sales@yourcompany.com).");
+  }
+  const preset = getCustomMailProvider(input.providerId);
+  const [rawMx, rawTxt, rawDmarcTxt] = await Promise.all([
+    resolveWithTimeout(dns4.resolveMx(domain)),
+    resolveWithTimeout(dns4.resolveTxt(domain)),
+    resolveWithTimeout(dns4.resolveTxt(`_dmarc.${domain}`))
+  ]);
+  const mxRecords = Array.isArray(rawMx) ? rawMx.map((m) => ({
+    exchange: String(m.exchange ?? "").replace(/\.$/, "").toLowerCase(),
+    priority: Number(m.priority ?? 10)
+  })).filter((m) => Boolean(m.exchange)).sort((a, b) => a.priority - b.priority).slice(0, 10) : [];
+  const txtLines = Array.isArray(rawTxt) ? rawTxt.map((chunks) => chunks.join("").trim()).filter(Boolean) : [];
+  const dmarcLines = Array.isArray(rawDmarcTxt) ? rawDmarcTxt.map((chunks) => chunks.join("").trim()).filter(Boolean) : [];
+  const spfRecord = txtLines.find((line) => /^v=spf1\b/i.test(line)) ?? null;
+  const dmarcRecord = dmarcLines.find((line) => /^v=dmarc1\b/i.test(line)) ?? null;
+  const detectedInboxProvider = detectInboxProviderFromMx(mxRecords);
+  const mxSpfInclude = inferSpfIncludeForMx(mxRecords);
+  const hasMx = mxRecords.length > 0;
+  const providerIncludeToken = preset.spfInclude.toLowerCase();
+  const spfIncludesProvider = Boolean(
+    spfRecord && (providerIncludeToken === "mx" ? /\bmx\b/i.test(spfRecord) : spfRecord.toLowerCase().includes(providerIncludeToken))
+  );
+  const recommendedMergedSpf = buildMergedSpfRecord({
+    existingSpf: spfRecord,
+    providerInclude: preset.spfInclude,
+    mxInclude: mxSpfInclude
+  });
+  const cleanEmailInput = sanitizeEmailAddress(input.domainOrEmail) || void 0;
+  const recommendedDmarc = buildRecommendedDmarcRecord(domain, cleanEmailInput);
+  const issues = [];
+  let score = 0;
+  if (hasMx) {
+    score += 40;
+  } else {
+    issues.push(
+      `No MX records found on ${domain}. Add your inbox provider\u2019s MX records (e.g. Zoho, Google Workspace, or Cloudflare) so replies can be delivered.`
+    );
+  }
+  if (spfRecord && spfIncludesProvider) {
+    score += 35;
+  } else if (spfRecord) {
+    score += 15;
+    issues.push(
+      `Your existing SPF record does not yet authorize ${preset.name} (${preset.spfInclude}). Update your single SPF TXT record to the merged value below.`
+    );
+  } else {
+    issues.push(
+      `No SPF TXT record found on ${domain}. Add the recommended SPF record below to keep outreach out of spam.`
+    );
+  }
+  if (dmarcRecord) {
+    score += 25;
+  } else {
+    issues.push(
+      `No DMARC record found at _dmarc.${domain}. Adding the recommended DMARC TXT record boosts Gmail/Outlook inbox placement.`
+    );
+  }
+  const statusLabel = score >= 85 ? "ready" : score >= 40 ? "partial" : "needs_dns";
+  return {
+    domain,
+    checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    mxRecords,
+    detectedInboxProvider,
+    hasMx,
+    spfRecord,
+    spfIncludesProvider,
+    recommendedMergedSpf,
+    dmarcRecord,
+    recommendedDmarc,
+    readinessScore: score,
+    statusLabel,
+    issues
+  };
 }
 async function syncSalesImapReplies(maxMessages = 25) {
   const env = readMailEnv();
@@ -7744,6 +8507,52 @@ var NON_SELLER_DOMAINS = /* @__PURE__ */ new Set([
 ]);
 var processContactedEmails = /* @__PURE__ */ new Set();
 var processContactedDomains = /* @__PURE__ */ new Set();
+async function withDeadline(promise, ms, label) {
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          reject(
+            new Error(
+              `${label} exceeded ${Math.round(ms / 1e3)}s limit. Keep Local Ollama active or reduce Sellers Per Daily Batch to 3-5 and try again.`
+            )
+          );
+        }, ms);
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+function normalizePreDiscoveredSellers(rawList, defaultCategory) {
+  if (!Array.isArray(rawList) || rawList.length === 0) return [];
+  const deduped = /* @__PURE__ */ new Map();
+  for (const item of rawList.slice(0, 20)) {
+    const companyName = String(item?.companyName ?? "").trim().slice(0, 120);
+    const checked = validatePublicWebsiteUrl(String(item?.websiteUrl ?? ""));
+    if (!companyName || !checked.ok) continue;
+    const domain = checked.domain.toLowerCase();
+    if (NON_SELLER_DOMAINS.has(domain) || Array.from(NON_SELLER_DOMAINS).some((blocked) => domain.endsWith(`.${blocked}`))) {
+      continue;
+    }
+    if (deduped.has(domain)) continue;
+    const cleanEmail = sanitizeEmailAddress(String(item?.contactEmail ?? ""));
+    const contactPageChecked = validatePublicWebsiteUrl(String(item?.contactPageUrl ?? ""));
+    deduped.set(domain, {
+      companyName,
+      websiteUrl: checked.url,
+      domain,
+      category: String(item?.category ?? defaultCategory).trim().slice(0, 90) || defaultCategory,
+      marketplaceSignal: String(item?.marketplaceSignal ?? "Online D2C / marketplace seller").trim().slice(0, 220),
+      searchEmail: cleanEmail && isDeliverableSellerEmail(cleanEmail) ? cleanEmail : void 0,
+      contactPageUrl: contactPageChecked.ok ? contactPageChecked.url : void 0,
+      skipCrawlIfEmailPresent: item?.skipCrawlIfEmailPresent === true
+    });
+  }
+  return Array.from(deduped.values());
+}
 function getAutopilotCronStatus() {
   const mail = getSalesMailStatus();
   const enabled = (process.env.AUTOPILOT_ENABLED ?? "").trim().toLowerCase() === "true";
@@ -7782,7 +8591,7 @@ function buildEnvAutopilotConfig() {
 async function discoverSellersViaGoogleSearch(params) {
   assertWithinBudget();
   const ai = getGeminiClient();
-  const requestCount = Math.min(18, Math.max(params.targetCount + 4, 8));
+  const requestCount = Math.min(12, Math.max(params.targetCount + 3, 6));
   const excludeList = params.excludeDomains.slice(0, 35).join(", ");
   const prompt = [
     `Find ${requestCount} REAL, mid-level and fast-growing product brands / online sellers matching: "${params.categoryQuery}" in ${params.config.geography}.`,
@@ -7807,15 +8616,19 @@ async function discoverSellersViaGoogleSearch(params) {
     "  ]",
     "}"
   ].filter(Boolean).join("\n");
-  const response = await ai.models.generateContent({
-    model: PRIMARY_FREE_MODEL,
-    contents: prompt,
-    config: {
-      systemInstruction: "You are a partnership scout discovering real, verifiable product brands and Amazon/D2C sellers via live Google Search. Return ONLY strict valid JSON.",
-      thinkingConfig: { thinkingLevel: ThinkingLevel5.LOW },
-      tools: [{ googleSearch: {} }]
-    }
-  });
+  const response = await withDeadline(
+    ai.models.generateContent({
+      model: PRIMARY_FREE_MODEL,
+      contents: prompt,
+      config: {
+        systemInstruction: "You are a partnership scout discovering real, verifiable product brands and Amazon/D2C sellers via live Google Search. Return ONLY strict valid JSON.",
+        thinkingConfig: { thinkingLevel: ThinkingLevel5.LOW },
+        tools: [{ googleSearch: {} }]
+      }
+    }),
+    2e4,
+    "Seller discovery search"
+  );
   const usage = extractUsageMetadata(response);
   recordGeminiUsage({
     model: PRIMARY_FREE_MODEL,
@@ -7861,7 +8674,7 @@ async function draftSellerPartnershipEmailsBatch(params) {
       })
     );
   }
-  if (params.sellers.length === 0) return resultMap;
+  if (params.sellers.length === 0 || params.skipAi) return resultMap;
   try {
     assertWithinBudget();
     const ai = getGeminiClient();
@@ -7886,14 +8699,18 @@ async function draftSellerPartnershipEmailsBatch(params) {
       '- Include a polite 1-line opt-out P.S. ("If partnerships aren\u2019t a priority right now, just reply no thanks and I won\u2019t follow up.").',
       '- Return ONLY strict JSON: { "drafts": [ { "domain": "...", "subject": "...", "body": "..." } ] }'
     ].join("\n");
-    const response = await ai.models.generateContent({
-      model: PRIMARY_FREE_MODEL,
-      contents: prompt,
-      config: {
-        responseMimeType: "application/json",
-        thinkingConfig: { thinkingLevel: ThinkingLevel5.LOW }
-      }
-    });
+    const response = await withDeadline(
+      ai.models.generateContent({
+        model: PRIMARY_FREE_MODEL,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          thinkingConfig: { thinkingLevel: ThinkingLevel5.LOW }
+        }
+      }),
+      1e4,
+      "Partnership email drafting"
+    );
     const usage = extractUsageMetadata(response);
     recordGeminiUsage({
       model: PRIMARY_FREE_MODEL,
@@ -7935,14 +8752,15 @@ async function runDailySellerAutopilotBatch(input) {
     ...processContactedDomains,
     ...Array.isArray(input.alreadyContactedDomains) ? input.alreadyContactedDomains : []
   ]);
-  const discovered = await discoverSellersViaGoogleSearch({
+  const preDiscovered = normalizePreDiscoveredSellers(input.preDiscoveredSellers, categoryQuery);
+  const discovered = preDiscovered.length > 0 ? preDiscovered : await discoverSellersViaGoogleSearch({
     categoryQuery,
     config,
     targetCount: config.dailyLimit,
     excludeDomains: Array.from(allContactedDomains)
   });
   const enriched = [];
-  const crawlPool = discovered.slice(0, Math.min(discovered.length, config.dailyLimit + 3));
+  const crawlPool = discovered.slice(0, Math.min(discovered.length, config.dailyLimit + 2));
   const crawlResults = await Promise.allSettled(
     crawlPool.map(async (seller) => {
       const fallbackResult = {
@@ -7951,12 +8769,16 @@ async function runDailySellerAutopilotBatch(input) {
         emailSource: seller.searchEmail && isDeliverableSellerEmail(seller.searchEmail) ? "google_search" : "none",
         resolvedContactPage: seller.contactPageUrl
       };
+      if (seller.skipCrawlIfEmailPresent && fallbackResult.contactEmail) {
+        return fallbackResult;
+      }
       const crawlPromise = (async () => {
         try {
           const crawl = await crawlCompanyBusinessEmails(seller.websiteUrl, {
-            homeTimeoutMs: 3600,
-            subpageTimeoutMs: 2600,
-            maxSubpages: 2
+            homeTimeoutMs: 2600,
+            subpageTimeoutMs: 1800,
+            maxSubpages: 1,
+            stopOnFirstEmail: true
           });
           const deliverable = crawl.emails.find((e) => isDeliverableSellerEmail(e.email));
           if (deliverable) {
@@ -7976,7 +8798,7 @@ async function runDailySellerAutopilotBatch(input) {
         }
       })();
       const timeoutPromise = new Promise(
-        (resolve) => setTimeout(() => resolve(fallbackResult), 6500)
+        (resolve) => setTimeout(() => resolve(fallbackResult), 4500)
       );
       return Promise.race([crawlPromise, timeoutPromise]);
     })
@@ -7998,9 +8820,11 @@ async function runDailySellerAutopilotBatch(input) {
   let sentCount = 0;
   let draftCount = 0;
   let failedCount = 0;
+  const skipAiDrafts = input.skipAiDrafts === true || Date.now() - startedAt > 28e3;
   const draftsByDomain = await draftSellerPartnershipEmailsBatch({
     sellers: eligible,
-    config
+    config,
+    skipAi: skipAiDrafts
   });
   for (const seller of eligible) {
     const drafted = draftsByDomain.get(seller.domain) ?? buildFallbackSellerPartnershipEmail({
@@ -8324,10 +9148,62 @@ var EXCLUDED_MARKETPLACE_DOMAINS = /* @__PURE__ */ new Set([
   "yourstory.com",
   "inc42.com"
 ]);
+async function withResearchDeadline(promise, ms, label) {
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          reject(
+            new Error(
+              `${label} exceeded ${Math.round(ms / 1e3)}s limit. Keep Local Ollama active or reduce Target Companies to 5 and retry.`
+            )
+          );
+        }, ms);
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+function normalizePreDiscoveredCompanies(rawList, nicheQuery, platformUrl) {
+  if (!Array.isArray(rawList) || rawList.length === 0) return [];
+  const deduped = /* @__PURE__ */ new Map();
+  for (const item of rawList.slice(0, 20)) {
+    const companyName = String(item?.companyName ?? "").trim().slice(0, 120);
+    const checked = validatePublicWebsiteUrl(String(item?.websiteUrl ?? ""));
+    if (!companyName || !checked.ok) continue;
+    const domain = checked.domain.toLowerCase();
+    if (EXCLUDED_MARKETPLACE_DOMAINS.has(domain) || Array.from(EXCLUDED_MARKETPLACE_DOMAINS).some((blocked) => domain.endsWith(`.${blocked}`))) {
+      continue;
+    }
+    if (deduped.has(domain)) continue;
+    const searchEmails = Array.isArray(item?.searchEmails) ? item.searchEmails.map((e) => sanitizeEmailAddress(String(e ?? ""))).filter(Boolean) : [];
+    const contactPageChecked = validatePublicWebsiteUrl(String(item?.contactPageUrl ?? ""));
+    const heroProducts = Array.isArray(item?.heroProducts) ? item.heroProducts.map((p) => String(p ?? "").trim().slice(0, 70)).filter(Boolean).slice(0, 5) : [];
+    deduped.set(domain, {
+      companyName,
+      websiteUrl: checked.url,
+      domain,
+      category: String(item?.category ?? nicheQuery).trim().slice(0, 90) || nicheQuery,
+      heroProducts: heroProducts.length > 0 ? heroProducts : [String(item?.category ?? "Online Products").slice(0, 60)],
+      marketplacePresence: String(item?.marketplacePresence ?? "Online D2C & Amazon India seller").trim().slice(0, 220),
+      whyTarget: String(item?.whyTarget ?? "Strong fit for direct product link promotion and deal discovery").trim().slice(0, 260),
+      idealContactRole: String(item?.idealContactRole ?? "Brand Partnerships / Marketing Manager").trim().slice(0, 100),
+      partnershipAngle: String(
+        item?.partnershipAngle ?? `Feature their bestselling product links directly on ${platformUrl}`
+      ).trim().slice(0, 240),
+      searchEmails,
+      contactPageUrl: contactPageChecked.ok ? contactPageChecked.url : void 0
+    });
+  }
+  return Array.from(deduped.values());
+}
 async function discoverMarketStrategyAndCompanies(params) {
   assertWithinBudget();
   const ai = getGeminiClient();
-  const requestCount = Math.min(14, Math.max(params.targetCount + 3, 8));
+  const requestCount = Math.min(12, Math.max(params.targetCount + 2, 6));
   const excludeList = params.excludeDomains.slice(0, 35).join(", ");
   const prompt = [
     `You are a senior e-commerce partnerships strategist & B2B lead researcher for ${params.platformName} (${params.platformUrl}).`,
@@ -8375,15 +9251,19 @@ async function discoverMarketStrategyAndCompanies(params) {
     "  ]",
     "}"
   ].filter(Boolean).join("\n");
-  const response = await ai.models.generateContent({
-    model: PRIMARY_FREE_MODEL,
-    contents: prompt,
-    config: {
-      systemInstruction: "You are a B2B market research analyst discovering real, verifiable brands, product categories, and public business emails via live Google Search. Return ONLY strict valid JSON.",
-      thinkingConfig: { thinkingLevel: ThinkingLevel6.LOW },
-      tools: [{ googleSearch: {} }]
-    }
-  });
+  const response = await withResearchDeadline(
+    ai.models.generateContent({
+      model: PRIMARY_FREE_MODEL,
+      contents: prompt,
+      config: {
+        systemInstruction: "You are a B2B market research analyst discovering real, verifiable brands, product categories, and public business emails via live Google Search. Return ONLY strict valid JSON.",
+        thinkingConfig: { thinkingLevel: ThinkingLevel6.LOW },
+        tools: [{ googleSearch: {} }]
+      }
+    }),
+    22e3,
+    "Market research discovery"
+  );
   const usage = extractUsageMetadata(response);
   recordGeminiUsage({
     model: PRIMARY_FREE_MODEL,
@@ -8459,7 +9339,7 @@ async function draftResearchedCompanyPitchesBatch(params) {
       })
     );
   }
-  if (params.companies.length === 0) return drafts;
+  if (params.companies.length === 0 || params.skipAi) return drafts;
   try {
     assertWithinBudget();
     const ai = getGeminiClient();
@@ -8481,14 +9361,18 @@ async function draftResearchedCompanyPitchesBatch(params) {
       "- End with a polite 1-line opt-out P.S.",
       '- Return ONLY strict JSON: { "drafts": [ { "domain": "...", "subject": "...", "body": "..." } ] }'
     ].join("\n");
-    const response = await ai.models.generateContent({
-      model: PRIMARY_FREE_MODEL,
-      contents: prompt,
-      config: {
-        responseMimeType: "application/json",
-        thinkingConfig: { thinkingLevel: ThinkingLevel6.LOW }
-      }
-    });
+    const response = await withResearchDeadline(
+      ai.models.generateContent({
+        model: PRIMARY_FREE_MODEL,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          thinkingConfig: { thinkingLevel: ThinkingLevel6.LOW }
+        }
+      }),
+      1e4,
+      "Research pitch drafting"
+    );
     const usage = extractUsageMetadata(response);
     recordGeminiUsage({
       model: PRIMARY_FREE_MODEL,
@@ -8525,7 +9409,16 @@ async function runCompleteSellerResearch(input) {
   const targetCount = Math.max(3, Math.min(12, Math.round(Number(input.targetCount) || 8)));
   const nicheQuery = (input.nicheQuery ?? "").trim().slice(0, 260) || "High-converting Indian D2C & Amazon India consumer brands open to deals & direct product link partnerships";
   const excludeDomains = Array.isArray(input.excludeDomains) ? input.excludeDomains.map((d) => String(d ?? "").trim().toLowerCase()).filter(Boolean) : [];
-  const discovery = await discoverMarketStrategyAndCompanies({
+  const preDiscovered = normalizePreDiscoveredCompanies(
+    input.preDiscoveredCompanies,
+    nicheQuery,
+    config.platformUrl
+  );
+  const discovery = preDiscovered.length > 0 ? {
+    executiveSummary: (input.executiveSummaryOverride ?? "").trim().slice(0, 600) || `Local AI selected ${preDiscovered.length} high-fit ${config.geography} D2C and Amazon.in brands for ${config.platformName}; live website crawling verified their public partnership and business emails.`,
+    productOpportunities: Array.isArray(input.productOpportunitiesOverride) ? input.productOpportunitiesOverride.slice(0, 6) : [],
+    companies: preDiscovered
+  } : await discoverMarketStrategyAndCompanies({
     platformName: config.platformName,
     platformUrl: config.platformUrl,
     partnershipOffer: config.partnershipOffer,
@@ -8551,9 +9444,10 @@ async function runCompleteSellerResearch(input) {
       const crawlWork = (async () => {
         try {
           const crawl = await crawlCompanyBusinessEmails(company.websiteUrl, {
-            homeTimeoutMs: 3600,
-            subpageTimeoutMs: 2600,
-            maxSubpages: 3
+            homeTimeoutMs: 2600,
+            subpageTimeoutMs: 1800,
+            maxSubpages: 2,
+            stopOnFirstEmail: true
           });
           const mergedCandidates = [
             ...crawl.emails.map((e) => ({
@@ -8574,7 +9468,7 @@ async function runCompleteSellerResearch(input) {
         }
       })();
       const timeoutGuard = new Promise(
-        (resolve) => setTimeout(() => resolve(fallback), 6800)
+        (resolve) => setTimeout(() => resolve(fallback), 5e3)
       );
       return Promise.race([crawlWork, timeoutGuard]);
     })
@@ -8600,6 +9494,7 @@ async function runCompleteSellerResearch(input) {
       ...fit
     };
   }).sort((a, b) => b.fitScore - a.fitScore).slice(0, targetCount);
+  const skipAiDrafts = input.skipAiDrafts === true || Date.now() - startedAt > 3e4;
   const draftsByDomain = await draftResearchedCompanyPitchesBatch({
     companies: scoredRows.map((r) => ({
       domain: r.company.domain,
@@ -8609,7 +9504,8 @@ async function runCompleteSellerResearch(input) {
       partnershipAngle: r.company.partnershipAngle,
       primaryEmailRole: r.primaryEmailRole
     })),
-    config
+    config,
+    skipAi: skipAiDrafts
   });
   const companies = scoredRows.map((r, idx) => {
     const pitch = draftsByDomain.get(r.company.domain) ?? buildFallbackSellerPartnershipEmail({
@@ -8660,7 +9556,7 @@ async function runCompleteSellerResearch(input) {
 }
 
 // server/salesVoiceGateway.ts
-import crypto2 from "crypto";
+import crypto3 from "crypto";
 import {
   Behavior,
   GoogleGenAI as GoogleGenAI4,
@@ -9229,8 +10125,7 @@ function pruneExpiredRooms() {
   }
 }
 function getRoomSigningSecret() {
-  const base = (process.env.SALES_ROOM_SIGNING_SECRET ?? "").trim() || getGeminiOrGoogleApiKey() || "kova-local-call-room-signing-seed";
-  return crypto2.createHash("sha256").update(`kova-room-v1:${base}`).digest("hex");
+  return deriveDomainKey("call-room-hmac-v1");
 }
 function encodeSignedRoomId(record) {
   const compact = {
@@ -9251,7 +10146,7 @@ function encodeSignedRoomId(record) {
     e: record.expiresAtMs
   };
   const payload = Buffer.from(JSON.stringify(compact), "utf8").toString("base64url");
-  const sig = crypto2.createHmac("sha256", getRoomSigningSecret()).update(payload).digest().subarray(0, 16).toString("base64url");
+  const sig = crypto3.createHmac("sha256", getRoomSigningSecret()).update(payload).digest().subarray(0, 16).toString("base64url");
   return `r1.${payload}.${sig}`;
 }
 function decodeSignedRoomId(rawRoomId) {
@@ -9263,14 +10158,14 @@ function decodeSignedRoomId(rawRoomId) {
   if (!payload || !sig || !/^[A-Za-z0-9_-]+$/.test(payload) || !/^[A-Za-z0-9_-]+$/.test(sig)) {
     return null;
   }
-  const expectedSig = crypto2.createHmac("sha256", getRoomSigningSecret()).update(payload).digest().subarray(0, 16);
+  const expectedSig = crypto3.createHmac("sha256", getRoomSigningSecret()).update(payload).digest().subarray(0, 16);
   let providedSig;
   try {
     providedSig = Buffer.from(sig, "base64url");
   } catch {
     return null;
   }
-  if (providedSig.length !== expectedSig.length || !crypto2.timingSafeEqual(providedSig, expectedSig)) {
+  if (providedSig.length !== expectedSig.length || !crypto3.timingSafeEqual(providedSig, expectedSig)) {
     return null;
   }
   try {
@@ -10212,9 +11107,11 @@ function pruneExpiredRuns() {
 function createManagedRun(request) {
   pruneExpiredRuns();
   const now = (/* @__PURE__ */ new Date()).toISOString();
-  const runId = generateEntityId("run");
+  const runId = generateCsprngId("run", 24);
+  const capabilityToken = signCapabilityToken(runId, RUN_TTL_MS, "run-capability-v1");
   const record = {
     runId,
+    capabilityToken,
     request,
     status: "queued",
     events: [],
@@ -10727,7 +11624,30 @@ function beginNdjsonStream(req, res) {
 function createApiApp() {
   const app2 = express();
   app2.disable("x-powered-by");
+  app2.use(applySecurityHeadersMiddleware);
   app2.use(express.json({ limit: "18mb" }));
+  const generalApiLimiter = createRateLimitMiddleware({
+    windowMs: 6e4,
+    maxRequests: 180,
+    bucketLabel: "api_general"
+  });
+  const sensitiveOpsLimiter = createRateLimitMiddleware({
+    windowMs: 6e4,
+    maxRequests: 40,
+    bucketLabel: "sensitive_ops"
+  });
+  app2.use("/api", generalApiLimiter);
+  app2.use(
+    [
+      "/api/integrations/proxy",
+      "/api/integrations/llm",
+      "/api/sales/mail/send",
+      "/api/sales/mail/sync-replies",
+      "/api/sales/voice/pstn-dial",
+      "/api/code/verify"
+    ],
+    sensitiveOpsLimiter
+  );
   app2.get("/api/health", (_req, res) => {
     res.json({
       status: "ok",
@@ -10737,14 +11657,41 @@ function createApiApp() {
       streamingEngine: "sse-replay-buffer"
     });
   });
+  app2.get("/api/security/status", async (req, res) => {
+    const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    res.json({
+      ...getCryptographicSecurityPosture(access.allowed),
+      callerAuthorized: access.allowed
+    });
+  });
   app2.get("/api/stream/ping", (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.json({ ok: true, timestamp: (/* @__PURE__ */ new Date()).toISOString() });
   });
-  app2.get("/api/budget", (_req, res) => {
-    res.json(getBudgetState());
+  app2.get("/api/budget", async (req, res) => {
+    const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    if (!access.allowed) {
+      res.json({
+        maxInr: 6e3,
+        hardStopEnabled: true,
+        spentInr: 0,
+        totalPromptTokens: 0,
+        totalOutputTokens: 0,
+        totalThoughtTokens: 0,
+        requestCount: 0,
+        locked: false,
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        callerAuthorized: false
+      });
+      return;
+    }
+    res.json({
+      ...getBudgetState(),
+      callerAuthorized: true
+    });
   });
-  app2.post("/api/budget/config", (req, res) => {
+  app2.post("/api/budget/config", async (req, res) => {
+    if (!await enforceSalesOutboundAccess(req, res)) return;
     const body = req.body;
     let nextMaxInr;
     if (body?.maxInr !== void 0) {
@@ -10760,10 +11707,23 @@ function createApiApp() {
       maxInr: nextMaxInr,
       hardStopEnabled: nextHardStop
     });
-    res.json(updated);
+    recordSecurityAuditEvent({
+      event: "budget_config_updated",
+      outcome: "allowed",
+      route: "/api/budget/config",
+      actorHint: "owner"
+    });
+    res.json({ ...updated, callerAuthorized: true });
   });
-  app2.post("/api/budget/reset", (_req, res) => {
-    res.json(resetBudgetUsage());
+  app2.post("/api/budget/reset", async (req, res) => {
+    if (!await enforceSalesOutboundAccess(req, res)) return;
+    recordSecurityAuditEvent({
+      event: "budget_usage_reset",
+      outcome: "allowed",
+      route: "/api/budget/reset",
+      actorHint: "owner"
+    });
+    res.json({ ...resetBudgetUsage(), callerAuthorized: true });
   });
   app2.post("/api/agent/run", async (req, res) => {
     try {
@@ -11410,10 +12370,27 @@ ${transcript}`
   });
   app2.get("/api/sales/voice/status", async (req, res) => {
     const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    const voiceStatus = getVoiceGatewayStatus();
+    if (!access.allowed) {
+      res.json({
+        ...voiceStatus,
+        pstnConfigured: false,
+        pstnProvider: null,
+        activeCarrier: null,
+        carriers: {
+          telnyx: false,
+          plivo: false,
+          twilio: false
+        },
+        testingLockActive: access.testingLockActive,
+        callerAuthorized: false
+      });
+      return;
+    }
     res.json({
-      ...getVoiceGatewayStatus(),
+      ...voiceStatus,
       testingLockActive: access.testingLockActive,
-      callerAuthorized: access.allowed
+      callerAuthorized: true
     });
   });
   app2.get("/api/sales/voice/voices", async (req, res) => {
@@ -11643,11 +12620,38 @@ ${transcript}`
   });
   app2.get("/api/sales/mail/status", async (req, res) => {
     const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    if (!access.allowed) {
+      res.json({
+        configured: false,
+        provider: "none",
+        providerLabel: "Not configured",
+        fromAddress: null,
+        allowedDomains: [],
+        imapConfigured: false,
+        imapHostLabel: null,
+        testingLockActive: access.testingLockActive,
+        callerAuthorized: false
+      });
+      return;
+    }
     res.json({
       ...getSalesMailStatus(),
       testingLockActive: access.testingLockActive,
-      callerAuthorized: access.allowed
+      callerAuthorized: true
     });
+  });
+  app2.post("/api/sales/mail/check-domain", async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const domainOrEmail = typeof body.domainOrEmail === "string" ? body.domainOrEmail : "";
+      const providerId = typeof body.providerId === "string" ? body.providerId : void 0;
+      const result = await checkCustomDomainMailDns({ domainOrEmail, providerId });
+      res.json(result);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Unable to check domain DNS.";
+      const status = /valid public custom email/i.test(message) ? 400 : 500;
+      res.status(status).json({ error: message });
+    }
   });
   app2.post("/api/sales/mail/send", async (req, res) => {
     if (!await enforceSalesOutboundAccess(req, res)) return;
@@ -11658,7 +12662,9 @@ ${transcript}`
         subject: typeof body.subject === "string" ? body.subject : "",
         body: typeof body.body === "string" ? body.body : "",
         inReplyTo: typeof body.inReplyTo === "string" ? body.inReplyTo : void 0,
-        senderName: typeof body.senderName === "string" ? body.senderName : void 0
+        senderName: typeof body.senderName === "string" ? body.senderName : void 0,
+        fromAddress: typeof body.fromAddress === "string" ? body.fromAddress : void 0,
+        replyTo: typeof body.replyTo === "string" ? body.replyTo : void 0
       });
       res.json({ ok: true, ...sent });
     } catch (err) {
@@ -11685,28 +12691,55 @@ ${transcript}`
   });
   app2.get("/api/sales/autopilot/status", async (req, res) => {
     const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    if (!access.allowed) {
+      res.json({
+        cronEnabled: false,
+        cronSecretConfigured: false,
+        mailConfigured: false,
+        mailProviderLabel: "Not configured",
+        mailFromAddress: null,
+        scheduleLabel: "Daily 9:30 AM IST (04:00 UTC)",
+        platformName: "",
+        platformUrl: "",
+        dailyLimit: 5,
+        testingLockActive: access.testingLockActive,
+        callerAuthorized: false
+      });
+      return;
+    }
     res.json({
       ...getAutopilotCronStatus(),
       testingLockActive: access.testingLockActive,
-      callerAuthorized: access.allowed
+      callerAuthorized: true
     });
   });
   app2.post("/api/sales/autopilot/run", async (req, res) => {
     if (!await enforceSalesOutboundAccess(req, res)) return;
     try {
       const body = req.body ?? {};
+      const rawPreSellers = Array.isArray(body.preDiscoveredSellers) ? body.preDiscoveredSellers.filter((item) => Boolean(item && typeof item === "object")).slice(0, 20).map((item) => ({
+        companyName: typeof item.companyName === "string" ? item.companyName : "",
+        websiteUrl: typeof item.websiteUrl === "string" ? item.websiteUrl : "",
+        category: typeof item.category === "string" ? item.category : void 0,
+        marketplaceSignal: typeof item.marketplaceSignal === "string" ? item.marketplaceSignal : void 0,
+        contactEmail: typeof item.contactEmail === "string" ? item.contactEmail : void 0,
+        contactPageUrl: typeof item.contactPageUrl === "string" ? item.contactPageUrl : void 0
+      })) : void 0;
       const run = await runDailySellerAutopilotBatch({
         config: body.config && typeof body.config === "object" ? body.config : void 0,
         dryRun: body.dryRun === true,
         categoryOverride: typeof body.categoryOverride === "string" ? body.categoryOverride : void 0,
         alreadyContactedEmails: Array.isArray(body.alreadyContactedEmails) ? body.alreadyContactedEmails.filter((x) => typeof x === "string") : [],
-        alreadyContactedDomains: Array.isArray(body.alreadyContactedDomains) ? body.alreadyContactedDomains.filter((x) => typeof x === "string") : []
+        alreadyContactedDomains: Array.isArray(body.alreadyContactedDomains) ? body.alreadyContactedDomains.filter((x) => typeof x === "string") : [],
+        preDiscoveredSellers: rawPreSellers,
+        skipAiDrafts: body.skipAiDrafts === true
       });
       res.json({ ok: true, run });
     } catch (err) {
       const message = err instanceof Error ? err.message : "Autopilot batch failed.";
       const isClientError = /no outbound email provider|not configured/i.test(message);
-      const status = isClientError ? 400 : formatAgentApiError(err).status;
+      const isTimeout = /exceeded \d+s limit/i.test(message);
+      const status = isClientError ? 400 : isTimeout ? 503 : formatAgentApiError(err).status;
       console.error("[Sales Autopilot Run Error]", message);
       res.status(status).json({ error: message });
     }
@@ -11718,7 +12751,7 @@ ${transcript}`
     if (cronSecret && bearer) {
       const a = Buffer.from(bearer, "utf8");
       const b = Buffer.from(cronSecret, "utf8");
-      if (a.length === b.length && crypto3.timingSafeEqual(a, b)) {
+      if (a.length === b.length && crypto4.timingSafeEqual(a, b)) {
         authorizedByCronSecret = true;
       }
     }
@@ -11764,6 +12797,18 @@ ${transcript}`
     if (!await enforceSalesOutboundAccess(req, res)) return;
     try {
       const body = req.body ?? {};
+      const rawPreCompanies = Array.isArray(body.preDiscoveredCompanies) ? body.preDiscoveredCompanies.filter((item) => Boolean(item && typeof item === "object")).slice(0, 20).map((item) => ({
+        companyName: typeof item.companyName === "string" ? item.companyName : "",
+        websiteUrl: typeof item.websiteUrl === "string" ? item.websiteUrl : "",
+        category: typeof item.category === "string" ? item.category : void 0,
+        heroProducts: Array.isArray(item.heroProducts) ? item.heroProducts.filter((p) => typeof p === "string") : void 0,
+        marketplacePresence: typeof item.marketplacePresence === "string" ? item.marketplacePresence : void 0,
+        whyTarget: typeof item.whyTarget === "string" ? item.whyTarget : void 0,
+        idealContactRole: typeof item.idealContactRole === "string" ? item.idealContactRole : void 0,
+        partnershipAngle: typeof item.partnershipAngle === "string" ? item.partnershipAngle : void 0,
+        searchEmails: Array.isArray(item.searchEmails) ? item.searchEmails.filter((e) => typeof e === "string") : void 0,
+        contactPageUrl: typeof item.contactPageUrl === "string" ? item.contactPageUrl : void 0
+      })) : void 0;
       const report = await runCompleteSellerResearch({
         platformName: typeof body.platformName === "string" ? body.platformName : void 0,
         platformUrl: typeof body.platformUrl === "string" ? body.platformUrl : void 0,
@@ -11774,16 +12819,19 @@ ${transcript}`
         nicheQuery: typeof body.nicheQuery === "string" ? body.nicheQuery : void 0,
         geography: typeof body.geography === "string" ? body.geography : void 0,
         targetCount: typeof body.targetCount === "number" ? body.targetCount : void 0,
-        excludeDomains: Array.isArray(body.excludeDomains) ? body.excludeDomains.filter((d) => typeof d === "string") : []
+        excludeDomains: Array.isArray(body.excludeDomains) ? body.excludeDomains.filter((d) => typeof d === "string") : [],
+        preDiscoveredCompanies: rawPreCompanies,
+        executiveSummaryOverride: typeof body.executiveSummaryOverride === "string" ? body.executiveSummaryOverride : void 0,
+        productOpportunitiesOverride: Array.isArray(body.productOpportunitiesOverride) ? body.productOpportunitiesOverride.slice(0, 6) : void 0,
+        skipAiDrafts: body.skipAiDrafts === true
       });
       res.json({ ok: true, report });
     } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      const isTimeout = /exceeded \d+s limit/i.test(message);
       const formatted = formatAgentApiError(err);
-      console.error(
-        "[Sales Complete Research Error]",
-        err instanceof Error ? err.message : String(err)
-      );
-      res.status(formatted.status).json({ error: formatted.message });
+      console.error("[Sales Complete Research Error]", message);
+      res.status(isTimeout ? 503 : formatted.status).json({ error: isTimeout ? message : formatted.message });
     }
   });
   app2.post("/api/local-llm/proxy", async (req, res) => {
@@ -11934,16 +12982,38 @@ ${transcript}`
       res.status(formatted.status).json({ error: formatted.message });
     }
   });
-  app2.get("/api/secrets/status", (_req, res) => {
-    res.json(getServerSecretsStatus());
+  app2.get("/api/secrets/status", async (req, res) => {
+    const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    if (!access.allowed) {
+      res.json({
+        secrets: KNOWN_SECRET_PROVIDERS.map((p) => ({ ...p, configured: false })),
+        configuredCount: 0,
+        customBaseUrlConfigured: false,
+        ownerOnlyLocked: true,
+        callerAuthorized: false
+      });
+      return;
+    }
+    res.json({
+      ...getServerSecretsStatus(),
+      ownerOnlyLocked: false,
+      callerAuthorized: true
+    });
   });
   app2.post("/api/integrations/proxy", async (req, res) => {
+    if (!await enforceSalesOutboundAccess(req, res)) return;
     try {
       const body = req.body ?? {};
       if (typeof body.url !== "string" || !body.url.trim()) {
         res.status(400).json({ error: "Provide a public https:// endpoint URL." });
         return;
       }
+      recordSecurityAuditEvent({
+        event: "integration_proxy_call",
+        outcome: "allowed",
+        route: "/api/integrations/proxy",
+        actorHint: typeof body.secretEnvVar === "string" ? body.secretEnvVar.slice(0, 32) : "public"
+      });
       const result = await executeExternalApiProxy({
         url: body.url,
         method: typeof body.method === "string" ? body.method.toUpperCase() : "GET",
@@ -11957,11 +13027,12 @@ ${transcript}`
       res.json(result);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "External API proxy request failed.";
-      const isClientError = msg.includes("https://") || msg.includes("blocked") || msg.includes("not permitted") || msg.includes("not configured") || msg.includes("not allowed") || msg.includes("Invalid API URL") || msg.includes("Provide a valid");
+      const isClientError = msg.includes("https://") || msg.includes("blocked") || msg.includes("Security block") || msg.includes("pinned") || msg.includes("not permitted") || msg.includes("not configured") || msg.includes("not allowed") || msg.includes("restricted to") || msg.includes("Invalid API URL") || msg.includes("Provide a valid");
       res.status(isClientError ? 400 : 502).json({ error: msg });
     }
   });
   app2.post("/api/integrations/llm", async (req, res) => {
+    if (!await enforceSalesOutboundAccess(req, res)) return;
     try {
       const body = req.body ?? {};
       if (typeof body.secretEnvVar !== "string" || !body.secretEnvVar.trim()) {
@@ -11972,6 +13043,12 @@ ${transcript}`
         res.status(400).json({ error: "Enter a prompt to run against the external API." });
         return;
       }
+      recordSecurityAuditEvent({
+        event: "integration_llm_call",
+        outcome: "allowed",
+        route: "/api/integrations/llm",
+        actorHint: body.secretEnvVar.slice(0, 32)
+      });
       const result = await invokeExternalCloudLlm({
         secretEnvVar: body.secretEnvVar,
         model: typeof body.model === "string" ? body.model : void 0,
@@ -12066,8 +13143,9 @@ ${transcript}`
       void executeManagedRunWorker(record.runId);
       res.status(202).json({
         runId: record.runId,
+        runToken: record.capabilityToken,
         status: record.status,
-        eventsUrl: `/api/runs/${record.runId}/events`
+        eventsUrl: `/api/runs/${record.runId}/events?token=${encodeURIComponent(record.capabilityToken)}`
       });
     } catch (err) {
       const formatted = formatAgentApiError(err);
@@ -12078,6 +13156,17 @@ ${transcript}`
     const record = getManagedRun(req.params.runId);
     if (!record) {
       res.status(404).json({ error: "Run session not found or expired." });
+      return;
+    }
+    const providedToken = (typeof req.query.token === "string" ? req.query.token : void 0) || req.header("x-kova-run-token") || void 0;
+    if (!verifyCapabilityToken(providedToken, record.runId, "run-capability-v1")) {
+      recordSecurityAuditEvent({
+        event: "run_events_invalid_capability_token",
+        outcome: "blocked",
+        route: "/api/runs/:runId/events",
+        actorHint: "invalid-token"
+      });
+      res.status(403).json({ error: "Invalid or missing cryptographic run capability token." });
       return;
     }
     res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
@@ -12120,6 +13209,17 @@ data: ${JSON.stringify(event)}
       res.status(404).json({ error: "Run session not found or expired." });
       return;
     }
+    const providedToken = (typeof req.query.token === "string" ? req.query.token : void 0) || req.header("x-kova-run-token") || void 0;
+    if (!verifyCapabilityToken(providedToken, record.runId, "run-capability-v1")) {
+      recordSecurityAuditEvent({
+        event: "run_approve_invalid_capability_token",
+        outcome: "blocked",
+        route: "/api/runs/:runId/approve",
+        actorHint: "invalid-token"
+      });
+      res.status(403).json({ error: "Invalid or missing cryptographic run capability token." });
+      return;
+    }
     const body = req.body ?? {};
     const nextIds = Array.isArray(body.approvedActionIds) ? body.approvedActionIds.filter((id) => typeof id === "string").slice(0, 20) : [];
     if (nextIds.length === 0) {
@@ -12136,8 +13236,9 @@ data: ${JSON.stringify(event)}
     void executeManagedRunWorker(resumed.runId);
     res.status(202).json({
       runId: resumed.runId,
+      runToken: resumed.capabilityToken,
       status: resumed.status,
-      eventsUrl: `/api/runs/${resumed.runId}/events`
+      eventsUrl: `/api/runs/${resumed.runId}/events?token=${encodeURIComponent(resumed.capabilityToken)}`
     });
   });
   app2.post("/api/cron/due", async (req, res) => {
@@ -12152,7 +13253,7 @@ data: ${JSON.stringify(event)}
     const providedSecret = authHeader.startsWith("Bearer ") ? authHeader.slice("Bearer ".length).trim() : "";
     const expectedBuf = Buffer.from(expectedSecret, "utf8");
     const providedBuf = Buffer.from(providedSecret, "utf8");
-    if (expectedBuf.length !== providedBuf.length || !crypto3.timingSafeEqual(expectedBuf, providedBuf)) {
+    if (expectedBuf.length !== providedBuf.length || !crypto4.timingSafeEqual(expectedBuf, providedBuf)) {
       res.status(401).json({ error: "Unauthorized cron trigger token." });
       return;
     }

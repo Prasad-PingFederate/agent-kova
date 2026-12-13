@@ -32,7 +32,10 @@ async function assertPublicDnsHost(rawUrl: string): Promise<{ url: string; domai
     return { url: checked.url, domain: checked.domain };
   }
 
-  const records = await dns.lookup(host, { all: true }).catch(() => []);
+  const records = await Promise.race([
+    dns.lookup(host, { all: true }).catch(() => []),
+    new Promise<Array<{ address: string }>>((resolve) => setTimeout(() => resolve([]), 2500)),
+  ]);
   if (records.length === 0) {
     throw new Error(`Could not resolve public domain "${host}".`);
   }
@@ -114,7 +117,12 @@ function extractReadableSnippet(html: string): string {
  */
 export async function crawlCompanyBusinessEmails(
   rawWebsiteUrl: string,
-  options?: { homeTimeoutMs?: number; subpageTimeoutMs?: number; maxSubpages?: number },
+  options?: {
+    homeTimeoutMs?: number;
+    subpageTimeoutMs?: number;
+    maxSubpages?: number;
+    stopOnFirstEmail?: boolean;
+  },
 ): Promise<WebsiteEmailCrawlResult> {
   const safe = await assertPublicDnsHost(rawWebsiteUrl);
   const crawledPages: string[] = [];
@@ -124,6 +132,7 @@ export async function crawlCompanyBusinessEmails(
   const homeTimeoutMs = options?.homeTimeoutMs ?? 7500;
   const subpageTimeoutMs = options?.subpageTimeoutMs ?? 6000;
   const maxSubpages = options?.maxSubpages ?? 3;
+  const stopOnFirstEmail = options?.stopOnFirstEmail === true;
 
   const mergeList = (list: DiscoveredBusinessEmail[]) => {
     for (const item of list) {
@@ -143,16 +152,18 @@ export async function crawlCompanyBusinessEmails(
     const subpages = discoverContactSubpageUrls(home.html, home.finalUrl).slice(0, maxSubpages);
     contactPageUrl = subpages.find((u) => /contact/i.test(u)) || subpages[0];
 
-    const subResults = await Promise.all(
-      subpages.map((pageUrl) => fetchPublicHtmlSafely(pageUrl, subpageTimeoutMs)),
-    );
-    for (const page of subResults) {
-      if (!page) continue;
-      crawledPages.push(page.finalUrl);
-      if (!contactPageUrl && /contact/i.test(page.finalUrl)) {
-        contactPageUrl = page.finalUrl;
+    if (!stopOnFirstEmail || mergedMap.size === 0) {
+      const subResults = await Promise.all(
+        subpages.map((pageUrl) => fetchPublicHtmlSafely(pageUrl, subpageTimeoutMs)),
+      );
+      for (const page of subResults) {
+        if (!page) continue;
+        crawledPages.push(page.finalUrl);
+        if (!contactPageUrl && /contact/i.test(page.finalUrl)) {
+          contactPageUrl = page.finalUrl;
+        }
+        mergeList(extractBusinessEmailsFromHtml(page.html, page.finalUrl, safe.domain));
       }
-      mergeList(extractBusinessEmailsFromHtml(page.html, page.finalUrl, safe.domain));
     }
   }
 

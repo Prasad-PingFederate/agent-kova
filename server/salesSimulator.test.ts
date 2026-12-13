@@ -4,7 +4,9 @@ import http from 'node:http';
 import net from 'node:net';
 import WebSocket from 'ws';
 import { createApiApp } from './app';
+import { runDailySellerAutopilotBatch } from './salesAutopilotRunner';
 import { formatBrevoApiError, sendSalesServerEmail } from './salesMailer';
+import { BHARATBAZARO_PARTNERSHIP_PRESET } from '../src/lib/salesAutopilotEngine';
 
 test('formatBrevoApiError explains how to disable Brevo Authorized IPs blocking for Vercel', () => {
   const formatted = formatBrevoApiError(
@@ -447,5 +449,83 @@ test('Local Server Simulator: Private testing lock blocks anonymous/forged calle
     if (prevPublic === undefined) delete process.env.SALES_PUBLIC_OUTBOUND_ACCESS;
     else process.env.SALES_PUBLIC_OUTBOUND_ACCESS = prevPublic;
     await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+  }
+});
+
+test('Whole-Process Simulation: Local LLM preDiscoveredSellers -> Autopilot Batch -> Live SMTP Delivery (partnerships@bharatbazaro.com -> prasadpc2512@gmail.com)', async () => {
+  const smtp = await startLocalSmtpSimulator();
+  const prevEnv = {
+    SMTP_HOST: process.env.SMTP_HOST,
+    SMTP_PORT: process.env.SMTP_PORT,
+    SMTP_USER: process.env.SMTP_USER,
+    SMTP_PASS: process.env.SMTP_PASS,
+    SMTP_FROM: process.env.SMTP_FROM,
+    BREVO_API_KEY: process.env.BREVO_API_KEY,
+    RESEND_API_KEY: process.env.RESEND_API_KEY,
+  };
+
+  delete process.env.BREVO_API_KEY;
+  delete process.env.RESEND_API_KEY;
+  process.env.SMTP_HOST = '127.0.0.1';
+  process.env.SMTP_PORT = String(smtp.port);
+  process.env.SMTP_USER = 'partnerships@bharatbazaro.com';
+  process.env.SMTP_PASS = 'sim-app-pass';
+  process.env.SMTP_FROM = 'partnerships@bharatbazaro.com';
+
+  try {
+    const run = await runDailySellerAutopilotBatch({
+      config: {
+        ...BHARATBAZARO_PARTNERSHIP_PRESET,
+        dailyLimit: 3,
+      },
+      dryRun: false,
+      skipAiDrafts: true,
+      categoryOverride: 'Indian D2C electronics & audio brands selling on Amazon India',
+      preDiscoveredSellers: [
+        {
+          // Marketplace domains must be automatically excluded
+          companyName: 'Amazon India Marketplace',
+          websiteUrl: 'https://www.amazon.in',
+          category: 'Marketplace',
+        },
+        {
+          companyName: 'Apex Gadgets India',
+          websiteUrl: 'https://apexgadgets.in',
+          category: 'Wireless Audio & Accessories',
+          marketplaceSignal: 'Sells TWS earbuds & Bluetooth speakers on Amazon.in and D2C store',
+          contactEmail: 'prasadpc2512@gmail.com',
+          skipCrawlIfEmailPresent: true,
+        },
+      ],
+    });
+
+    assert.equal(run.dryRun, false);
+    assert.equal(run.discoveredCount, 1, 'Marketplace domain amazon.in should be filtered out');
+    assert.equal(run.emailsFoundCount, 1);
+    assert.equal(run.sentCount, 1);
+    assert.equal(run.failedCount, 0);
+    assert.ok(run.durationMs < 5000, `Expected fast <5s run without 504 risk, got ${run.durationMs}ms`);
+    assert.equal(run.results[0]?.status, 'sent');
+    assert.equal(run.results[0]?.companyName, 'Apex Gadgets India');
+    assert.equal(run.results[0]?.contactEmail, 'prasadpc2512@gmail.com');
+
+    // Verify full RFC-822 envelope and partnership pitch received by the local SMTP server
+    assert.ok(
+      smtp.received.mailFrom.toLowerCase().includes('partnerships@bharatbazaro.com'),
+      `Expected MAIL FROM partnerships@bharatbazaro.com, got ${smtp.received.mailFrom}`,
+    );
+    assert.ok(
+      smtp.received.rcptTo.toLowerCase().includes('prasadpc2512@gmail.com'),
+      `Expected RCPT TO prasadpc2512@gmail.com, got ${smtp.received.rcptTo}`,
+    );
+    assert.match(smtp.received.data, /BharatBazaro/i);
+    assert.match(smtp.received.data, /Apex Gadgets India/i);
+    assert.match(smtp.received.data, /zero upfront/i);
+  } finally {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    await smtp.close();
   }
 });

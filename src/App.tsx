@@ -960,6 +960,7 @@ function KovaAppShell() {
 
           {activeView === 'sales' && (
             <SalesAgentView
+              llmConfig={llmConfig}
               googleAccessToken={googleAccessToken}
               userEmail={user?.email ?? undefined}
               authDomainIssue={authDomainIssue}

@@ -65,6 +65,74 @@ interface RawDiscoveredSeller {
   marketplaceSignal: string;
   searchEmail?: string;
   contactPageUrl?: string;
+  skipCrawlIfEmailPresent?: boolean;
+}
+
+export interface PreDiscoveredSellerInput {
+  companyName: string;
+  websiteUrl: string;
+  category?: string;
+  marketplaceSignal?: string;
+  contactEmail?: string;
+  contactPageUrl?: string;
+  skipCrawlIfEmailPresent?: boolean;
+}
+
+async function withDeadline<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(
+            new Error(
+              `${label} exceeded ${Math.round(ms / 1000)}s limit. Keep Local Ollama active or reduce Sellers Per Daily Batch to 3-5 and try again.`,
+            ),
+          );
+        }, ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function normalizePreDiscoveredSellers(
+  rawList: PreDiscoveredSellerInput[] | undefined,
+  defaultCategory: string,
+): RawDiscoveredSeller[] {
+  if (!Array.isArray(rawList) || rawList.length === 0) return [];
+  const deduped = new Map<string, RawDiscoveredSeller>();
+  for (const item of rawList.slice(0, 20)) {
+    const companyName = String(item?.companyName ?? '').trim().slice(0, 120);
+    const checked = validatePublicWebsiteUrl(String(item?.websiteUrl ?? ''));
+    if (!companyName || !checked.ok) continue;
+    const domain = checked.domain.toLowerCase();
+    if (
+      NON_SELLER_DOMAINS.has(domain) ||
+      Array.from(NON_SELLER_DOMAINS).some((blocked) => domain.endsWith(`.${blocked}`))
+    ) {
+      continue;
+    }
+    if (deduped.has(domain)) continue;
+
+    const cleanEmail = sanitizeEmailAddress(String(item?.contactEmail ?? ''));
+    const contactPageChecked = validatePublicWebsiteUrl(String(item?.contactPageUrl ?? ''));
+
+    deduped.set(domain, {
+      companyName,
+      websiteUrl: checked.url,
+      domain,
+      category: String(item?.category ?? defaultCategory).trim().slice(0, 90) || defaultCategory,
+      marketplaceSignal:
+        String(item?.marketplaceSignal ?? 'Online D2C / marketplace seller').trim().slice(0, 220),
+      searchEmail: cleanEmail && isDeliverableSellerEmail(cleanEmail) ? cleanEmail : undefined,
+      contactPageUrl: contactPageChecked.ok ? contactPageChecked.url : undefined,
+      skipCrawlIfEmailPresent: item?.skipCrawlIfEmailPresent === true,
+    });
+  }
+  return Array.from(deduped.values());
 }
 
 export function getAutopilotCronStatus() {
@@ -135,7 +203,7 @@ async function discoverSellersViaGoogleSearch(params: {
   assertWithinBudget();
   const ai = getGeminiClient();
 
-  const requestCount = Math.min(18, Math.max(params.targetCount + 4, 8));
+  const requestCount = Math.min(12, Math.max(params.targetCount + 3, 6));
   const excludeList = params.excludeDomains.slice(0, 35).join(', ');
 
   const prompt = [
@@ -164,16 +232,20 @@ async function discoverSellersViaGoogleSearch(params: {
     .filter(Boolean)
     .join('\n');
 
-  const response = await ai.models.generateContent({
-    model: PRIMARY_FREE_MODEL,
-    contents: prompt,
-    config: {
-      systemInstruction:
-        'You are a partnership scout discovering real, verifiable product brands and Amazon/D2C sellers via live Google Search. Return ONLY strict valid JSON.',
-      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      tools: [{ googleSearch: {} }],
-    },
-  });
+  const response = await withDeadline(
+    ai.models.generateContent({
+      model: PRIMARY_FREE_MODEL,
+      contents: prompt,
+      config: {
+        systemInstruction:
+          'You are a partnership scout discovering real, verifiable product brands and Amazon/D2C sellers via live Google Search. Return ONLY strict valid JSON.',
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        tools: [{ googleSearch: {} }],
+      },
+    }),
+    20_000,
+    'Seller discovery search',
+  );
 
   const usage = extractUsageMetadata(response);
   recordGeminiUsage({
@@ -223,6 +295,7 @@ async function discoverSellersViaGoogleSearch(params: {
 async function draftSellerPartnershipEmailsBatch(params: {
   sellers: RawDiscoveredSeller[];
   config: SalesAutopilotConfig;
+  skipAi?: boolean;
 }): Promise<Map<string, { subject: string; body: string }>> {
   const resultMap = new Map<string, { subject: string; body: string }>();
   for (const seller of params.sellers) {
@@ -235,7 +308,7 @@ async function draftSellerPartnershipEmailsBatch(params: {
       }),
     );
   }
-  if (params.sellers.length === 0) return resultMap;
+  if (params.sellers.length === 0 || params.skipAi) return resultMap;
 
   try {
     assertWithinBudget();
@@ -267,14 +340,18 @@ async function draftSellerPartnershipEmailsBatch(params: {
       '- Return ONLY strict JSON: { "drafts": [ { "domain": "...", "subject": "...", "body": "..." } ] }',
     ].join('\n');
 
-    const response = await ai.models.generateContent({
-      model: PRIMARY_FREE_MODEL,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      },
-    });
+    const response = await withDeadline(
+      ai.models.generateContent({
+        model: PRIMARY_FREE_MODEL,
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      }),
+      10_000,
+      'Partnership email drafting',
+    );
     const usage = extractUsageMetadata(response);
     recordGeminiUsage({
       model: PRIMARY_FREE_MODEL,
@@ -310,6 +387,8 @@ export async function runDailySellerAutopilotBatch(input: {
   categoryOverride?: string;
   alreadyContactedEmails?: string[];
   alreadyContactedDomains?: string[];
+  preDiscoveredSellers?: PreDiscoveredSellerInput[];
+  skipAiDrafts?: boolean;
 }): Promise<AutopilotRunRecord> {
   const startedAt = Date.now();
   const config = normalizeAutopilotConfig(input.config);
@@ -334,15 +413,20 @@ export async function runDailySellerAutopilotBatch(input: {
     ...(Array.isArray(input.alreadyContactedDomains) ? input.alreadyContactedDomains : []),
   ]);
 
-  // Step 1: Discover real sellers via Google Search
-  const discovered = await discoverSellersViaGoogleSearch({
-    categoryQuery,
-    config,
-    targetCount: config.dailyLimit,
-    excludeDomains: Array.from(allContactedDomains),
-  });
+  // Step 1: Use Local-LLM pre-discovered sellers when provided (0s server discovery, avoids 504s!),
+  // otherwise discover real sellers via deadline-capped Google Search.
+  const preDiscovered = normalizePreDiscoveredSellers(input.preDiscoveredSellers, categoryQuery);
+  const discovered =
+    preDiscovered.length > 0
+      ? preDiscovered
+      : await discoverSellersViaGoogleSearch({
+          categoryQuery,
+          config,
+          targetCount: config.dailyLimit,
+          excludeDomains: Array.from(allContactedDomains),
+        });
 
-  // Step 2: Crawl each discovered seller website in parallel with strict 6.5s per-site cap for Vercel speed
+  // Step 2: Crawl each discovered seller website in parallel with strict 4.5s per-site cap and early-exit
   const enriched: Array<
     RawDiscoveredSeller & {
       contactEmail: string;
@@ -351,7 +435,7 @@ export async function runDailySellerAutopilotBatch(input: {
     }
   > = [];
 
-  const crawlPool = discovered.slice(0, Math.min(discovered.length, config.dailyLimit + 3));
+  const crawlPool = discovered.slice(0, Math.min(discovered.length, config.dailyLimit + 2));
   const crawlResults = await Promise.allSettled(
     crawlPool.map(async (seller) => {
       const fallbackResult = {
@@ -367,12 +451,17 @@ export async function runDailySellerAutopilotBatch(input: {
         resolvedContactPage: seller.contactPageUrl,
       };
 
+      if (seller.skipCrawlIfEmailPresent && fallbackResult.contactEmail) {
+        return fallbackResult;
+      }
+
       const crawlPromise = (async () => {
         try {
           const crawl = await crawlCompanyBusinessEmails(seller.websiteUrl, {
-            homeTimeoutMs: 3600,
-            subpageTimeoutMs: 2600,
-            maxSubpages: 2,
+            homeTimeoutMs: 2600,
+            subpageTimeoutMs: 1800,
+            maxSubpages: 1,
+            stopOnFirstEmail: true,
           });
           const deliverable = crawl.emails.find((e) => isDeliverableSellerEmail(e.email));
           if (deliverable) {
@@ -393,7 +482,7 @@ export async function runDailySellerAutopilotBatch(input: {
       })();
 
       const timeoutPromise = new Promise<typeof fallbackResult>((resolve) =>
-        setTimeout(() => resolve(fallbackResult), 6500),
+        setTimeout(() => resolve(fallbackResult), 4500),
       );
 
       return Promise.race([crawlPromise, timeoutPromise]);
@@ -422,10 +511,12 @@ export async function runDailySellerAutopilotBatch(input: {
   let draftCount = 0;
   let failedCount = 0;
 
-  // Step 4: Draft all tailored win-win partnership emails in ONE fast batched call & send (unless dryRun)
+  // Step 4: Draft tailored win-win partnership emails (skip Gemini if Local LLM will draft or budget time is tight)
+  const skipAiDrafts = input.skipAiDrafts === true || Date.now() - startedAt > 28_000;
   const draftsByDomain = await draftSellerPartnershipEmailsBatch({
     sellers: eligible,
     config,
+    skipAi: skipAiDrafts,
   });
 
   for (const seller of eligible) {

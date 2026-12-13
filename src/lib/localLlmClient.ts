@@ -38,6 +38,13 @@ import {
 import { buildLocalMultimodalPayload } from './chatAttachments.ts';
 import { saveLlmRuntimeConfig } from './llmConfigStore.ts';
 import { describeToolStartAction, type AgentLiveEvent } from './liveActivity.ts';
+import {
+  extractJsonFromModelText,
+  sanitizeEmailAddress,
+  validatePublicWebsiteUrl,
+} from './salesEngine.ts';
+import type { SalesAutopilotConfig } from './salesAutopilotEngine.ts';
+import type { ProductCategoryOpportunity } from './salesResearchEngine.ts';
 import type {
   ChatAttachment,
   CodeAgentMode,
@@ -2437,6 +2444,394 @@ export async function deleteOllamaModel(params: {
       ),
     };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Local LLM Sales Agent Research & Pitch Drafting Helpers (Zero-Cost / No 504)
+// ---------------------------------------------------------------------------
+
+const LOCAL_SALES_EXCLUDED_DOMAINS = new Set([
+  'amazon.in',
+  'amazon.com',
+  'flipkart.com',
+  'myntra.com',
+  'ajio.com',
+  'nykaa.com',
+  'meesho.com',
+  'snapdeal.com',
+  'indiamart.com',
+  'justdial.com',
+  'tradeindia.com',
+  'wikipedia.org',
+  'youtube.com',
+  'instagram.com',
+  'facebook.com',
+  'linkedin.com',
+  'twitter.com',
+  'x.com',
+  'reddit.com',
+  'quora.com',
+  'medium.com',
+]);
+
+export interface LocalDiscoveredSalesBrand {
+  companyName: string;
+  websiteUrl: string;
+  domain: string;
+  category: string;
+  heroProducts: string[];
+  marketplacePresence: string;
+  marketplaceSignal: string;
+  whyTarget: string;
+  idealContactRole: string;
+  partnershipAngle: string;
+  searchEmails: string[];
+  contactPageUrl?: string;
+}
+
+export interface LocalSalesDiscoveryResult {
+  ok: boolean;
+  modelLabel: string;
+  executiveSummary: string;
+  productOpportunities: ProductCategoryOpportunity[];
+  sellers: LocalDiscoveredSalesBrand[];
+  error?: string;
+}
+
+/**
+ * Runs seller brand discovery and market strategy directly on the user's connected Local LLM
+ * (e.g. Ollama qwen2.5-coder:7b). The server then only runs the fast ~3-5s live website email
+ * crawler and Brevo/SMTP delivery, completely eliminating Vercel 504 timeouts and Gemini spend.
+ */
+export async function runLocalSalesSellerDiscovery(params: {
+  config: LlmRuntimeConfig;
+  authToken?: string;
+  categoryQuery: string;
+  geography: string;
+  platformName: string;
+  platformUrl: string;
+  partnershipOffer: string;
+  targetCount: number;
+  excludeDomains?: string[];
+  includeOpportunities?: boolean;
+}): Promise<LocalSalesDiscoveryResult> {
+  const providerLabel =
+    LOCAL_LLM_PROVIDERS.find((p) => p.id === params.config.provider)?.shortName ??
+    params.config.provider;
+  const modelLabel = `${providerLabel} · ${params.config.model}`;
+  const requestCount = Math.min(12, Math.max(params.targetCount + 3, 6));
+  const excludeSet = new Set(
+    (params.excludeDomains ?? []).map((d) => d.trim().toLowerCase().replace(/^www\./, '')).filter(Boolean),
+  );
+  const excludeText = Array.from(excludeSet).slice(0, 30).join(', ');
+
+  const systemPrompt = [
+    'You are an e-commerce partnerships scout and B2B market researcher.',
+    'Return ONLY valid JSON with no markdown prose outside the JSON object.',
+    'List ONLY real, well-known mid-level D2C / Amazon.in / Flipkart product brands with their real official website domains.',
+    'NEVER return amazon.in, flipkart.com, instagram.com, linkedin.com, youtube.com, or invented placeholder domains like example.com.',
+  ].join('\n');
+
+  const userPrompt = [
+    `Our Platform: ${params.platformName} (${params.platformUrl})`,
+    `Offer: ${params.partnershipOffer}`,
+    `Research Focus: "${params.categoryQuery}" in ${params.geography}.`,
+    excludeText ? `Skip already-contacted domains: ${excludeText}` : '',
+    '',
+    `Return ${requestCount} real, mid-size approachable product brands (avoid giant conglomerates like Apple, Samsung, Sony, LG, Nike) that sell in ${params.geography} on Amazon.in / Flipkart and their own D2C website.`,
+    params.includeOpportunities
+      ? 'Also include 3-4 winning productOpportunities categories with INR price ranges and example products.'
+      : '',
+    'Return ONLY strict JSON in this exact shape:',
+    '{',
+    '  "executiveSummary": "2-sentence strategic recommendation",',
+    ...(params.includeOpportunities
+      ? [
+          '  "productOpportunities": [',
+          '    {',
+          '      "categoryName": "Wireless Audio & TWS Earbuds",',
+          '      "whyItSellsWell": "High impulse conversion under ₹2,000 with frequent flash deals.",',
+          '      "typicalPriceRangeInr": "₹799 – ₹3,499",',
+          '      "dealConversionPotential": "very_high",',
+          '      "idealSellerProfile": "Growing Indian D2C brands selling on Amazon.in",',
+          '      "exampleProducts": ["TWS Earbuds", "Bluetooth Speakers"],',
+          '      "searchFocusQuery": "Indian D2C wireless earbuds and audio brands selling on Amazon India"',
+          '    }',
+          '  ],',
+        ]
+      : []),
+    '  "sellers": [',
+    '    {',
+    '      "companyName": "Portronics",',
+    '      "websiteUrl": "https://www.portronics.com",',
+    '      "category": "Audio & Mobile Accessories",',
+    '      "heroProducts": ["Bluetooth Speakers", "Power Banks", "USB-C Chargers"],',
+    '      "marketplacePresence": "Active bestseller on Amazon.in, Flipkart, and official D2C store",',
+    '      "whyTarget": "Strong catalog under ₹2,500 ideal for deal shoppers",',
+    '      "idealContactRole": "Brand Partnerships / Affiliate Manager",',
+    `      "partnershipAngle": "Feature top Amazon.in deals directly on ${params.platformUrl} at zero upfront fee"`,
+    '    }',
+    '  ]',
+    '}',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  try {
+    const res = await callLocalChatCompletion({
+      config: params.config,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      enableTools: false,
+      authToken: params.authToken,
+    });
+
+    const parsed = extractJsonFromModelText(res.text ?? '{}') as {
+      executiveSummary?: unknown;
+      productOpportunities?: Array<Record<string, unknown>>;
+      sellers?: Array<Record<string, unknown>>;
+      companies?: Array<Record<string, unknown>>;
+    } | null;
+
+    const rawList = Array.isArray(parsed?.sellers)
+      ? parsed.sellers
+      : Array.isArray(parsed?.companies)
+        ? parsed.companies
+        : [];
+
+    const deduped = new Map<string, LocalDiscoveredSalesBrand>();
+    for (const item of rawList) {
+      const companyName = String(item?.companyName ?? '').trim().slice(0, 120);
+      const checked = validatePublicWebsiteUrl(String(item?.websiteUrl ?? ''));
+      if (!companyName || !checked.ok) continue;
+      const domain = checked.domain.toLowerCase();
+      if (
+        excludeSet.has(domain) ||
+        LOCAL_SALES_EXCLUDED_DOMAINS.has(domain) ||
+        Array.from(LOCAL_SALES_EXCLUDED_DOMAINS).some((b) => domain.endsWith(`.${b}`)) ||
+        /example\.com|officialbrand\.in|yourdomain\.com|testbrand/i.test(domain)
+      ) {
+        continue;
+      }
+      if (deduped.has(domain)) continue;
+
+      const heroProducts = Array.isArray(item?.heroProducts)
+        ? item.heroProducts.map((p) => String(p ?? '').trim().slice(0, 70)).filter(Boolean).slice(0, 5)
+        : [];
+      const searchEmails = Array.isArray(item?.searchEmails)
+        ? item.searchEmails.map((e) => sanitizeEmailAddress(String(e ?? ''))).filter(Boolean)
+        : [];
+      const singleEmail = sanitizeEmailAddress(String(item?.contactEmail ?? ''));
+      if (singleEmail && !searchEmails.includes(singleEmail)) {
+        searchEmails.push(singleEmail);
+      }
+      const contactPageChecked = validatePublicWebsiteUrl(String(item?.contactPageUrl ?? ''));
+      const marketplacePresence = String(
+        item?.marketplacePresence ?? item?.marketplaceSignal ?? 'Active D2C & Amazon India brand',
+      )
+        .trim()
+        .slice(0, 220);
+
+      deduped.set(domain, {
+        companyName,
+        websiteUrl: checked.url,
+        domain,
+        category: String(item?.category ?? params.categoryQuery).trim().slice(0, 90),
+        heroProducts:
+          heroProducts.length > 0
+            ? heroProducts
+            : [String(item?.category ?? 'Consumer Products').trim().slice(0, 60)],
+        marketplacePresence,
+        marketplaceSignal: marketplacePresence,
+        whyTarget: String(
+          item?.whyTarget ?? 'Strong catalog fit for curated direct product links and deal discovery',
+        )
+          .trim()
+          .slice(0, 260),
+        idealContactRole: String(item?.idealContactRole ?? 'Brand Partnerships / Marketing Manager')
+          .trim()
+          .slice(0, 100),
+        partnershipAngle: String(
+          item?.partnershipAngle ??
+            `Feature ${companyName}'s bestselling Amazon.in & D2C products on ${params.platformUrl} at zero upfront cost`,
+        )
+          .trim()
+          .slice(0, 240),
+        searchEmails,
+        contactPageUrl: contactPageChecked.ok ? contactPageChecked.url : undefined,
+      });
+    }
+
+    const rawOpps = Array.isArray(parsed?.productOpportunities) ? parsed.productOpportunities : [];
+    const productOpportunities: ProductCategoryOpportunity[] = rawOpps
+      .slice(0, 6)
+      .map((item, idx) => {
+        const categoryName = String(item?.categoryName ?? '').trim().slice(0, 100);
+        if (!categoryName) return null;
+        const potRaw = String(item?.dealConversionPotential ?? 'high').toLowerCase();
+        const dealConversionPotential: ProductCategoryOpportunity['dealConversionPotential'] =
+          potRaw === 'very_high' || potRaw === 'high' || potRaw === 'medium' ? potRaw : 'high';
+        return {
+          id: `local_opp_${idx + 1}`,
+          categoryName,
+          whyItSellsWell: String(item?.whyItSellsWell ?? 'Strong deal conversion potential.').trim().slice(0, 260),
+          typicalPriceRangeInr: String(item?.typicalPriceRangeInr ?? '₹499 – ₹3,999').trim().slice(0, 60),
+          dealConversionPotential,
+          idealSellerProfile: String(item?.idealSellerProfile ?? 'Mid-size Indian D2C & Amazon.in brands').trim().slice(0, 200),
+          exampleProducts: Array.isArray(item?.exampleProducts)
+            ? item.exampleProducts.map((p) => String(p ?? '').trim()).filter(Boolean).slice(0, 5)
+            : [],
+          searchFocusQuery:
+            String(item?.searchFocusQuery ?? '').trim().slice(0, 180) ||
+            `Indian D2C ${categoryName} brands selling on Amazon India`,
+        };
+      })
+      .filter((x): x is ProductCategoryOpportunity => x !== null);
+
+    const sellers = Array.from(deduped.values());
+    const executiveSummary =
+      typeof parsed?.executiveSummary === 'string' && parsed.executiveSummary.trim()
+        ? parsed.executiveSummary.trim().slice(0, 600)
+        : `Local AI (${modelLabel}) selected ${sellers.length} approachable ${params.geography} D2C & Amazon.in brands for ${params.platformName}; live website crawling verified their business contact emails.`;
+
+    if (sellers.length === 0) {
+      return {
+        ok: false,
+        modelLabel,
+        executiveSummary,
+        productOpportunities,
+        sellers: [],
+        error: `Local model (${modelLabel}) did not return valid seller website URLs.`,
+      };
+    }
+
+    return {
+      ok: true,
+      modelLabel,
+      executiveSummary,
+      productOpportunities,
+      sellers,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      modelLabel,
+      executiveSummary: '',
+      productOpportunities: [],
+      sellers: [],
+      error: err instanceof Error ? err.message : 'Local model discovery failed.',
+    };
+  }
+}
+
+/**
+ * Drafts concise, personalized partnership emails in batch using the user's Local LLM.
+ * Returns a Map keyed by normalized domain; gracefully returns an empty map on failure.
+ */
+export async function runLocalSalesPitchDrafting(params: {
+  config: LlmRuntimeConfig;
+  authToken?: string;
+  sellers: Array<{
+    domain: string;
+    companyName: string;
+    category: string;
+    heroProducts?: string[];
+    marketplaceSignal?: string;
+  }>;
+  autopilotConfig: Pick<
+    SalesAutopilotConfig,
+    'platformName' | 'platformUrl' | 'senderName' | 'senderRole' | 'valueProposition' | 'partnershipOffer'
+  >;
+}): Promise<Map<string, { subject: string; body: string }>> {
+  const drafts = new Map<string, { subject: string; body: string }>();
+  if (params.sellers.length === 0) return drafts;
+
+  const listText = params.sellers
+    .slice(0, 12)
+    .map(
+      (s, idx) =>
+        `${idx + 1}. domain="${s.domain}" | brand="${s.companyName}" | products="${(s.heroProducts ?? []).join(', ') || s.category}" | note="${s.marketplaceSignal || ''}"`,
+    )
+    .join('\n');
+
+  const prompt = [
+    `Write short, warm B2B partnership emails from ${params.autopilotConfig.senderName} (${params.autopilotConfig.senderRole}) at ${params.autopilotConfig.platformName} (${params.autopilotConfig.platformUrl}) to each brand below.`,
+    `Offer: ${params.autopilotConfig.partnershipOffer}`,
+    '',
+    'BRANDS:',
+    listText,
+    '',
+    'RULES:',
+    '- 95 to 140 words per email, warm and direct, zero spammy hype.',
+    `- Explain free featured placement on ${params.autopilotConfig.platformUrl} driving high-intent shoppers straight to their Amazon.in or official store listings with zero upfront fee.`,
+    '- Ask for 3 concrete things: (1) top 3-5 Amazon.in or official store product links, (2) any active deals or exclusive coupon code, and (3) affiliate/commission terms or partnerships contact.',
+    '- Include a polite 1-line opt-out P.S.',
+    '- Return ONLY strict JSON: { "drafts": [ { "domain": "...", "subject": "...", "body": "..." } ] }',
+  ].join('\n');
+
+  try {
+    const res = await callLocalChatCompletion({
+      config: params.config,
+      messages: [
+        {
+          role: 'system',
+          content: 'You are a concise founder writing personalized B2B partnership emails. Return ONLY valid JSON.',
+        },
+        { role: 'user', content: prompt },
+      ],
+      enableTools: false,
+      authToken: params.authToken,
+    });
+
+    const parsed = extractJsonFromModelText(res.text ?? '{}') as {
+      drafts?: Array<{ domain?: string; subject?: string; body?: string }>;
+    } | null;
+
+    if (Array.isArray(parsed?.drafts)) {
+      for (const item of parsed.drafts) {
+        const key = String(item?.domain ?? '').trim().toLowerCase().replace(/^www\./, '');
+        const subject = typeof item?.subject === 'string' ? item.subject.trim().slice(0, 180) : '';
+        const body = typeof item?.body === 'string' ? item.body.trim().slice(0, 3500) : '';
+        if (key && subject.length >= 8 && body.length >= 60) {
+          drafts.set(key, { subject, body });
+        }
+      }
+    }
+  } catch {
+    // Caller keeps deterministic fallback pitches
+  }
+  return drafts;
+}
+
+/**
+ * Drafts a single personalized partnership pitch using the user's Local LLM for Test Pitch Simulation.
+ */
+export async function runLocalSingleTestPitch(params: {
+  config: LlmRuntimeConfig;
+  authToken?: string;
+  sellerName: string;
+  productFocus: string;
+  autopilotConfig: Pick<
+    SalesAutopilotConfig,
+    'platformName' | 'platformUrl' | 'senderName' | 'senderRole' | 'valueProposition' | 'partnershipOffer'
+  >;
+}): Promise<{ subject: string; body: string } | null> {
+  const map = await runLocalSalesPitchDrafting({
+    config: params.config,
+    authToken: params.authToken,
+    sellers: [
+      {
+        domain: 'test-seller.local',
+        companyName: params.sellerName,
+        category: params.productFocus,
+        heroProducts: [params.productFocus],
+      },
+    ],
+    autopilotConfig: params.autopilotConfig,
+  });
+  return map.get('test-seller.local') ?? null;
 }
 
 
