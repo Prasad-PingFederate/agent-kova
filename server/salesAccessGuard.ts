@@ -8,6 +8,8 @@ import {
   parseSalesOutboundAccessPolicy,
 } from '../src/lib/salesAccessPolicy';
 
+import { recordSecurityAuditEvent } from './cryptoSecurity.ts';
+
 const GOOGLE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
@@ -168,6 +170,18 @@ export async function enforceSalesOutboundAccess(req: Request, res: Response): P
   const token = extractBearerToken(req.headers.authorization);
   const check = await checkSalesOutboundAccess(token);
   if (!check.allowed) {
+    const rawIp =
+      (req.header('x-forwarded-for') ?? '').split(',')[0]?.trim() ||
+      req.ip ||
+      req.socket?.remoteAddress ||
+      'unknown';
+    const ipHint = crypto.createHash('sha256').update(rawIp).digest('hex').slice(0, 12);
+    recordSecurityAuditEvent({
+      event: `access_blocked_${check.status}`,
+      outcome: 'blocked',
+      route: req.path || 'unknown',
+      actorHint: check.callerEmail ? `user:${crypto.createHash('sha256').update(check.callerEmail).digest('hex').slice(0, 10)}` : `ip:${ipHint}`,
+    });
     res.status(check.status).json({
       error: check.reason || 'Access restricted during private testing.',
       testingLockActive: true,

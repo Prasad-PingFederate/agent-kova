@@ -1,4 +1,7 @@
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import { validatePublicWebsiteUrl } from '../src/lib/salesEngine.ts';
+import { isPrivateOrReservedIp } from './secretsProxy.ts';
 
 export interface WebExtractedLink {
   text: string;
@@ -105,31 +108,62 @@ export function extractStructuredWebpage(html: string, baseUrl: string): Omit<
   };
 }
 
-export async function extractPublicWebpage(rawUrl: string): Promise<WebExtractResult> {
+async function assertDnsPublicWebsiteUrl(rawUrl: string): Promise<string> {
   const checked = validatePublicWebsiteUrl(rawUrl);
   if (!checked.ok) {
     throw new Error(checked.error || 'Enter a valid public https:// URL.');
   }
-  const safeUrl = checked.url;
+  const parsed = new URL(checked.url);
+  const host = parsed.hostname.toLowerCase();
+  if (net.isIP(host)) {
+    if (isPrivateOrReservedIp(host)) {
+      throw new Error('Private, loopback, or metadata IP addresses are blocked.');
+    }
+    return checked.url;
+  }
+  const records = await dns.lookup(host, { all: true }).catch(() => []);
+  if (records.length === 0) {
+    throw new Error(`Could not resolve DNS for "${host}".`);
+  }
+  for (const rec of records) {
+    if (isPrivateOrReservedIp(rec.address)) {
+      throw new Error(`Blocked non-public resolved IP address for "${host}".`);
+    }
+  }
+  return checked.url;
+}
+
+export async function extractPublicWebpage(rawUrl: string): Promise<WebExtractResult> {
+  let currentUrl = await assertDnsPublicWebsiteUrl(rawUrl);
+  const initialSafeUrl = currentUrl;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12_000);
   try {
-    const res = await fetch(safeUrl, {
-      method: 'GET',
-      redirect: 'follow',
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'KovaWebReader/1.0 (+https://agentkova.com)',
-        Accept: 'text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.5',
-      },
-    });
+    let res: Response | null = null;
+    for (let hop = 0; hop < 4; hop += 1) {
+      res = await fetch(currentUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'KovaWebReader/1.0 (+https://www.agentkova.com)',
+          Accept: 'text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.5',
+        },
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get('location');
+        if (!location) break;
+        const resolvedNext = new URL(location, currentUrl).toString();
+        currentUrl = await assertDnsPublicWebsiteUrl(resolvedNext);
+        continue;
+      }
+      break;
+    }
     clearTimeout(timer);
 
-    // Re-validate final redirect target against SSRF
-    const finalCheck = validatePublicWebsiteUrl(res.url || safeUrl);
-    if (!finalCheck.ok) {
-      throw new Error('Redirect target blocked: non-public host.');
+    if (!res) {
+      throw new Error('Website did not return a response.');
     }
 
     const contentType = res.headers.get('content-type') || '';
@@ -142,10 +176,10 @@ export async function extractPublicWebpage(rawUrl: string): Promise<WebExtractRe
     if (contentType.includes('application/json') || contentType.includes('text/plain')) {
       const clipped = rawText.slice(0, 14000);
       return {
-        url: safeUrl,
-        finalUrl: res.url || safeUrl,
+        url: initialSafeUrl,
+        finalUrl: currentUrl,
         statusCode: res.status,
-        title: res.url || safeUrl,
+        title: currentUrl,
         description: contentType,
         headings: [],
         links: [],
@@ -155,11 +189,11 @@ export async function extractPublicWebpage(rawUrl: string): Promise<WebExtractRe
       };
     }
 
-    const extracted = extractStructuredWebpage(rawText, res.url || safeUrl);
+    const extracted = extractStructuredWebpage(rawText, currentUrl);
     return {
       ...extracted,
-      url: safeUrl,
-      finalUrl: res.url || safeUrl,
+      url: initialSafeUrl,
+      finalUrl: currentUrl,
       statusCode: res.status,
       fetchedAt: new Date().toISOString(),
     };

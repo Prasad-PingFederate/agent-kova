@@ -1964,6 +1964,7 @@ export function SalesAgentView({
               serverMailConfigured={Boolean(mailStatus?.configured)}
               serverMailLabel={mailStatus?.providerLabel}
               serverMailFromAddress={mailStatus?.fromAddress ?? undefined}
+              isOwnerAccount={Boolean(mailStatus?.callerAuthorized)}
               onSendViaGmail={
                 googleAccessToken
                   ? async ({ to, subject, body }) => {
@@ -2032,7 +2033,7 @@ export function SalesAgentView({
                       ? {
                           id: `res_log_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
                           direction: 'outbound',
-                          from: mailStatus?.fromAddress || userEmail || 'partnerships@bharatbazaro.com',
+                          from: mailStatus?.fromAddress || userEmail || offer.senderName || 'Sales Agent',
                           to: entry.selectedEmail,
                           subject: entry.subject,
                           body: entry.body,
@@ -2098,6 +2099,7 @@ export function SalesAgentView({
               existingLeads={leads}
               userEmail={userEmail}
               gmailConnected={Boolean(googleAccessToken)}
+              isOwnerAccount={Boolean(mailStatus?.callerAuthorized)}
               onSendViaGmail={
                 googleAccessToken
                   ? async ({ to, subject, body }) => {
@@ -2157,7 +2159,7 @@ export function SalesAgentView({
                         ? {
                             id: `ap_log_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
                             direction: 'outbound',
-                            from: mailStatus?.fromAddress || userEmail || 'autopilot@bharatbazaro.com',
+                            from: mailStatus?.fromAddress || userEmail || offer.senderName || 'Sales Agent',
                             to: item.contactEmail,
                             subject: item.subject,
                             body: item.body,

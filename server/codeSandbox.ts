@@ -33,6 +33,41 @@ function isTestFilePath(filePath: string): boolean {
   return /\.(test|spec)\.(ts|tsx|js|mjs)$/i.test(filePath);
 }
 
+const DISALLOWED_SANDBOX_PATTERNS: Array<{ regex: RegExp; reason: string }> = [
+  {
+    regex: /\b(?:from\s+['"]|require\s*\(\s*['"]|import\s*\(\s*['"])(?:node:)?(?:fs|fs\/promises|child_process|net|tls|http|https|http2|dgram|dns|os|vm|worker_threads|cluster|inspector|module|perf_hooks|v8|repl)['"]/i,
+    reason: 'Direct filesystem, network, OS, and subprocess Node modules are disabled in the sandbox.',
+  },
+  {
+    regex: /\bprocess\s*\.\s*(?:binding|dlopen|mainModule|kill|chdir|setuid|setgid)\b/,
+    reason: 'Low-level process manipulation is disabled in the sandbox.',
+  },
+  {
+    regex: /\b(?:globalThis\.)?fetch\s*\(/,
+    reason: 'Outbound network fetch calls are disabled in the offline code test sandbox.',
+  },
+];
+
+export function scanSandboxSourceForUnsafeApis(
+  files: Array<{ path: string; content: string }>,
+): CodeDiagnostic[] {
+  const issues: CodeDiagnostic[] = [];
+  for (const file of files) {
+    if (!/\.(ts|tsx|js|jsx|mjs|cjs)$/i.test(file.path)) continue;
+    for (const rule of DISALLOWED_SANDBOX_PATTERNS) {
+      if (rule.regex.test(file.content)) {
+        issues.push({
+          path: file.path,
+          line: 1,
+          column: 1,
+          message: `Sandbox security policy: ${rule.reason}`,
+        });
+      }
+    }
+  }
+  return issues;
+}
+
 /**
  * Validates all virtual project files for syntax/type correctness via esbuild,
  * and if tests exist (and runTests !== false), executes them inside an isolated,
@@ -126,6 +161,9 @@ export async function verifyProjectInSandbox(
     normalizedFiles.push({ path: safePath, content });
   }
 
+  const securityDiagnostics = scanSandboxSourceForUnsafeApis(normalizedFiles);
+  diagnostics.push(...securityDiagnostics);
+
   if (diagnostics.length > 0) {
     return {
       ok: false,
@@ -137,7 +175,7 @@ export async function verifyProjectInSandbox(
       diagnostics,
       stdout: '',
       stderr: diagnostics.map((d) => `${d.path}:${d.line}:${d.column} ${d.message}`).join('\n'),
-      summary: `Blocked by ${diagnostics.length} path/validation error(s).`,
+      summary: `Blocked by ${diagnostics.length} path/security validation error(s).`,
     };
   }
 
@@ -319,11 +357,26 @@ export async function verifyProjectInSandbox(
     };
 
     try {
+      const nodeMajor = Number(process.versions.node.split('.')[0]) || 0;
+      const realRoot = fs.realpathSync(resolvedRoot);
+      const runnerPath = path.join(realRoot, '__kova_compiled__', '__kova_runner__.mjs');
+      const runnerImports = compiledEntryPaths
+        .map((p) => {
+          const rel = path.relative(path.dirname(runnerPath), p).replace(/\\/g, '/');
+          return `import ${JSON.stringify(rel.startsWith('.') ? rel : `./${rel}`)};`;
+        })
+        .join('\n');
+      fs.writeFileSync(runnerPath, `${runnerImports}\n`, 'utf8');
+
+      const execArgs =
+        nodeMajor >= 22
+          ? ['--permission', `--allow-fs-read=${realRoot}`, runnerPath]
+          : ['--test', ...compiledEntryPaths];
       const { stdout, stderr } = await execFileAsync(
         process.execPath,
-        ['--test', ...compiledEntryPaths],
+        execArgs,
         {
-          cwd: resolvedRoot,
+          cwd: realRoot,
           timeout: TEST_EXEC_TIMEOUT_MS,
           maxBuffer: TEST_MAX_BUFFER_BYTES,
           env: cleanEnv,

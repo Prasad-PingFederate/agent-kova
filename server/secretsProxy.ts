@@ -2,6 +2,7 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import {
   isAllowedSecretEnvName,
+  isHostAllowedForSecretEnv,
   KNOWN_SECRET_PROVIDERS,
   maskSecretOccurrences,
   sanitizeProxyHeaderName,
@@ -222,6 +223,11 @@ export async function executeExternalApiProxy(
   if (requestedEnv) {
     if (!isAllowedSecretEnvName(requestedEnv)) {
       throw new Error(`Secret variable "${requestedEnv}" is not permitted.`);
+    }
+    if (!isHostAllowedForSecretEnv(requestedEnv, initialUrl.hostname)) {
+      throw new Error(
+        `Security block: "${requestedEnv}" is pinned to its official provider API host and cannot be sent to "${initialUrl.hostname}".`,
+      );
     }
     const found = process.env[requestedEnv]?.trim();
     const aliasFallback =

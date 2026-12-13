@@ -154,9 +154,21 @@ test('Local Server Simulator: Private testing lock blocks anonymous/forged calle
     assert.equal(voiceStatusText.includes('@'), false);
 
     const mailStatusRes = await fetch(`${baseUrl}/api/sales/mail/status`);
-    const mailStatus = (await mailStatusRes.json()) as Record<string, unknown>;
+    const mailStatusText = await mailStatusRes.text();
+    const mailStatus = JSON.parse(mailStatusText) as Record<string, unknown>;
     assert.equal(mailStatus.testingLockActive, true);
     assert.equal(mailStatus.callerAuthorized, false);
+    assert.equal(mailStatus.configured, false);
+    assert.equal(mailStatus.fromAddress, null);
+    assert.equal(mailStatusText.includes('@'), false);
+
+    const autopilotStatusRes = await fetch(`${baseUrl}/api/sales/autopilot/status`);
+    const autopilotStatusText = await autopilotStatusRes.text();
+    const autopilotStatus = JSON.parse(autopilotStatusText) as Record<string, unknown>;
+    assert.equal(autopilotStatus.callerAuthorized, false);
+    assert.equal(autopilotStatus.mailConfigured, false);
+    assert.equal(autopilotStatus.mailFromAddress, null);
+    assert.equal(autopilotStatusText.includes('@'), false);
 
     // 2. Anonymous & forged Bearer calls to paid calling, SMTP, IMAP, room creation, and voice turn must be blocked (HTTP 401)
     const protectedEndpoints = [
@@ -293,8 +305,11 @@ test('Local Server Simulator: Private testing lock blocks anonymous/forged calle
     assert.equal(apStatusRes.status, 200);
     const apStatus = (await apStatusRes.json()) as Record<string, unknown>;
     assert.equal(apStatus.testingLockActive, true);
-    assert.equal(apStatus.platformName, 'BharatBazaro');
-    assert.equal(apStatus.platformUrl, 'https://www.bharatbazaro.com');
+    assert.equal(apStatus.callerAuthorized, false);
+    assert.equal(apStatus.mailConfigured, false);
+    assert.equal(apStatus.mailFromAddress, null);
+    assert.equal(apStatus.platformName, '');
+    assert.equal(apStatus.platformUrl, '');
 
     // Anonymous /api/sales/autopilot/run must be blocked with 401
     const apRunAnon = await fetch(`${baseUrl}/api/sales/autopilot/run`, {
@@ -341,6 +356,84 @@ test('Local Server Simulator: Private testing lock blocks anonymous/forged calle
       body: JSON.stringify({ nicheQuery: 'Indian audio brands' }),
     });
     assert.equal(researchAnon.status, 401);
+
+    // 7. Zero-Trust Cryptographic Security & Info-Leak Regression Checks
+    const prevCustomSec = process.env.KOVA_SECRET_PRIVATE_TEST;
+    const prevTelnyx = process.env.TELNYX_API_KEY;
+    process.env.KOVA_SECRET_PRIVATE_TEST = 'secret-val';
+    process.env.TELNYX_API_KEY = 'telnyx-secret-val';
+    try {
+      // Anonymous /api/secrets/status must never leak configured counts or custom secret names
+      const secStatusRes = await fetch(`${baseUrl}/api/secrets/status`);
+      assert.equal(secStatusRes.status, 200);
+      const secStatusText = await secStatusRes.text();
+      const secStatus = JSON.parse(secStatusText) as {
+        configuredCount: number;
+        ownerOnlyLocked: boolean;
+        secrets: Array<{ envVar: string; configured: boolean }>;
+      };
+      assert.equal(secStatus.configuredCount, 0);
+      assert.equal(secStatus.ownerOnlyLocked, true);
+      assert.equal(secStatusText.includes('KOVA_SECRET_PRIVATE_TEST'), false);
+      assert.equal(secStatus.secrets.some((s) => s.configured), false);
+
+      // Anonymous /api/integrations/proxy and /api/integrations/llm must return 401
+      const proxyAnon = await fetch(`${baseUrl}/api/integrations/proxy`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://api.github.com/zen', secretEnvVar: 'BREVO_API_KEY' }),
+      });
+      assert.equal(proxyAnon.status, 401);
+
+      const llmAnon = await fetch(`${baseUrl}/api/integrations/llm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ secretEnvVar: 'OPENAI_API_KEY', prompt: 'hi' }),
+      });
+      assert.equal(llmAnon.status, 401);
+
+      // Anonymous /api/budget/config and /api/budget/reset must return 401
+      const budgetCfgAnon = await fetch(`${baseUrl}/api/budget/config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ maxInr: 999999, hardStopEnabled: false }),
+      });
+      assert.equal(budgetCfgAnon.status, 401);
+
+      const budgetResetAnon = await fetch(`${baseUrl}/api/budget/reset`, { method: 'POST' });
+      assert.equal(budgetResetAnon.status, 401);
+
+      // Anonymous /api/sales/voice/status must hide PSTN carrier config
+      const voiceRedactedRes = await fetch(`${baseUrl}/api/sales/voice/status`);
+      const voiceRedacted = (await voiceRedactedRes.json()) as {
+        pstnConfigured: boolean;
+        carriers: { telnyx: boolean; plivo: boolean; twilio: boolean };
+      };
+      assert.equal(voiceRedacted.pstnConfigured, false);
+      assert.equal(voiceRedacted.carriers.telnyx, false);
+
+      // /api/security/status must emit HSTS, nosniff, no-store and withhold owner audit details from anonymous callers
+      const cryptoStatusRes = await fetch(`${baseUrl}/api/security/status`);
+      assert.equal(cryptoStatusRes.status, 200);
+      assert.match(cryptoStatusRes.headers.get('strict-transport-security') ?? '', /max-age=/i);
+      assert.equal(cryptoStatusRes.headers.get('x-content-type-options'), 'nosniff');
+      assert.match(cryptoStatusRes.headers.get('cache-control') ?? '', /no-store/i);
+      const cryptoStatus = (await cryptoStatusRes.json()) as {
+        callerAuthorized: boolean;
+        auditChainValid: boolean;
+        recentAuditEvents: unknown[];
+        auditHeadHash?: string;
+      };
+      assert.equal(cryptoStatus.callerAuthorized, false);
+      assert.equal(cryptoStatus.auditChainValid, true);
+      assert.equal(cryptoStatus.recentAuditEvents.length, 0);
+      assert.equal(cryptoStatus.auditHeadHash, undefined);
+    } finally {
+      if (prevCustomSec === undefined) delete process.env.KOVA_SECRET_PRIVATE_TEST;
+      else process.env.KOVA_SECRET_PRIVATE_TEST = prevCustomSec;
+      if (prevTelnyx === undefined) delete process.env.TELNYX_API_KEY;
+      else process.env.TELNYX_API_KEY = prevTelnyx;
+    }
   } finally {
     if (prevPublic === undefined) delete process.env.SALES_PUBLIC_OUTBOUND_ACCESS;
     else process.env.SALES_PUBLIC_OUTBOUND_ACCESS = prevPublic;

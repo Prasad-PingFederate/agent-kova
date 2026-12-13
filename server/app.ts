@@ -89,6 +89,14 @@ import {
   DEFAULT_ATTACHMENT_ONLY_PROMPT,
   sanitizeChatAttachments,
 } from '../src/lib/chatAttachments.ts';
+import {
+  applySecurityHeadersMiddleware,
+  createRateLimitMiddleware,
+  getCryptographicSecurityPosture,
+  recordSecurityAuditEvent,
+  verifyCapabilityToken,
+} from './cryptoSecurity.ts';
+import { KNOWN_SECRET_PROVIDERS } from '../src/lib/secretsCatalog.ts';
 import type { AgentLiveEvent } from '../src/lib/liveActivity.ts';
 import type {
   AgentRunRequest,
@@ -131,7 +139,32 @@ function beginNdjsonStream(req: express.Request, res: express.Response) {
 export function createApiApp(): express.Express {
   const app = express();
   app.disable('x-powered-by');
+  app.use(applySecurityHeadersMiddleware);
   app.use(express.json({ limit: '18mb' }));
+
+  const generalApiLimiter = createRateLimitMiddleware({
+    windowMs: 60_000,
+    maxRequests: 180,
+    bucketLabel: 'api_general',
+  });
+  const sensitiveOpsLimiter = createRateLimitMiddleware({
+    windowMs: 60_000,
+    maxRequests: 40,
+    bucketLabel: 'sensitive_ops',
+  });
+
+  app.use('/api', generalApiLimiter);
+  app.use(
+    [
+      '/api/integrations/proxy',
+      '/api/integrations/llm',
+      '/api/sales/mail/send',
+      '/api/sales/mail/sync-replies',
+      '/api/sales/voice/pstn-dial',
+      '/api/code/verify',
+    ],
+    sensitiveOpsLimiter,
+  );
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -143,16 +176,44 @@ export function createApiApp(): express.Express {
     });
   });
 
+  app.get('/api/security/status', async (req, res) => {
+    const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    res.json({
+      ...getCryptographicSecurityPosture(access.allowed),
+      callerAuthorized: access.allowed,
+    });
+  });
+
   app.get('/api/stream/ping', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true, timestamp: new Date().toISOString() });
   });
 
-  app.get('/api/budget', (_req, res) => {
-    res.json(getBudgetState());
+  app.get('/api/budget', async (req, res) => {
+    const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    if (!access.allowed) {
+      res.json({
+        maxInr: 6000,
+        hardStopEnabled: true,
+        spentInr: 0,
+        totalPromptTokens: 0,
+        totalOutputTokens: 0,
+        totalThoughtTokens: 0,
+        requestCount: 0,
+        locked: false,
+        updatedAt: new Date().toISOString(),
+        callerAuthorized: false,
+      });
+      return;
+    }
+    res.json({
+      ...getBudgetState(),
+      callerAuthorized: true,
+    });
   });
 
-  app.post('/api/budget/config', (req, res) => {
+  app.post('/api/budget/config', async (req, res) => {
+    if (!(await enforceSalesOutboundAccess(req, res))) return;
     const body = req.body as { maxInr?: unknown; hardStopEnabled?: unknown };
     let nextMaxInr: number | undefined;
     if (body?.maxInr !== undefined) {
@@ -170,11 +231,24 @@ export function createApiApp(): express.Express {
       maxInr: nextMaxInr,
       hardStopEnabled: nextHardStop,
     });
-    res.json(updated);
+    recordSecurityAuditEvent({
+      event: 'budget_config_updated',
+      outcome: 'allowed',
+      route: '/api/budget/config',
+      actorHint: 'owner',
+    });
+    res.json({ ...updated, callerAuthorized: true });
   });
 
-  app.post('/api/budget/reset', (_req, res) => {
-    res.json(resetBudgetUsage());
+  app.post('/api/budget/reset', async (req, res) => {
+    if (!(await enforceSalesOutboundAccess(req, res))) return;
+    recordSecurityAuditEvent({
+      event: 'budget_usage_reset',
+      outcome: 'allowed',
+      route: '/api/budget/reset',
+      actorHint: 'owner',
+    });
+    res.json({ ...resetBudgetUsage(), callerAuthorized: true });
   });
 
   app.post('/api/agent/run', async (req, res) => {
@@ -1144,10 +1218,27 @@ export function createApiApp(): express.Express {
   // Pine AI-style Sales Voice Desk Endpoints (Gemini 4 Live, 3.5 Transcribe, 3.8 TTS, & Low-Cost Carrier PSTN)
   app.get('/api/sales/voice/status', async (req, res) => {
     const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    const voiceStatus = getVoiceGatewayStatus();
+    if (!access.allowed) {
+      res.json({
+        ...voiceStatus,
+        pstnConfigured: false,
+        pstnProvider: null,
+        activeCarrier: null,
+        carriers: {
+          telnyx: false,
+          plivo: false,
+          twilio: false,
+        },
+        testingLockActive: access.testingLockActive,
+        callerAuthorized: false,
+      });
+      return;
+    }
     res.json({
-      ...getVoiceGatewayStatus(),
+      ...voiceStatus,
       testingLockActive: access.testingLockActive,
-      callerAuthorized: access.allowed,
+      callerAuthorized: true,
     });
   });
 
@@ -1417,10 +1508,24 @@ export function createApiApp(): express.Express {
   // Free & Low-Cost Open-Source Mailing (Nodemailer SMTP / Brevo / Resend + IMAP Reply Sync)
   app.get('/api/sales/mail/status', async (req, res) => {
     const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    if (!access.allowed) {
+      res.json({
+        configured: false,
+        provider: 'none',
+        providerLabel: 'Not configured',
+        fromAddress: null,
+        allowedDomains: [],
+        imapConfigured: false,
+        imapHostLabel: null,
+        testingLockActive: access.testingLockActive,
+        callerAuthorized: false,
+      });
+      return;
+    }
     res.json({
       ...getSalesMailStatus(),
       testingLockActive: access.testingLockActive,
-      callerAuthorized: access.allowed,
+      callerAuthorized: true,
     });
   });
 
@@ -1477,13 +1582,29 @@ export function createApiApp(): express.Express {
     }
   });
 
-  // Daily Seller Partnership Autopilot (BharatBazaro.com & cross-industry seller outreach + Vercel Cron)
+  // Daily Seller Partnership Autopilot (Cross-industry seller outreach + Vercel Cron)
   app.get('/api/sales/autopilot/status', async (req, res) => {
     const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    if (!access.allowed) {
+      res.json({
+        cronEnabled: false,
+        cronSecretConfigured: false,
+        mailConfigured: false,
+        mailProviderLabel: 'Not configured',
+        mailFromAddress: null,
+        scheduleLabel: 'Daily 9:30 AM IST (04:00 UTC)',
+        platformName: '',
+        platformUrl: '',
+        dailyLimit: 5,
+        testingLockActive: access.testingLockActive,
+        callerAuthorized: false,
+      });
+      return;
+    }
     res.json({
       ...getAutopilotCronStatus(),
       testingLockActive: access.testingLockActive,
-      callerAuthorized: access.allowed,
+      callerAuthorized: true,
     });
   });
 
@@ -1793,12 +1914,28 @@ export function createApiApp(): express.Express {
     }
   });
 
-  // Server-side Secrets & Any-API Integration Hub (never exposes raw API keys to the client)
-  app.get('/api/secrets/status', (_req, res) => {
-    res.json(getServerSecretsStatus());
+  // Server-side Secrets & Any-API Integration Hub (owner-authenticated, never exposes raw API keys)
+  app.get('/api/secrets/status', async (req, res) => {
+    const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    if (!access.allowed) {
+      res.json({
+        secrets: KNOWN_SECRET_PROVIDERS.map((p) => ({ ...p, configured: false })),
+        configuredCount: 0,
+        customBaseUrlConfigured: false,
+        ownerOnlyLocked: true,
+        callerAuthorized: false,
+      });
+      return;
+    }
+    res.json({
+      ...getServerSecretsStatus(),
+      ownerOnlyLocked: false,
+      callerAuthorized: true,
+    });
   });
 
   app.post('/api/integrations/proxy', async (req, res) => {
+    if (!(await enforceSalesOutboundAccess(req, res))) return;
     try {
       const body = (req.body ?? {}) as {
         url?: unknown;
@@ -1814,6 +1951,12 @@ export function createApiApp(): express.Express {
         res.status(400).json({ error: 'Provide a public https:// endpoint URL.' });
         return;
       }
+      recordSecurityAuditEvent({
+        event: 'integration_proxy_call',
+        outcome: 'allowed',
+        route: '/api/integrations/proxy',
+        actorHint: typeof body.secretEnvVar === 'string' ? body.secretEnvVar.slice(0, 32) : 'public',
+      });
       const result = await executeExternalApiProxy({
         url: body.url,
         method: typeof body.method === 'string' ? (body.method.toUpperCase() as never) : 'GET',
@@ -1834,9 +1977,12 @@ export function createApiApp(): express.Express {
       const isClientError =
         msg.includes('https://') ||
         msg.includes('blocked') ||
+        msg.includes('Security block') ||
+        msg.includes('pinned') ||
         msg.includes('not permitted') ||
         msg.includes('not configured') ||
         msg.includes('not allowed') ||
+        msg.includes('restricted to') ||
         msg.includes('Invalid API URL') ||
         msg.includes('Provide a valid');
       res.status(isClientError ? 400 : 502).json({ error: msg });
@@ -1844,6 +1990,7 @@ export function createApiApp(): express.Express {
   });
 
   app.post('/api/integrations/llm', async (req, res) => {
+    if (!(await enforceSalesOutboundAccess(req, res))) return;
     try {
       const body = (req.body ?? {}) as {
         secretEnvVar?: unknown;
@@ -1859,6 +2006,12 @@ export function createApiApp(): express.Express {
         res.status(400).json({ error: 'Enter a prompt to run against the external API.' });
         return;
       }
+      recordSecurityAuditEvent({
+        event: 'integration_llm_call',
+        outcome: 'allowed',
+        route: '/api/integrations/llm',
+        actorHint: body.secretEnvVar.slice(0, 32),
+      });
       const result = await invokeExternalCloudLlm({
         secretEnvVar: body.secretEnvVar,
         model: typeof body.model === 'string' ? body.model : undefined,
@@ -1992,8 +2145,9 @@ export function createApiApp(): express.Express {
       void executeManagedRunWorker(record.runId);
       res.status(202).json({
         runId: record.runId,
+        runToken: record.capabilityToken,
         status: record.status,
-        eventsUrl: `/api/runs/${record.runId}/events`,
+        eventsUrl: `/api/runs/${record.runId}/events?token=${encodeURIComponent(record.capabilityToken)}`,
       });
     } catch (err) {
       const formatted = formatAgentApiError(err);
@@ -2005,6 +2159,20 @@ export function createApiApp(): express.Express {
     const record = getManagedRun(req.params.runId);
     if (!record) {
       res.status(404).json({ error: 'Run session not found or expired.' });
+      return;
+    }
+    const providedToken =
+      (typeof req.query.token === 'string' ? req.query.token : undefined) ||
+      req.header('x-kova-run-token') ||
+      undefined;
+    if (!verifyCapabilityToken(providedToken, record.runId, 'run-capability-v1')) {
+      recordSecurityAuditEvent({
+        event: 'run_events_invalid_capability_token',
+        outcome: 'blocked',
+        route: '/api/runs/:runId/events',
+        actorHint: 'invalid-token',
+      });
+      res.status(403).json({ error: 'Invalid or missing cryptographic run capability token.' });
       return;
     }
 
@@ -2056,6 +2224,20 @@ export function createApiApp(): express.Express {
       res.status(404).json({ error: 'Run session not found or expired.' });
       return;
     }
+    const providedToken =
+      (typeof req.query.token === 'string' ? req.query.token : undefined) ||
+      req.header('x-kova-run-token') ||
+      undefined;
+    if (!verifyCapabilityToken(providedToken, record.runId, 'run-capability-v1')) {
+      recordSecurityAuditEvent({
+        event: 'run_approve_invalid_capability_token',
+        outcome: 'blocked',
+        route: '/api/runs/:runId/approve',
+        actorHint: 'invalid-token',
+      });
+      res.status(403).json({ error: 'Invalid or missing cryptographic run capability token.' });
+      return;
+    }
     const body = (req.body ?? {}) as { approvedActionIds?: unknown };
     const nextIds = Array.isArray(body.approvedActionIds)
       ? body.approvedActionIds.filter((id): id is string => typeof id === 'string').slice(0, 20)
@@ -2074,8 +2256,9 @@ export function createApiApp(): express.Express {
     void executeManagedRunWorker(resumed.runId);
     res.status(202).json({
       runId: resumed.runId,
+      runToken: resumed.capabilityToken,
       status: resumed.status,
-      eventsUrl: `/api/runs/${resumed.runId}/events`,
+      eventsUrl: `/api/runs/${resumed.runId}/events?token=${encodeURIComponent(resumed.capabilityToken)}`,
     });
   });
 

@@ -35,6 +35,7 @@ import {
 } from './agentRunner.ts';
 import { assertWithinBudget, recordGeminiUsage } from './budgetGuard.ts';
 import { checkSalesOutboundAccess } from './salesAccessGuard.ts';
+import { deriveDomainKey } from './cryptoSecurity.ts';
 import { generateSpeechTts, transcribeUploadedAudio } from './creativeStudio.ts';
 import { getGeminiOrGoogleApiKey } from './secretsProxy.ts';
 
@@ -190,12 +191,8 @@ function pruneExpiredRooms() {
   }
 }
 
-function getRoomSigningSecret(): string {
-  const base =
-    (process.env.SALES_ROOM_SIGNING_SECRET ?? '').trim() ||
-    getGeminiOrGoogleApiKey() ||
-    'kova-local-call-room-signing-seed';
-  return crypto.createHash('sha256').update(`kova-room-v1:${base}`).digest('hex');
+function getRoomSigningSecret(): Buffer {
+  return deriveDomainKey('call-room-hmac-v1');
 }
 
 function encodeSignedRoomId(record: Omit<ShareableCallRoomRecord, 'roomId'>): string {

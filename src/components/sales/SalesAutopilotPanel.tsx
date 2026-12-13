@@ -59,6 +59,7 @@ interface SalesAutopilotPanelProps {
   existingLeads: SalesLead[];
   userEmail?: string;
   gmailConnected?: boolean;
+  isOwnerAccount?: boolean;
   onSendViaGmail?: (params: {
     to: string;
     subject: string;
@@ -69,13 +70,36 @@ interface SalesAutopilotPanelProps {
   onNotify: (notice: { ok: boolean; text: string }) => void;
 }
 
-function loadStoredConfig(): SalesAutopilotConfig {
+const NEUTRAL_AUTOPILOT_DEFAULTS: SalesAutopilotConfig = {
+  ...BHARATBAZARO_PARTNERSHIP_PRESET,
+  platformName: '',
+  platformUrl: '',
+  senderName: '',
+  senderRole: '',
+  valueProposition:
+    'We connect high-intent shoppers with verified brand offers and direct product links.',
+  partnershipOffer:
+    'We feature your top products and direct store links at zero upfront cost—driving real buyer clicks and incremental orders. In return, we look for your best-selling product links, active deals or exclusive coupon codes, and an affiliate/commission collaboration.',
+  bookingLink: '',
+};
+
+function loadStoredConfig(isOwnerAccount?: boolean): SalesAutopilotConfig {
+  const fallback = isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET : NEUTRAL_AUTOPILOT_DEFAULTS;
   try {
     const raw = window.localStorage.getItem(AUTOPILOT_CONFIG_KEY);
-    if (!raw) return BHARATBAZARO_PARTNERSHIP_PRESET;
-    return normalizeAutopilotConfig(JSON.parse(raw) as Partial<SalesAutopilotConfig>);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<SalesAutopilotConfig>;
+    // Avoid showing legacy cached owner preset to non-owner visitors unless they explicitly configured it
+    if (
+      !isOwnerAccount &&
+      parsed.platformName === BHARATBAZARO_PARTNERSHIP_PRESET.platformName &&
+      parsed.platformUrl === BHARATBAZARO_PARTNERSHIP_PRESET.platformUrl
+    ) {
+      return NEUTRAL_AUTOPILOT_DEFAULTS;
+    }
+    return normalizeAutopilotConfig(parsed);
   } catch {
-    return BHARATBAZARO_PARTNERSHIP_PRESET;
+    return fallback;
   }
 }
 
@@ -130,14 +154,17 @@ export function SalesAutopilotPanel({
   existingLeads,
   userEmail,
   gmailConnected,
+  isOwnerAccount = false,
   onSendViaGmail,
   onApplyBharatBazaroOffer,
   onImportAutopilotResults,
   onNotify,
 }: SalesAutopilotPanelProps) {
-  const [config, setConfig] = useState<SalesAutopilotConfig>(() => loadStoredConfig());
+  const [config, setConfig] = useState<SalesAutopilotConfig>(() =>
+    loadStoredConfig(isOwnerAccount),
+  );
   const [categoriesText, setCategoriesText] = useState<string>(() =>
-    loadStoredConfig().categories.join('\n'),
+    loadStoredConfig(isOwnerAccount).categories.join('\n'),
   );
   const [history, setHistory] = useState<AutopilotRunRecord[]>(() => loadStoredHistory());
   const [suppression, setSuppression] = useState<ContactedSuppressionStore>(() =>
@@ -151,7 +178,7 @@ export function SalesAutopilotPanel({
   const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
   const [showCronGuide, setShowCronGuide] = useState(false);
   const [categoryOverride, setCategoryOverride] = useState('');
-  const [testRecipient, setTestRecipient] = useState(userEmail || 'prasadpc2512@gmail.com');
+  const [testRecipient, setTestRecipient] = useState(userEmail || '');
   const [testSellerName, setTestSellerName] = useState('Apex Gadgets India');
   const [sendingTestMail, setSendingTestMail] = useState(false);
   const [simulatedPreview, setSimulatedPreview] = useState<{
@@ -163,6 +190,20 @@ export function SalesAutopilotPanel({
     sentAt: string;
   } | null>(null);
   const autoTriggeredRef = useRef(false);
+
+  const effectiveIsOwner = isOwnerAccount || Boolean(serverStatus?.callerAuthorized);
+
+  useEffect(() => {
+    if (effectiveIsOwner && !config.platformName && !config.platformUrl) {
+      setConfig((prev) => ({
+        ...BHARATBAZARO_PARTNERSHIP_PRESET,
+        lastRunDateIso: prev.lastRunDateIso,
+        dayCursor: prev.dayCursor,
+        autoSendOnSchedule: prev.autoSendOnSchedule,
+      }));
+      setCategoriesText(BHARATBAZARO_PARTNERSHIP_PRESET.categories.join('\n'));
+    }
+  }, [effectiveIsOwner, config.platformName, config.platformUrl]);
 
   useEffect(() => {
     if (userEmail && !testRecipient) {
@@ -408,7 +449,7 @@ export function SalesAutopilotPanel({
         if (dryRun) {
           onNotify({
             ok: true,
-            text: `Preview complete: found ${run.discoveredCount} sellers, verified ${run.emailsFoundCount} business emails, and drafted ${run.draftCount} BharatBazaro partnership pitches.`,
+            text: `Preview complete: found ${run.discoveredCount} sellers, verified ${run.emailsFoundCount} business emails, and drafted ${run.draftCount} partnership pitches.`,
           });
         } else {
           onNotify({
@@ -546,7 +587,7 @@ export function SalesAutopilotPanel({
       onImportAutopilotResults([updatedRow], false);
       onNotify({
         ok: true,
-        text: `Sent BharatBazaro partnership pitch to ${row.companyName} (${row.contactEmail}).`,
+        text: `Sent partnership pitch to ${row.companyName} (${row.contactEmail}).`,
       });
     } catch (err) {
       onNotify({
@@ -587,7 +628,7 @@ export function SalesAutopilotPanel({
     if (simulateOnly || (!serverStatus?.mailConfigured && !gmailConnected)) {
       setSimulatedPreview({
         to: cleanTo,
-        from: serverStatus?.mailFromAddress || userEmail || 'partnerships@bharatbazaro.com',
+        from: serverStatus?.mailFromAddress || userEmail || 'partnerships@yourdomain.com',
         subject: draft.subject,
         body: draft.body,
         mode: 'simulated',
@@ -596,8 +637,8 @@ export function SalesAutopilotPanel({
       onNotify({
         ok: true,
         text: simulateOnly
-          ? `Simulated BharatBazaro seller pitch to ${cleanTo} below.`
-          : `Showing local simulation preview for ${cleanTo}. Click "Connect Gmail" above or add RESEND_API_KEY in Vercel to deliver to your real inbox.`,
+          ? `Simulated seller pitch to ${cleanTo} below.`
+          : `Showing local simulation preview for ${cleanTo}. Click "Connect Gmail" above or connect your custom domain email to deliver to your real inbox.`,
       });
       return;
     }
@@ -633,7 +674,7 @@ export function SalesAutopilotPanel({
         }
         setSimulatedPreview({
           to: cleanTo,
-          from: serverStatus.mailFromAddress || 'partnerships@bharatbazaro.com',
+          from: serverStatus.mailFromAddress || userEmail || 'partnerships@yourdomain.com',
           subject: draft.subject,
           body: draft.body,
           mode: 'live_server',
@@ -641,7 +682,7 @@ export function SalesAutopilotPanel({
         });
         onNotify({
           ok: true,
-          text: `Live BharatBazaro test pitch delivered to ${cleanTo} via ${serverStatus.mailProviderLabel}.`,
+          text: `Live test pitch delivered to ${cleanTo} via ${serverStatus.mailProviderLabel}.`,
         });
       } else if (gmailConnected && onSendViaGmail) {
         const gmailRes = await onSendViaGmail({
@@ -663,7 +704,7 @@ export function SalesAutopilotPanel({
         });
         onNotify({
           ok: true,
-          text: `Live BharatBazaro test pitch delivered to ${cleanTo} via your connected Gmail account.`,
+          text: `Live test pitch delivered to ${cleanTo} via your connected Gmail account.`,
         });
       }
     } finally {
@@ -688,22 +729,24 @@ export function SalesAutopilotPanel({
               </h2>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
-              Automatically discovers Amazon India, Flipkart, and D2C product sellers via Google Search, crawls their official websites for verified business emails, drafts win-win partnership pitches for{' '}
+              Automatically discovers marketplace and D2C product sellers via Google Search, crawls their official websites for verified business emails, drafts win-win partnership pitches for{' '}
               <span className="font-medium text-slate-900 dark:text-slate-200">
-                {config.platformName}
+                {config.platformName || 'your business'}
               </span>
               , and sends daily outreach while logging every seller into your Leads pipeline.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleLoadBharatBazaroPreset}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA] bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/70 hover:bg-blue-100 dark:hover:bg-blue-950/70 rounded-lg cursor-pointer whitespace-nowrap"
-            >
-              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-              Load BharatBazaro.com Preset
-            </button>
+            {effectiveIsOwner && (
+              <button
+                type="button"
+                onClick={handleLoadBharatBazaroPreset}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA] bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/70 hover:bg-blue-100 dark:hover:bg-blue-950/70 rounded-lg cursor-pointer whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                Load BharatBazaro.com Preset
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void fetchStatus()}
@@ -825,7 +868,7 @@ export function SalesAutopilotPanel({
                   1. Email Sender (pick ONE — Resend is fastest)
                 </div>
                 <div>RESEND_API_KEY=re_...</div>
-                <div>SMTP_FROM=partnerships@bharatbazaro.com</div>
+                <div>SMTP_FROM=partnerships@yourdomain.com</div>
                 <div className="text-slate-500 dark:text-slate-400">
                   (or BREVO_API_KEY, or SMTP_HOST + SMTP_USER + SMTP_PASS)
                 </div>
@@ -886,7 +929,7 @@ export function SalesAutopilotPanel({
               type="text"
               value={config.platformName}
               onChange={(e) => setConfig((prev) => ({ ...prev, platformName: e.target.value }))}
-              placeholder="BharatBazaro"
+              placeholder="Your Brand or Platform Name"
               className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
             />
           </label>
@@ -898,7 +941,7 @@ export function SalesAutopilotPanel({
               type="url"
               value={config.platformUrl}
               onChange={(e) => setConfig((prev) => ({ ...prev, platformUrl: e.target.value }))}
-              placeholder="https://www.bharatbazaro.com"
+              placeholder="https://yourwebsite.com"
               className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
             />
           </label>
@@ -931,7 +974,7 @@ export function SalesAutopilotPanel({
               type="text"
               value={config.senderName}
               onChange={(e) => setConfig((prev) => ({ ...prev, senderName: e.target.value }))}
-              placeholder="Prasad"
+              placeholder="Your Name"
               className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
             />
           </label>
@@ -943,7 +986,7 @@ export function SalesAutopilotPanel({
               type="text"
               value={config.senderRole}
               onChange={(e) => setConfig((prev) => ({ ...prev, senderRole: e.target.value }))}
-              placeholder="Founder, BharatBazaro.com"
+              placeholder="Founder, Your Company"
               className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
             />
           </label>
@@ -1046,7 +1089,7 @@ export function SalesAutopilotPanel({
               Test Pitch Simulation (Send to Yourself as a Seller)
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Preview or deliver a real BharatBazaro.com seller outreach email directly to your inbox before emailing external brands.
+              Preview or deliver a real partnership outreach email directly to your inbox before emailing external brands.
             </p>
           </div>
         </div>
@@ -1059,7 +1102,7 @@ export function SalesAutopilotPanel({
               type="email"
               value={testRecipient}
               onChange={(e) => setTestRecipient(e.target.value)}
-              placeholder="prasadpc2512@gmail.com"
+              placeholder="you@yourdomain.com"
               className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
             />
           </label>

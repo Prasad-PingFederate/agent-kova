@@ -45,24 +45,33 @@ async function assertPublicDnsHost(rawUrl: string): Promise<{ url: string; domai
 }
 
 async function fetchPublicHtmlSafely(rawUrl: string, timeoutMs = 7000): Promise<{ finalUrl: string; html: string } | null> {
-  const safe = await assertPublicDnsHost(rawUrl);
+  let currentUrl = (await assertPublicDnsHost(rawUrl)).url;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(safe.url, {
-      method: 'GET',
-      redirect: 'follow',
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'KovaSalesCrawler/1.0 (+https://www.agentkova.com)',
-        Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
-      },
-    });
+    let res: Response | null = null;
+    for (let hop = 0; hop < 4; hop += 1) {
+      res = await fetch(currentUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'KovaSalesCrawler/1.0 (+https://www.agentkova.com)',
+          Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
+        },
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get('location');
+        if (!location) break;
+        const nextUrl = new URL(location, currentUrl).toString();
+        currentUrl = (await assertPublicDnsHost(nextUrl)).url;
+        continue;
+      }
+      break;
+    }
     clearTimeout(timer);
 
-    if (!res.ok) return null;
-    const finalUrl = res.url || safe.url;
-    await assertPublicDnsHost(finalUrl);
+    if (!res || !res.ok) return null;
 
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
     if (!contentType.includes('text/html') && !contentType.includes('application/xhtml') && !contentType.includes('text/plain')) {
@@ -70,7 +79,7 @@ async function fetchPublicHtmlSafely(rawUrl: string, timeoutMs = 7000): Promise<
     }
 
     const html = (await res.text()).slice(0, 500_000);
-    return { finalUrl, html };
+    return { finalUrl: currentUrl, html };
   } catch {
     clearTimeout(timer);
     return null;

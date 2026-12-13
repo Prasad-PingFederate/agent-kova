@@ -9,6 +9,8 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth, getFirebaseIdToken } from '../lib/firebase';
 import {
   KNOWN_SECRET_PROVIDERS,
   type SecretAuthMode,
@@ -19,6 +21,8 @@ interface SecretsStatusResponse {
   secrets: SecretStatusItem[];
   configuredCount: number;
   customBaseUrlConfigured: boolean;
+  ownerOnlyLocked?: boolean;
+  callerAuthorized?: boolean;
 }
 
 interface ProxyCallResult {
@@ -37,6 +41,7 @@ export function SecretsHubPanel() {
     KNOWN_SECRET_PROVIDERS.map((p) => ({ ...p, configured: false })),
   );
   const [configuredCount, setConfiguredCount] = useState(0);
+  const [ownerOnlyLocked, setOwnerOnlyLocked] = useState(false);
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [statusError, setStatusError] = useState<string | null>(null);
 
@@ -63,7 +68,10 @@ export function SecretsHubPanel() {
     setLoadingStatus(true);
     setStatusError(null);
     try {
-      const res = await fetch('/api/secrets/status');
+      const idToken = await getFirebaseIdToken();
+      const headers: Record<string, string> = {};
+      if (idToken) headers.Authorization = `Bearer ${idToken}`;
+      const res = await fetch('/api/secrets/status', { headers });
       const raw = await res.text();
       let data: Partial<SecretsStatusResponse> & { error?: string } = {};
       try {
@@ -76,6 +84,7 @@ export function SecretsHubPanel() {
       }
       setSecrets(data.secrets);
       setConfiguredCount(Number(data.configuredCount ?? 0));
+      setOwnerOnlyLocked(Boolean(data.ownerOnlyLocked));
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : 'Unable to check server secrets.');
     } finally {
@@ -85,6 +94,10 @@ export function SecretsHubPanel() {
 
   useEffect(() => {
     void fetchSecretsStatus();
+    const unsub = onAuthStateChanged(auth, () => {
+      void fetchSecretsStatus();
+    });
+    return () => unsub();
   }, [fetchSecretsStatus]);
 
   const handleSelectEnvVar = (nextVar: string) => {
@@ -118,9 +131,12 @@ export function SecretsHubPanel() {
           parsedBody = bodyText;
         }
       }
+      const idToken = await getFirebaseIdToken();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (idToken) headers.Authorization = `Bearer ${idToken}`;
       const res = await fetch('/api/integrations/proxy', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           url: endpointUrl.trim(),
           method,
@@ -154,9 +170,12 @@ export function SecretsHubPanel() {
     setLlmError(null);
     setLlmOutput(null);
     try {
+      const idToken = await getFirebaseIdToken();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (idToken) headers.Authorization = `Bearer ${idToken}`;
       const res = await fetch('/api/integrations/llm', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           secretEnvVar: llmSecretVar,
           model: llmModel.trim() || undefined,
@@ -273,9 +292,10 @@ export function SecretsHubPanel() {
       <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F19] px-3.5 py-2.5 flex items-start gap-2 text-[11px] text-slate-600 dark:text-slate-300">
         <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
         <span>
-          <strong>Server-managed credentials:</strong> API keys are provisioned on the server by your workspace
-          administrator so credentials never touch the browser. All outbound requests run over HTTPS with automatic
-          credential protection.
+          <strong>Zero-Trust Server Credentials:</strong>{' '}
+          {ownerOnlyLocked
+            ? 'Sign in as the verified workspace owner to inspect active server integrations or invoke the server proxy. Every key is pinned to its official provider domain and never exposed to public visitors.'
+            : 'API keys are provisioned on the server, verified with your RS256 Google ID token, and host-pinned to each provider’s official domain so credentials can never be redirected or read by the browser.'}
         </span>
       </div>
 

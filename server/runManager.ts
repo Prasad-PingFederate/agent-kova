@@ -1,4 +1,4 @@
-import { generateEntityId } from '../src/lib/agentEngine.ts';
+import { generateCsprngId, signCapabilityToken } from './cryptoSecurity.ts';
 import type { AgentLiveEvent } from '../src/lib/liveActivity.ts';
 import type { AgentRunRequest, AgentRunResponse } from '../src/lib/types.ts';
 
@@ -17,6 +17,7 @@ export interface StoredRunEvent {
 
 export interface ManagedRunRecord {
   runId: string;
+  capabilityToken: string;
   request: AgentRunRequest;
   status: ManagedRunStatus;
   events: StoredRunEvent[];
@@ -48,9 +49,11 @@ function pruneExpiredRuns(): void {
 export function createManagedRun(request: AgentRunRequest): ManagedRunRecord {
   pruneExpiredRuns();
   const now = new Date().toISOString();
-  const runId = generateEntityId('run');
+  const runId = generateCsprngId('run', 24);
+  const capabilityToken = signCapabilityToken(runId, RUN_TTL_MS, 'run-capability-v1');
   const record: ManagedRunRecord = {
     runId,
+    capabilityToken,
     request,
     status: 'queued',
     events: [],

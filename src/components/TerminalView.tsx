@@ -13,6 +13,7 @@ import { generateEntityId } from '../lib/agentEngine';
 import { auditProjectDefects } from '../lib/codeAnalyzer';
 import { grepProjectFiles } from '../lib/codeDiff';
 import { loadStoredCodeProjects, saveStoredCodeProjects } from '../lib/codeProjectStore';
+import { getFirebaseIdToken } from '../lib/firebase';
 import { getLocalAuthToken, saveLlmRuntimeConfig } from '../lib/llmConfigStore';
 import { formatActiveModelBadge, LOCAL_LLM_PROVIDERS } from '../lib/localLlm';
 import {
@@ -1723,7 +1724,10 @@ export function TerminalView({
         setIsBusy(true);
         const id = appendEntry({ kind: 'output', text: 'Checking server-side Secrets status...' });
         try {
-          const res = await fetch('/api/secrets/status');
+          const idToken = await getFirebaseIdToken();
+          const headers: Record<string, string> = {};
+          if (idToken) headers.Authorization = `Bearer ${idToken}`;
+          const res = await fetch('/api/secrets/status', { headers });
           const raw = await res.text();
           const data = JSON.parse(raw) as {
             configuredCount?: number;
@@ -1781,9 +1785,12 @@ export function TerminalView({
               parsedBody = jsonArg;
             }
           }
+          const idToken = await getFirebaseIdToken();
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (idToken) headers.Authorization = `Bearer ${idToken}`;
           const res = await fetch('/api/integrations/proxy', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers,
             body: JSON.stringify({
               url: urlArg,
               method,

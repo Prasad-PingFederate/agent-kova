@@ -176,19 +176,87 @@ const RESERVED_SYSTEM_ENV_NAMES = new Set([
   'FIREBASE_CONFIG',
   'SESSION_SECRET',
   'JWT_SECRET',
+  // Internal platform mail, telecom, cron, auth & vault secrets MUST NEVER be proxied to arbitrary URLs
+  'BREVO_API_KEY',
+  'RESEND_API_KEY',
+  'SMTP_HOST',
+  'SMTP_PORT',
+  'SMTP_USER',
+  'SMTP_PASS',
+  'SMTP_FROM',
+  'IMAP_HOST',
+  'IMAP_PORT',
+  'IMAP_USER',
+  'IMAP_PASS',
+  'TELNYX_API_KEY',
+  'TELNYX_CONNECTION_ID',
+  'TELNYX_FROM_NUMBER',
+  'PLIVO_AUTH_ID',
+  'PLIVO_AUTH_TOKEN',
+  'PLIVO_FROM_NUMBER',
+  'TWILIO_ACCOUNT_SID',
+  'TWILIO_AUTH_TOKEN',
+  'TWILIO_FROM_NUMBER',
+  'CRON_SECRET',
+  'VAULT_MASTER_KEY',
+  'SALES_ROOM_SIGNING_SECRET',
+  'ADMIN_PASSCODE',
+  'VERCEL_OIDC_TOKEN',
+  'VERCEL_TOKEN',
+  'VERCEL_ARTIFACTS_TOKEN',
 ]);
 
 const KNOWN_ENV_SET = new Set(KNOWN_SECRET_PROVIDERS.map((p) => p.envVar));
 
 /**
+ * Pins each known provider secret to its official API hostname(s) so a secret can NEVER
+ * be exfiltrated by directing /api/integrations/proxy to an attacker-controlled domain.
+ */
+const SECRET_ALLOWED_HOSTS: Record<string, string[]> = {
+  GEMINI_API_KEY: ['generativelanguage.googleapis.com', 'googleapis.com'],
+  GOOGLE_API_KEY: ['googleapis.com', 'generativelanguage.googleapis.com'],
+  OPENAI_API_KEY: ['api.openai.com'],
+  ANTHROPIC_API_KEY: ['api.anthropic.com'],
+  OPENROUTER_API_KEY: ['openrouter.ai'],
+  GROQ_API_KEY: ['api.groq.com'],
+  AWS_BEARER_TOKEN_BEDROCK: ['amazonaws.com'],
+  HF_TOKEN: ['huggingface.co', 'api-inference.huggingface.co'],
+  GITHUB_TOKEN: ['api.github.com', 'uploads.github.com'],
+  SLACK_BOT_TOKEN: ['slack.com'],
+  NOTION_API_KEY: ['api.notion.com'],
+  STRIPE_SECRET_KEY: ['api.stripe.com'],
+  SERPER_API_KEY: ['google.serper.dev'],
+};
+
+export function isHostAllowedForSecretEnv(secretEnvVar: string, targetHost: string): boolean {
+  const key = secretEnvVar.trim();
+  const host = targetHost.trim().toLowerCase().replace(/\.$/, '');
+  if (!host) return false;
+  const allowed = SECRET_ALLOWED_HOSTS[key];
+  if (!allowed) return true; // Custom KOVA_SECRET_* / CUSTOM_API_KEY allowed only for verified owner
+  return allowed.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+}
+
+/**
  * Validates whether an environment variable name is safe to reference as an external API secret.
- * Blocks reserved system variables and requires either a catalog entry, `KOVA_SECRET_*`, or `*_API_KEY`/`*_TOKEN`.
+ * Blocks reserved system, mail, telecom, and vault variables.
  */
 export function isAllowedSecretEnvName(rawName: string): boolean {
   const name = rawName.trim();
   if (!name || !/^[A-Z][A-Z0-9_]{2,63}$/.test(name)) return false;
   if (RESERVED_SYSTEM_ENV_NAMES.has(name)) return false;
-  if (name.startsWith('VITE_') || name.startsWith('NEXT_PUBLIC_')) return false;
+  if (
+    name.startsWith('VITE_') ||
+    name.startsWith('NEXT_PUBLIC_') ||
+    name.startsWith('VERCEL_') ||
+    name.startsWith('SMTP_') ||
+    name.startsWith('IMAP_') ||
+    name.startsWith('TWILIO_') ||
+    name.startsWith('TELNYX_') ||
+    name.startsWith('PLIVO_')
+  ) {
+    return false;
+  }
   if (KNOWN_ENV_SET.has(name)) return true;
   if (name.startsWith('KOVA_SECRET_')) return true;
   if (name.endsWith('_API_KEY') || name.endsWith('_ACCESS_TOKEN') || name.endsWith('_BOT_TOKEN')) {

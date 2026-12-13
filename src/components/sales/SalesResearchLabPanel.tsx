@@ -37,6 +37,7 @@ interface SalesResearchLabPanelProps {
   serverMailConfigured?: boolean;
   serverMailLabel?: string;
   serverMailFromAddress?: string;
+  isOwnerAccount?: boolean;
   onSendViaGmail?: (params: {
     to: string;
     subject: string;
@@ -85,23 +86,35 @@ export function SalesResearchLabPanel({
   serverMailConfigured,
   serverMailLabel,
   serverMailFromAddress,
+  isOwnerAccount = false,
   onSendViaGmail,
   onApplyBharatBazaroOffer,
   onImportResearchedCompanies,
   onNotify,
 }: SalesResearchLabPanelProps) {
+  const hasRealUserOfferName =
+    Boolean(offer.productName?.trim()) && !/^your product/i.test(offer.productName.trim());
   const [platformName, setPlatformName] = useState(
-    offer.productName && !/^your product/i.test(offer.productName.trim())
+    hasRealUserOfferName
       ? offer.productName
-      : BHARATBAZARO_PARTNERSHIP_PRESET.platformName,
+      : isOwnerAccount
+        ? BHARATBAZARO_PARTNERSHIP_PRESET.platformName
+        : '',
   );
   const [platformUrl, setPlatformUrl] = useState(
-    offer.productUrl || BHARATBAZARO_PARTNERSHIP_PRESET.platformUrl,
+    offer.productUrl || (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.platformUrl : ''),
   );
   const [nicheQuery, setNicheQuery] = useState(BHARATBAZARO_RESEARCH_PRESETS[0].nicheQuery);
   const [geography, setGeography] = useState(offer.geography || 'India');
   const [targetCount, setTargetCount] = useState(8);
   const [activePresetId, setActivePresetId] = useState<string>(BHARATBAZARO_RESEARCH_PRESETS[0].id);
+
+  useEffect(() => {
+    if (isOwnerAccount && !platformName && !platformUrl) {
+      setPlatformName(BHARATBAZARO_PARTNERSHIP_PRESET.platformName);
+      setPlatformUrl(BHARATBAZARO_PARTNERSHIP_PRESET.platformUrl);
+    }
+  }, [isOwnerAccount, platformName, platformUrl]);
 
   const [report, setReport] = useState<CompleteMarketResearchReport | null>(() => loadStoredReport());
   const [runningResearch, setRunningResearch] = useState(false);
@@ -188,7 +201,7 @@ export function SalesResearchLabPanel({
     if (runningResearch) return;
     const effectiveQuery = (overrideQuery ?? nicheQuery).trim();
     if (!effectiveQuery) {
-      onNotify({ ok: false, text: 'Enter a product niche or choose a BharatBazaro preset first.' });
+      onNotify({ ok: false, text: 'Enter a product niche or choose a preset first.' });
       return;
     }
     if (overrideQuery) {
@@ -208,12 +221,24 @@ export function SalesResearchLabPanel({
         method: 'POST',
         headers,
         body: JSON.stringify({
-          platformName: platformName.trim() || BHARATBAZARO_PARTNERSHIP_PRESET.platformName,
-          platformUrl: platformUrl.trim() || BHARATBAZARO_PARTNERSHIP_PRESET.platformUrl,
-          senderName: offer.senderName || BHARATBAZARO_PARTNERSHIP_PRESET.senderName,
-          senderRole: offer.senderRole || BHARATBAZARO_PARTNERSHIP_PRESET.senderRole,
-          valueProposition: offer.valueProposition || BHARATBAZARO_PARTNERSHIP_PRESET.valueProposition,
-          partnershipOffer: BHARATBAZARO_PARTNERSHIP_PRESET.partnershipOffer,
+          platformName:
+            platformName.trim() ||
+            (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.platformName : offer.productName || 'Your Brand'),
+          platformUrl:
+            platformUrl.trim() ||
+            (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.platformUrl : offer.productUrl || ''),
+          senderName:
+            offer.senderName ||
+            (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.senderName : 'Partnerships Team'),
+          senderRole:
+            offer.senderRole ||
+            (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.senderRole : 'Partnerships'),
+          valueProposition:
+            offer.valueProposition ||
+            (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.valueProposition : ''),
+          partnershipOffer: isOwnerAccount
+            ? BHARATBAZARO_PARTNERSHIP_PRESET.partnershipOffer
+            : offer.valueProposition || '',
           nicheQuery: effectiveQuery,
           geography: geography.trim() || 'India',
           targetCount,
@@ -280,7 +305,9 @@ export function SalesResearchLabPanel({
             to,
             subject,
             body,
-            senderName: offer.senderName || BHARATBAZARO_PARTNERSHIP_PRESET.senderName,
+            senderName:
+              offer.senderName ||
+              (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.senderName : 'Partnerships Team'),
           }),
         });
         const { data, rawText } = await parseJsonSafely<{
@@ -397,7 +424,8 @@ export function SalesResearchLabPanel({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `bharatbazaro-seller-research-${new Date().toISOString().slice(0, 10)}.csv`;
+    const slug = (platformName.trim() || 'market').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'market';
+    a.download = `${slug}-seller-research-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -420,22 +448,24 @@ export function SalesResearchLabPanel({
               Researches which winning products to feature on your website, selects the best Amazon India &amp; D2C brands to target, crawls every company&apos;s website &amp; partnership pages to extract <strong className="text-slate-800 dark:text-slate-200">all verified emails</strong> ranked by decision-maker role, and sends tailored partnership pitches in one workflow.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setPlatformName(BHARATBAZARO_PARTNERSHIP_PRESET.platformName);
-              setPlatformUrl(BHARATBAZARO_PARTNERSHIP_PRESET.platformUrl);
-              setGeography('India');
-              setNicheQuery(BHARATBAZARO_RESEARCH_PRESETS[0].nicheQuery);
-              setActivePresetId(BHARATBAZARO_RESEARCH_PRESETS[0].id);
-              onApplyBharatBazaroOffer(BHARATBAZARO_OFFER_PROFILE);
-              onNotify({ ok: true, text: 'Loaded BharatBazaro.com market research profile.' });
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA] bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/70 hover:bg-blue-100 dark:hover:bg-blue-950/70 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-            BharatBazaro.com Preset
-          </button>
+          {isOwnerAccount && (
+            <button
+              type="button"
+              onClick={() => {
+                setPlatformName(BHARATBAZARO_PARTNERSHIP_PRESET.platformName);
+                setPlatformUrl(BHARATBAZARO_PARTNERSHIP_PRESET.platformUrl);
+                setGeography('India');
+                setNicheQuery(BHARATBAZARO_RESEARCH_PRESETS[0].nicheQuery);
+                setActivePresetId(BHARATBAZARO_RESEARCH_PRESETS[0].id);
+                onApplyBharatBazaroOffer(BHARATBAZARO_OFFER_PROFILE);
+                onNotify({ ok: true, text: 'Loaded BharatBazaro.com market research profile.' });
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA] bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/70 hover:bg-blue-100 dark:hover:bg-blue-950/70 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              BharatBazaro.com Preset
+            </button>
+          )}
         </div>
 
         {/* Preset Strategy Selectors */}
@@ -446,6 +476,9 @@ export function SalesResearchLabPanel({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {BHARATBAZARO_RESEARCH_PRESETS.map((preset) => {
               const selected = activePresetId === preset.id;
+              const displayLabel = !isOwnerAccount
+                ? preset.label.replace(/^BharatBazaro\s+/i, '')
+                : preset.label;
               return (
                 <button
                   key={preset.id}
@@ -462,7 +495,7 @@ export function SalesResearchLabPanel({
                       : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-700 dark:text-slate-300'
                   }`}
                 >
-                  <div className="font-semibold truncate">{preset.label}</div>
+                  <div className="font-semibold truncate">{displayLabel}</div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 mt-0.5">
                     {preset.description}
                   </div>
@@ -482,7 +515,7 @@ export function SalesResearchLabPanel({
               type="text"
               value={platformName}
               onChange={(e) => setPlatformName(e.target.value)}
-              placeholder="BharatBazaro"
+              placeholder="Your Brand or Platform Name"
               className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
             />
           </label>
@@ -494,7 +527,7 @@ export function SalesResearchLabPanel({
               type="url"
               value={platformUrl}
               onChange={(e) => setPlatformUrl(e.target.value)}
-              placeholder="https://www.bharatbazaro.com"
+              placeholder="https://yourwebsite.com"
               className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
             />
           </label>
