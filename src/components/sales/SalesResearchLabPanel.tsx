@@ -16,8 +16,8 @@ import {
 } from 'lucide-react';
 import { getFirebaseIdToken } from '../../lib/firebase';
 import {
-  runLocalSalesPitchDrafting,
   runLocalSalesSellerDiscovery,
+  runLocalSingleTestPitch,
 } from '../../lib/localLlmClient';
 import {
   BHARATBAZARO_OFFER_PROFILE,
@@ -140,6 +140,7 @@ export function SalesResearchLabPanel({
   const [filterMode, setFilterMode] = useState<'all' | 'with_email' | 'must_target'>('all');
 
   const [sendingCompanyIds, setSendingCompanyIds] = useState<Record<string, boolean>>({});
+  const [rewritingCompanyIds, setRewritingCompanyIds] = useState<Record<string, boolean>>({});
   const [sentStatusByCompany, setSentStatusByCompany] = useState<
     Record<string, { status: 'sent' | 'failed'; detail: string }>
   >({});
@@ -344,41 +345,9 @@ export function SalesResearchLabPanel({
         return;
       }
 
-      let finalReport = data.report;
-
-      if (usedLocalModel && llmConfig && finalReport.companies.length > 0) {
-        setResearchStageLabel(`Drafting tailored pitches with Local ${localEngineDisplay}...`);
-        const localDrafts = await runLocalSalesPitchDrafting({
-          config: llmConfig,
-          sellers: finalReport.companies.map((c) => ({
-            domain: c.domain,
-            companyName: c.companyName,
-            category: c.category,
-            heroProducts: c.heroProducts,
-            marketplaceSignal: c.marketplacePresence,
-          })),
-          autopilotConfig: {
-            platformName: resolvedPlatformName,
-            platformUrl: resolvedPlatformUrl,
-            senderName: resolvedSenderName,
-            senderRole: resolvedSenderRole,
-            valueProposition: resolvedValueProp,
-            partnershipOffer: resolvedPartnershipOffer,
-          },
-        });
-        if (localDrafts.size > 0) {
-          finalReport = {
-            ...finalReport,
-            companies: finalReport.companies.map((c) => {
-              const custom = localDrafts.get(c.domain.toLowerCase().replace(/^www\./, ''));
-              return custom
-                ? { ...c, pitchSubject: custom.subject, pitchBody: custom.body }
-                : c;
-            }),
-          };
-        }
-      }
-
+      // Show results immediately! Server already returned tailored per-brand partnership pitches in 0ms;
+      // users can optionally rewrite any individual email with Local AI via the button inside "Edit Pitch".
+      const finalReport = data.report;
       setReport(finalReport);
       const firstWithEmail = finalReport.companies.find((c) => c.allEmails.length > 0);
       setExpandedCompanyId(firstWithEmail?.id ?? finalReport.companies[0]?.id ?? null);
@@ -394,6 +363,47 @@ export function SalesResearchLabPanel({
     } finally {
       setRunningResearch(false);
       setResearchStageLabel('');
+    }
+  };
+
+  const handleRewriteSinglePitchWithLocalAi = async (company: ResearchedTargetCompany) => {
+    if (!isLocalLlmActive || !llmConfig || rewritingCompanyIds[company.id]) return;
+    setRewritingCompanyIds((prev) => ({ ...prev, [company.id]: true }));
+    try {
+      const pitch = await runLocalSingleTestPitch({
+        config: llmConfig,
+        sellerName: company.companyName,
+        productFocus: company.heroProducts.slice(0, 2).join(' & ') || company.category,
+        autopilotConfig: {
+          platformName:
+            platformName.trim() ||
+            (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.platformName : offer.productName || 'Your Brand'),
+          platformUrl:
+            platformUrl.trim() ||
+            (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.platformUrl : offer.productUrl || ''),
+          senderName:
+            offer.senderName ||
+            (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.senderName : 'Partnerships Team'),
+          senderRole:
+            offer.senderRole ||
+            (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.senderRole : 'Partnerships'),
+          valueProposition:
+            offer.valueProposition ||
+            (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.valueProposition : ''),
+          partnershipOffer: isOwnerAccount
+            ? BHARATBAZARO_PARTNERSHIP_PRESET.partnershipOffer
+            : offer.valueProposition || '',
+        },
+      });
+      if (pitch) {
+        setEditedSubjectByCompany((prev) => ({ ...prev, [company.id]: pitch.subject }));
+        setEditedBodyByCompany((prev) => ({ ...prev, [company.id]: pitch.body }));
+        onNotify({ ok: true, text: `Rewrote ${company.companyName}'s pitch using Local ${localEngineDisplay}.` });
+      } else {
+        onNotify({ ok: false, text: `Local ${localEngineDisplay} timed out rewriting that pitch — keeping existing draft.` });
+      }
+    } finally {
+      setRewritingCompanyIds((prev) => ({ ...prev, [company.id]: false }));
     }
   };
 
@@ -440,6 +450,7 @@ export function SalesResearchLabPanel({
             ...prev,
             [company.id]: { status: 'failed', detail: errText },
           }));
+          onNotify({ ok: false, text: errText });
           return false;
         }
         messageId = data.id;
@@ -1117,13 +1128,25 @@ export function SalesResearchLabPanel({
 
                         {delivery && (
                           <div
-                            className={`text-xs font-medium pt-1 ${
+                            className={`flex flex-wrap items-center gap-2 text-xs font-medium pt-1 ${
                               delivery.status === 'sent'
                                 ? 'text-emerald-700 dark:text-emerald-400'
                                 : 'text-red-600 dark:text-red-400'
                             }`}
                           >
-                            {delivery.detail}
+                            <span>{delivery.detail}</span>
+                            {delivery.status === 'failed' &&
+                              /brevo\.com\/security\/authori[sz]ed_ips/i.test(delivery.detail) && (
+                                <a
+                                  href="https://app.brevo.com/security/authorised_ips"
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md whitespace-nowrap"
+                                >
+                                  Open Brevo Security → Deactivate Blocking
+                                  <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                                </a>
+                              )}
                           </div>
                         )}
                       </div>
@@ -1131,11 +1154,30 @@ export function SalesResearchLabPanel({
                       {/* Expandable Editable Email Pitch */}
                       {isExpanded && (
                         <div className="ml-7 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 p-3.5 space-y-2.5 text-xs">
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            Recipient:{' '}
-                            <strong className="font-mono text-slate-900 dark:text-slate-100">
-                              {chosenEmail || 'None'}
-                            </strong>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span>
+                              Recipient:{' '}
+                              <strong className="font-mono text-slate-900 dark:text-slate-100">
+                                {chosenEmail || 'None'}
+                              </strong>
+                            </span>
+                            {isLocalLlmActive && (
+                              <button
+                                type="button"
+                                disabled={rewritingCompanyIds[company.id]}
+                                onClick={() => void handleRewriteSinglePitchWithLocalAi(company)}
+                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#1D4ED8] dark:text-[#60A5FA] bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60 hover:bg-blue-100 dark:hover:bg-blue-950/70 disabled:opacity-50 rounded cursor-pointer"
+                              >
+                                {rewritingCompanyIds[company.id] ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                                ) : (
+                                  <Sparkles className="w-3 h-3" aria-hidden="true" />
+                                )}
+                                {rewritingCompanyIds[company.id]
+                                  ? 'Rewriting...'
+                                  : `Rewrite with Local AI`}
+                              </button>
+                            )}
                           </div>
                           <label className="block space-y-1">
                             <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">

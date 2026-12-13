@@ -213,13 +213,20 @@ export async function sendSalesServerEmail(input: {
       message?: string;
     };
     if (!response.ok) {
-      throw new Error(formatBrevoApiError(data.message, response.status));
+      const formattedErr = formatBrevoApiError(data.message, response.status);
+      const isBrevoIpBlock = /unrecogni[sz]ed\s+ip\s+address|authori[sz]ed_ips/i.test(
+        data.message ?? '',
+      );
+      if (!(isBrevoIpBlock && env.resendApiKey)) {
+        throw new Error(formattedErr);
+      }
+    } else {
+      return {
+        id: data.messageId || `brevo_${Date.now()}`,
+        provider: 'Brevo API',
+        from: effectiveFrom,
+      };
     }
-    return {
-      id: data.messageId || `brevo_${Date.now()}`,
-      provider: 'Brevo API',
-      from: effectiveFrom,
-    };
   }
 
   // 3. Resend REST API (100 emails/day free)
