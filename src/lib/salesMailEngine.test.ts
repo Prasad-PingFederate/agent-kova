@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildCallLinkEmailInviteSnippet,
+  describeActiveMailSender,
   extractPlainTextFromRawEmail,
   formatSenderHeader,
   parseSafePort,
@@ -73,3 +74,43 @@ test('buildCallLinkEmailInviteSnippet includes shareable WebRTC call URL', () =>
   assert.ok(snippet.includes('https://www.agentkova.com/call/abc123'));
   assert.ok(snippet.includes('Acme Corp'));
 });
+
+test('describeActiveMailSender prioritizes custom domain email when configured and supports switching', () => {
+  const brevoStatus = {
+    configured: true,
+    provider: 'brevo' as const,
+    providerLabel: 'Brevo API (300/day Free)',
+    fromAddress: 'partnerships@bharatbazaro.com',
+    imapConfigured: false,
+    imapHostLabel: null,
+  };
+
+  const custom = describeActiveMailSender({
+    mailStatus: brevoStatus,
+    mailTransport: 'server_smtp',
+    gmailConnected: false,
+    userEmail: 'prasadpc2512@gmail.com',
+  });
+  assert.equal(custom.mode, 'custom_domain');
+  assert.equal(custom.shortLabel, 'partnerships@bharatbazaro.com');
+  assert.equal(custom.isReady, true);
+
+  const switchedToGmail = describeActiveMailSender({
+    mailStatus: brevoStatus,
+    mailTransport: 'gmail',
+    gmailConnected: true,
+    userEmail: 'prasadpc2512@gmail.com',
+  });
+  assert.equal(switchedToGmail.mode, 'gmail');
+  assert.equal(switchedToGmail.shortLabel, 'prasadpc2512@gmail.com');
+
+  const unconfigured = describeActiveMailSender({
+    mailStatus: null,
+    mailTransport: 'server_smtp',
+    gmailConnected: false,
+  });
+  assert.equal(unconfigured.mode, 'none');
+  assert.equal(unconfigured.shortLabel, 'Custom Email');
+  assert.equal(unconfigured.isReady, false);
+});
+

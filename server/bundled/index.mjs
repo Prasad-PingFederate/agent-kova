@@ -2,7 +2,7 @@
 import "dotenv/config";
 import crypto3 from "crypto";
 import express from "express";
-import { ThinkingLevel as ThinkingLevel9 } from "@google/genai";
+import { ThinkingLevel as ThinkingLevel10 } from "@google/genai";
 
 // server/agentRunner.ts
 import {
@@ -1541,10 +1541,11 @@ function discoverContactSubpageUrls(html, baseUrl) {
   if (!baseCheck.ok) return [];
   const baseOrigin = new URL(baseCheck.url).origin;
   const priorityKeywords = [
-    { re: /contact/i, score: 30 },
-    { re: /sales|demo|book|pricing/i, score: 24 },
-    { re: /partner|enterprise/i, score: 20 },
-    { re: /about|team|company|leadership/i, score: 16 },
+    { re: /affiliate|partner|collab|influencer|brand[-_]?partner/i, score: 34 },
+    { re: /contact|reach[-_]?us/i, score: 30 },
+    { re: /wholesale|bulk|corporate|b2b|trade|distributor|reseller/i, score: 26 },
+    { re: /sales|demo|book|pricing|enterprise/i, score: 24 },
+    { re: /about|team|company|leadership|press|media/i, score: 16 },
     { re: /support|help/i, score: 10 }
   ];
   const scored = /* @__PURE__ */ new Map();
@@ -1571,7 +1572,7 @@ function discoverContactSubpageUrls(html, baseUrl) {
     } catch {
     }
   }
-  const results = Array.from(scored.entries()).sort((a, b) => b[1] - a[1]).map(([url]) => url).slice(0, 3);
+  const results = Array.from(scored.entries()).sort((a, b) => b[1] - a[1]).map(([url]) => url).slice(0, 5);
   if (!results.some((u) => /contact/i.test(u))) {
     results.unshift(`${baseOrigin}/contact`);
   }
@@ -6336,12 +6337,15 @@ function extractReadableSnippet(html) {
     bodyText.slice(0, 3500)
   ].filter(Boolean).join("\n");
 }
-async function crawlCompanyBusinessEmails(rawWebsiteUrl) {
+async function crawlCompanyBusinessEmails(rawWebsiteUrl, options) {
   const safe = await assertPublicDnsHost(rawWebsiteUrl);
   const crawledPages = [];
   const mergedMap = /* @__PURE__ */ new Map();
   let contactPageUrl;
   let siteSnippet = "";
+  const homeTimeoutMs = options?.homeTimeoutMs ?? 7500;
+  const subpageTimeoutMs = options?.subpageTimeoutMs ?? 6e3;
+  const maxSubpages = options?.maxSubpages ?? 3;
   const mergeList = (list) => {
     for (const item of list) {
       const prev = mergedMap.get(item.email);
@@ -6350,15 +6354,15 @@ async function crawlCompanyBusinessEmails(rawWebsiteUrl) {
       }
     }
   };
-  const home = await fetchPublicHtmlSafely(safe.url, 7500);
+  const home = await fetchPublicHtmlSafely(safe.url, homeTimeoutMs);
   if (home) {
     crawledPages.push(home.finalUrl);
     siteSnippet = extractReadableSnippet(home.html);
     mergeList(extractBusinessEmailsFromHtml(home.html, home.finalUrl, safe.domain));
-    const subpages = discoverContactSubpageUrls(home.html, home.finalUrl);
+    const subpages = discoverContactSubpageUrls(home.html, home.finalUrl).slice(0, maxSubpages);
     contactPageUrl = subpages.find((u) => /contact/i.test(u)) || subpages[0];
     const subResults = await Promise.all(
-      subpages.map((pageUrl) => fetchPublicHtmlSafely(pageUrl, 6e3))
+      subpages.map((pageUrl) => fetchPublicHtmlSafely(pageUrl, subpageTimeoutMs))
     );
     for (const page of subResults) {
       if (!page) continue;
@@ -7560,23 +7564,23 @@ import { ThinkingLevel as ThinkingLevel5 } from "@google/genai";
 
 // src/lib/salesAutopilotEngine.ts
 var BHARATBAZARO_SELLER_CATEGORIES = [
-  "Indian D2C electronics, headphones & audio brands selling on Amazon India",
-  "Indian home & kitchen appliance brands selling on Amazon.in and Flipkart",
-  "Indian smartwatch, mobile accessories & gadget brands on Amazon India",
-  "Indian skincare, grooming & personal care D2C brands selling on Amazon India",
-  "Indian fashion, bags, footwear & watch D2C brands selling on Amazon.in",
-  "Indian fitness, protein, nutrition & sports accessories sellers on Amazon India",
-  "Indian home decor, lighting & smart home product brands on Amazon India"
+  "Mid-level Indian D2C audio, earbuds & gadget brands selling on Amazon India",
+  "Mid-level Indian home & kitchen appliance brands selling on Amazon.in and Flipkart",
+  "Growing Indian smartwatch, mobile accessories & desk gadget brands on Amazon India",
+  "Mid-size Indian skincare, grooming & personal care D2C brands selling on Amazon India",
+  "Emerging Indian bags, travel gear, footwear & watch D2C brands on Amazon.in",
+  "Mid-level Indian fitness, nutrition & wellness D2C brands selling on Amazon India",
+  "Growing Indian home decor, lighting & smart home D2C brands on Amazon India"
 ];
 var BHARATBAZARO_PARTNERSHIP_PRESET = {
   enabled: true,
   platformName: "BharatBazaro",
   platformUrl: "https://www.bharatbazaro.com",
   senderName: "Prasad",
-  senderRole: "Founder, BharatBazaro.com",
+  senderRole: "Partnerships Team, BharatBazaro.com",
   geography: "India",
-  valueProposition: "BharatBazaro.com is an Indian deals and product discovery platform helping shoppers find verified discounts, best-selling products, and trusted D2C/Amazon India brands.",
-  partnershipOffer: "We want to feature your products and share your direct Amazon.in or official store links on BharatBazaro.com at zero upfront cost\u2014so shoppers buy directly from you while both of us grow sales together.",
+  valueProposition: "BharatBazaro.com is an Indian deals and product discovery platform connecting high-intent shoppers directly to verified Amazon.in, Flipkart, and D2C brand offers.",
+  partnershipOffer: "We feature your top products and direct Amazon.in / official store links on BharatBazaro.com at zero upfront cost\u2014driving real buyer clicks and incremental orders. In return, we look for your best-selling product links, any active deals or exclusive coupon codes, and an affiliate/commission collaboration so both sides grow together.",
   bookingLink: "https://www.bharatbazaro.com",
   dailyLimit: 5,
   categories: [...BHARATBAZARO_SELLER_CATEGORIES],
@@ -7687,15 +7691,18 @@ function buildFallbackSellerPartnershipEmail(params) {
   const url = params.config.platformUrl.trim() || "https://www.bharatbazaro.com";
   const sender = params.config.senderName.trim() || "Prasad";
   const role = params.config.senderRole.trim() || `Founder, ${platform}`;
-  const subject = `Feature ${brand} products directly on ${platform} (zero upfront cost)`;
+  const subject = `Feature ${brand} deals & Amazon links on ${platform} (zero upfront cost)`;
   const body = [
     `Hi ${brand} Team,`,
     "",
-    `I came across ${brand} while reviewing top ${focus} brands selling online in ${params.config.geography}, and your catalog looks like a great fit for our shoppers.`,
+    `I came across ${brand} while reviewing fast-growing ${focus} brands selling in ${params.config.geography}, and your products are a great fit for our audience.`,
     "",
-    `We run ${platform} (${url}), where online shoppers actively browse curated deals and verified product picks. We would love to associate with ${brand} and feature your product links (Amazon.in or your official store) directly on ${url} so buyers can purchase straight from your storefront\u2014driving extra sales for you with zero upfront listing fees.`,
+    `We run ${platform} (${url}), where Indian shoppers actively browse verified deals and top product picks. We would love to feature ${brand} on ${url} at zero upfront cost\u2014sending buyers straight to your Amazon.in or official store listings to drive extra sales for you.`,
     "",
-    `Would you be open to sharing your top-selling product links, exclusive promo codes, or an official affiliate/brand collaboration contact?`,
+    `To get started, could you share:`,
+    `1. Your top 3\u20135 Amazon.in or official store product links you want promoted`,
+    `2. Any live offers or an exclusive coupon code for ${platform} shoppers`,
+    `3. Whether you have an affiliate/commission program or partnerships contact we can coordinate with`,
     "",
     `Warm regards,`,
     sender,
@@ -7778,8 +7785,8 @@ async function discoverSellersViaGoogleSearch(params) {
   const requestCount = Math.min(18, Math.max(params.targetCount + 4, 8));
   const excludeList = params.excludeDomains.slice(0, 35).join(", ");
   const prompt = [
-    `Find ${requestCount} REAL, active product brands / online sellers matching: "${params.categoryQuery}" in ${params.config.geography}.`,
-    "They should be real consumer or D2C product brands that sell on Amazon India / Flipkart / their own e-commerce store and would benefit from being featured on a deals & product discovery site.",
+    `Find ${requestCount} REAL, mid-level and fast-growing product brands / online sellers matching: "${params.categoryQuery}" in ${params.config.geography}.`,
+    "PRIORITIZE approachable mid-size Indian D2C & Amazon.in/Flipkart brands (where founders or marketing teams actually reply to deal partnerships) \u2014 AVOID giant global conglomerates like Samsung, Sony, Apple, LG, Philips, or Nike.",
     excludeList ? `DO NOT include any of these already-contacted domains: ${excludeList}` : "",
     "CRITICAL RULES:",
     "1. Return each brand\u2019s OFFICIAL company website URL (NOT amazon.in, flipkart.com, instagram.com, linkedin.com, or news articles).",
@@ -7842,33 +7849,42 @@ async function discoverSellersViaGoogleSearch(params) {
   }
   return Array.from(deduped.values());
 }
-async function draftSellerPartnershipEmail(params) {
-  const fallback = buildFallbackSellerPartnershipEmail({
-    sellerName: params.seller.companyName,
-    productFocus: params.seller.category,
-    config: params.config
-  });
+async function draftSellerPartnershipEmailsBatch(params) {
+  const resultMap = /* @__PURE__ */ new Map();
+  for (const seller of params.sellers) {
+    resultMap.set(
+      seller.domain,
+      buildFallbackSellerPartnershipEmail({
+        sellerName: seller.companyName,
+        productFocus: seller.category,
+        config: params.config
+      })
+    );
+  }
+  if (params.sellers.length === 0) return resultMap;
   try {
     assertWithinBudget();
     const ai = getGeminiClient();
+    const sellerListText = params.sellers.map(
+      (s, idx) => `${idx + 1}. domain="${s.domain}" | brand="${s.companyName}" | category="${s.category}" | signal="${s.marketplaceSignal}"`
+    ).join("\n");
     const prompt = [
-      "Write a short, warm, high-reply-rate B2B partnership outreach email from a deals/discovery platform founder to a product brand/seller.",
+      "Write short, warm, high-reply-rate B2B partnership outreach emails from a deals/discovery platform founder to each seller brand below.",
       `OUR PLATFORM: ${params.config.platformName} (${params.config.platformUrl})`,
       `OUR VALUE PROP: ${params.config.valueProposition}`,
       `PARTNERSHIP OFFER: ${params.config.partnershipOffer}`,
       `SENDER: ${params.config.senderName} (${params.config.senderRole})`,
       "",
-      `TARGET SELLER BRAND: ${params.seller.companyName} (${params.seller.websiteUrl})`,
-      `PRODUCT CATEGORY: ${params.seller.category}`,
-      `SELLER SIGNAL: ${params.seller.marketplaceSignal}`,
+      "TARGET SELLER BRANDS:",
+      sellerListText,
       "",
       "RULES:",
-      "- Keep the body crisp (90-140 words max), warm, authentic, and zero spammy hype.",
-      "- Mention their exact brand name and product category naturally.",
-      `- Explain clearly how we can share their direct product links (Amazon.in / official store) on ${params.config.platformUrl} so both sides win and grow sales with zero upfront fee.`,
-      "- End with a simple low-friction question asking if they are open to associating / sharing their top product links or partner contact.",
+      "- Keep each body crisp (95-140 words max), warm, founder-to-brand, and zero spammy hype.",
+      "- Mention each brand name and product category naturally.",
+      `- Explain clearly what they get: free featured placement on ${params.config.platformUrl} sending high-intent shoppers straight to their Amazon.in or official store listings with zero upfront fee.`,
+      "- Clearly ask for 3 simple things to start collaborating: (1) their top 3-5 Amazon.in or official store product links, (2) any active deals or an exclusive promo code for our shoppers, and (3) their affiliate/commission program or partnerships contact so both sides benefit on every sale.",
       '- Include a polite 1-line opt-out P.S. ("If partnerships aren\u2019t a priority right now, just reply no thanks and I won\u2019t follow up.").',
-      '- Return ONLY strict JSON: { "subject": "...", "body": "..." }'
+      '- Return ONLY strict JSON: { "drafts": [ { "domain": "...", "subject": "...", "body": "..." } ] }'
     ].join("\n");
     const response = await ai.models.generateContent({
       model: PRIMARY_FREE_MODEL,
@@ -7886,14 +7902,19 @@ async function draftSellerPartnershipEmail(params) {
       thoughtTokens: usage.thoughtTokens
     });
     const parsed = extractJsonFromModelText(response.text ?? "{}");
-    const subject = typeof parsed?.subject === "string" ? parsed.subject.trim().slice(0, 180) : "";
-    const body = typeof parsed?.body === "string" ? parsed.body.trim().slice(0, 3500) : "";
-    if (subject.length >= 8 && body.length >= 60) {
-      return { subject, body };
+    if (Array.isArray(parsed?.drafts)) {
+      for (const item of parsed.drafts) {
+        const key = String(item?.domain ?? "").trim().toLowerCase().replace(/^www\./, "");
+        const subject = typeof item?.subject === "string" ? item.subject.trim().slice(0, 180) : "";
+        const body = typeof item?.body === "string" ? item.body.trim().slice(0, 3500) : "";
+        if (key && resultMap.has(key) && subject.length >= 8 && body.length >= 60) {
+          resultMap.set(key, { subject, body });
+        }
+      }
     }
   } catch {
   }
-  return fallback;
+  return resultMap;
 }
 async function runDailySellerAutopilotBatch(input) {
   const startedAt = Date.now();
@@ -7921,50 +7942,43 @@ async function runDailySellerAutopilotBatch(input) {
     excludeDomains: Array.from(allContactedDomains)
   });
   const enriched = [];
-  const crawlPool = discovered.slice(0, Math.min(discovered.length, config.dailyLimit + 5));
+  const crawlPool = discovered.slice(0, Math.min(discovered.length, config.dailyLimit + 3));
   const crawlResults = await Promise.allSettled(
     crawlPool.map(async (seller) => {
-      try {
-        const crawl = await crawlCompanyBusinessEmails(seller.websiteUrl);
-        const deliverable = crawl.emails.find((e) => isDeliverableSellerEmail(e.email));
-        if (deliverable) {
+      const fallbackResult = {
+        ...seller,
+        contactEmail: seller.searchEmail && isDeliverableSellerEmail(seller.searchEmail) ? seller.searchEmail : "",
+        emailSource: seller.searchEmail && isDeliverableSellerEmail(seller.searchEmail) ? "google_search" : "none",
+        resolvedContactPage: seller.contactPageUrl
+      };
+      const crawlPromise = (async () => {
+        try {
+          const crawl = await crawlCompanyBusinessEmails(seller.websiteUrl, {
+            homeTimeoutMs: 3600,
+            subpageTimeoutMs: 2600,
+            maxSubpages: 2
+          });
+          const deliverable = crawl.emails.find((e) => isDeliverableSellerEmail(e.email));
+          if (deliverable) {
+            return {
+              ...seller,
+              contactEmail: deliverable.email,
+              emailSource: "website_crawl",
+              resolvedContactPage: crawl.contactPageUrl || seller.contactPageUrl
+            };
+          }
           return {
-            ...seller,
-            contactEmail: deliverable.email,
-            emailSource: "website_crawl",
+            ...fallbackResult,
             resolvedContactPage: crawl.contactPageUrl || seller.contactPageUrl
           };
+        } catch {
+          return fallbackResult;
         }
-        if (seller.searchEmail && isDeliverableSellerEmail(seller.searchEmail)) {
-          return {
-            ...seller,
-            contactEmail: seller.searchEmail,
-            emailSource: "google_search",
-            resolvedContactPage: crawl.contactPageUrl || seller.contactPageUrl
-          };
-        }
-        return {
-          ...seller,
-          contactEmail: "",
-          emailSource: "none",
-          resolvedContactPage: crawl.contactPageUrl || seller.contactPageUrl
-        };
-      } catch {
-        if (seller.searchEmail && isDeliverableSellerEmail(seller.searchEmail)) {
-          return {
-            ...seller,
-            contactEmail: seller.searchEmail,
-            emailSource: "google_search",
-            resolvedContactPage: seller.contactPageUrl
-          };
-        }
-        return {
-          ...seller,
-          contactEmail: "",
-          emailSource: "none",
-          resolvedContactPage: seller.contactPageUrl
-        };
-      }
+      })();
+      const timeoutPromise = new Promise(
+        (resolve) => setTimeout(() => resolve(fallbackResult), 6500)
+      );
+      return Promise.race([crawlPromise, timeoutPromise]);
     })
   );
   for (const res of crawlResults) {
@@ -7984,8 +7998,16 @@ async function runDailySellerAutopilotBatch(input) {
   let sentCount = 0;
   let draftCount = 0;
   let failedCount = 0;
+  const draftsByDomain = await draftSellerPartnershipEmailsBatch({
+    sellers: eligible,
+    config
+  });
   for (const seller of eligible) {
-    const drafted = await draftSellerPartnershipEmail({ seller, config });
+    const drafted = draftsByDomain.get(seller.domain) ?? buildFallbackSellerPartnershipEmail({
+      sellerName: seller.companyName,
+      productFocus: seller.category,
+      config
+    });
     const rowId = `ap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     if (dryRun) {
       draftCount += 1;
@@ -8031,7 +8053,7 @@ async function runDailySellerAutopilotBatch(input) {
         messageId: sent.id,
         provider: sent.provider
       });
-      await new Promise((r) => setTimeout(r, 350));
+      await new Promise((r) => setTimeout(r, 250));
     } catch (err) {
       failedCount += 1;
       results.push({
@@ -8099,6 +8121,544 @@ async function runDailySellerAutopilotBatch(input) {
   };
 }
 
+// server/salesResearchRunner.ts
+import { ThinkingLevel as ThinkingLevel6 } from "@google/genai";
+
+// src/lib/salesResearchEngine.ts
+var ROLE_PATTERNS = [
+  {
+    category: "partnerships",
+    roleLabel: "Partnerships & Affiliates",
+    priorityRank: 1,
+    recommendedToSend: true,
+    reason: "Direct decision-maker inbox for affiliate, deal-site, and brand collaborations.",
+    pattern: /^(partner|partners|partnership|partnerships|affiliate|affiliates|collab|collabs|collaboration|alliances|bd|bizdev|businessdev|associate|associations)([._-]|$)/i
+  },
+  {
+    category: "marketing",
+    roleLabel: "Marketing & Brand Growth",
+    priorityRank: 2,
+    recommendedToSend: true,
+    reason: "Owns product promotion budgets, coupon codes, and external discovery listings.",
+    pattern: /^(marketing|growth|brand|brands|pr|press|media|influencer|influencers|creator|creators|digital|social|campaigns|promo|promotions|ecom|ecommerce)([._-]|$)/i
+  },
+  {
+    category: "executive",
+    roleLabel: "Founder / Leadership",
+    priorityRank: 3,
+    recommendedToSend: true,
+    reason: "Fastest approval path at agile D2C brands and growing Amazon sellers.",
+    pattern: /^(founder|founders|ceo|coo|cmo|director|management|office|team)([._-]|$)/i
+  },
+  {
+    category: "sales",
+    roleLabel: "B2B Sales & Wholesale",
+    priorityRank: 4,
+    recommendedToSend: true,
+    reason: "Handles bulk/channel partnerships and routes deal collaborations internally.",
+    pattern: /^(sales|business|b2b|wholesale|bulk|corporate|trade|channel|distribution|dealers|enquiry|enquiries|inquiry|inquiries)([._-]|$)/i
+  },
+  {
+    category: "general",
+    roleLabel: "General Business Contact",
+    priorityRank: 5,
+    recommendedToSend: true,
+    reason: "Official company inbox monitored for new business and brand inquiries.",
+    pattern: /^(hello|contact|contactus|info|hi|connect|reachus|mail|desk|admin)([._-]|$)/i
+  },
+  {
+    category: "support",
+    roleLabel: "Customer Care (Fallback)",
+    priorityRank: 6,
+    recommendedToSend: false,
+    reason: "Use only if no partnership/marketing email is listed; ask them to forward to Partnerships.",
+    pattern: /^(support|care|customercare|help|helpdesk|service|customerservice|feedback|orders|cs)([._-]|$)/i
+  }
+];
+function classifyBusinessEmailRole(rawEmail) {
+  const clean = sanitizeEmailAddress(rawEmail);
+  const [local = ""] = clean.split("@");
+  for (const rule of ROLE_PATTERNS) {
+    if (rule.pattern.test(local)) {
+      return {
+        category: rule.category,
+        roleLabel: rule.roleLabel,
+        priorityRank: rule.priorityRank,
+        recommendedToSend: rule.recommendedToSend,
+        reason: rule.reason
+      };
+    }
+  }
+  if (/^[a-z]{2,}\.[a-z]{2,}$/i.test(local)) {
+    return {
+      category: "executive",
+      roleLabel: "Named Team Contact",
+      priorityRank: 3,
+      recommendedToSend: true,
+      reason: "Named individual at the brand\u2014strong direct reply potential."
+    };
+  }
+  return {
+    category: "general",
+    roleLabel: "Business Contact",
+    priorityRank: 5,
+    recommendedToSend: true,
+    reason: "Verified public business address on the brand domain."
+  };
+}
+var SOURCE_WEIGHT = {
+  mailto: 14,
+  jsonld: 12,
+  webpage: 8,
+  search: 5
+};
+function rankAllDiscoveredEmails(candidates, targetDomain) {
+  const normDomain = targetDomain.trim().toLowerCase().replace(/^www\./, "");
+  const deduped = /* @__PURE__ */ new Map();
+  for (const cand of candidates) {
+    const email = sanitizeEmailAddress(cand.email);
+    if (!email || !isDeliverableSellerEmail(email)) continue;
+    const [, emailDomain = ""] = email.split("@");
+    const domainMatch = Boolean(
+      normDomain && (emailDomain === normDomain || emailDomain.endsWith(`.${normDomain}`))
+    );
+    const role = classifyBusinessEmailRole(email);
+    const existing = deduped.get(email);
+    if (!existing || SOURCE_WEIGHT[cand.source] > SOURCE_WEIGHT[existing.source]) {
+      deduped.set(email, {
+        email,
+        source: cand.source,
+        sourceUrl: cand.sourceUrl || `https://${normDomain}`,
+        domainMatch,
+        ...role
+      });
+    }
+  }
+  const ranked = Array.from(deduped.values()).sort((a, b) => {
+    if (a.domainMatch !== b.domainMatch) {
+      return a.domainMatch ? -1 : 1;
+    }
+    if (a.priorityRank !== b.priorityRank) {
+      return a.priorityRank - b.priorityRank;
+    }
+    return SOURCE_WEIGHT[b.source] - SOURCE_WEIGHT[a.source];
+  });
+  if (ranked.length > 0 && !ranked.some((r) => r.recommendedToSend)) {
+    ranked[0] = {
+      ...ranked[0],
+      recommendedToSend: true,
+      reason: "Primary verified contact found on site\u2014ask to route to their Partnerships team."
+    };
+  }
+  return ranked.slice(0, 10);
+}
+function scoreSellerTargetFit(params) {
+  let score = 45;
+  const reasons = [];
+  const bestEmail = params.allEmails[0];
+  if (bestEmail) {
+    if (bestEmail.priorityRank <= 2) {
+      score += 30;
+      reasons.push(`Direct ${bestEmail.roleLabel.toLowerCase()} email verified`);
+    } else if (bestEmail.priorityRank <= 4) {
+      score += 24;
+      reasons.push(`${bestEmail.roleLabel} email verified`);
+    } else if (bestEmail.priorityRank === 5) {
+      score += 18;
+      reasons.push("Official business contact verified");
+    } else {
+      score += 10;
+      reasons.push("Support contact available (ask for Partnerships routing)");
+    }
+    if (bestEmail.domainMatch) {
+      score += 5;
+    }
+  } else {
+    score -= 15;
+    reasons.push("No public email published yet");
+  }
+  if (/amazon|flipkart|myntra|nykaa|d2c/i.test(params.marketplacePresence)) {
+    score += 12;
+    reasons.push("Active marketplace/D2C seller ready for direct product links");
+  }
+  if (params.heroProducts.length >= 2) {
+    score += 5;
+  }
+  if (params.hasContactPage) {
+    score += 3;
+  }
+  const fitScore = Math.max(20, Math.min(99, Math.round(score)));
+  const fitTier = fitScore >= 80 ? "must_target" : fitScore >= 62 ? "strong_fit" : "secondary";
+  return {
+    fitScore,
+    fitTier,
+    selectionReason: reasons.slice(0, 2).join(" \xB7 ")
+  };
+}
+
+// server/salesResearchRunner.ts
+var EXCLUDED_MARKETPLACE_DOMAINS = /* @__PURE__ */ new Set([
+  "amazon.in",
+  "amazon.com",
+  "flipkart.com",
+  "myntra.com",
+  "ajio.com",
+  "nykaa.com",
+  "meesho.com",
+  "snapdeal.com",
+  "indiamart.com",
+  "justdial.com",
+  "tradeindia.com",
+  "wikipedia.org",
+  "youtube.com",
+  "instagram.com",
+  "facebook.com",
+  "linkedin.com",
+  "twitter.com",
+  "x.com",
+  "reddit.com",
+  "quora.com",
+  "medium.com",
+  "forbes.com",
+  "economictimes.indiatimes.com",
+  "yourstory.com",
+  "inc42.com"
+]);
+async function discoverMarketStrategyAndCompanies(params) {
+  assertWithinBudget();
+  const ai = getGeminiClient();
+  const requestCount = Math.min(14, Math.max(params.targetCount + 3, 8));
+  const excludeList = params.excludeDomains.slice(0, 35).join(", ");
+  const prompt = [
+    `You are a senior e-commerce partnerships strategist & B2B lead researcher for ${params.platformName} (${params.platformUrl}).`,
+    `PARTNERSHIP MODEL: ${params.partnershipOffer}`,
+    `RESEARCH FOCUS: "${params.nicheQuery}" in ${params.geography}.`,
+    excludeList ? `DO NOT include these already-contacted domains: ${excludeList}` : "",
+    "",
+    "Perform live Google Search research to answer ALL THREE questions:",
+    "1. WHICH PRODUCTS & CATEGORIES TO TARGET: Identify 4-5 winning product categories that convert best for direct product links & deal discovery on this platform.",
+    `2. WHICH COMPANIES TO SELECT: Find ${requestCount} REAL, active product brands / online sellers (Amazon.in, Flipkart, and Indian D2C brands) that match this research focus.`,
+    "3. WHOM TO CONTACT & PUBLIC EMAILS: Identify the best contact role for each brand and include any real publicly published business emails (partnerships@, affiliate@, marketing@, sales@, business@, hello@, contact@, support@) visible in search results.",
+    "",
+    "STRICT ACCURACY RULES:",
+    "- Return each brand\u2019s OFFICIAL company website URL (NEVER amazon.in, flipkart.com, instagram.com, linkedin.com, youtube.com, or news articles).",
+    '- NEVER fabricate company names, domains, or email addresses. If no email is visible in search results, set "searchEmails": [].',
+    "- Focus STRICTLY on approachable, mid-level and fast-growing Indian D2C / Amazon.in brands (where founders or partnership managers reply) \u2014 AVOID giant global conglomerates like Samsung, Sony, Apple, LG, or Unilever.",
+    "",
+    "Return ONLY strict valid JSON:",
+    "{",
+    '  "executiveSummary": "2-sentence strategic recommendation on which products and seller profiles to prioritize first.",',
+    '  "productOpportunities": [',
+    "    {",
+    '      "categoryName": "Wireless Audio & TWS Earbuds",',
+    '      "whyItSellsWell": "High impulse buy rate under \u20B92,000 with frequent Amazon flash deals and strong brand competition.",',
+    '      "typicalPriceRangeInr": "\u20B9799 \u2013 \u20B93,499",',
+    '      "dealConversionPotential": "very_high",',
+    '      "idealSellerProfile": "Emerging Indian D2C audio brands with 4+ star Amazon ratings seeking extra order volume",',
+    '      "exampleProducts": ["TWS Earbuds", "Neckbands", "Portable Bluetooth Speakers"],',
+    '      "searchFocusQuery": "Indian D2C wireless earbuds and audio brands selling on Amazon India"',
+    "    }",
+    "  ],",
+    '  "companies": [',
+    "    {",
+    '      "companyName": "Brand Name",',
+    '      "websiteUrl": "https://officialbrand.in",',
+    '      "category": "Audio / Electronics",',
+    '      "heroProducts": ["Product 1", "Product 2"],',
+    '      "marketplacePresence": "Active bestseller on Amazon.in, Flipkart, and official Shopify D2C store",',
+    '      "whyTarget": "Strong catalog under \u20B92,500 that fits deal shoppers and benefits from external referral traffic",',
+    '      "idealContactRole": "Brand Partnerships / Affiliate Marketing Manager",',
+    '      "partnershipAngle": "Feature their top 3 Amazon.in deals on BharatBazaro with direct product links at zero upfront fee",',
+    '      "searchEmails": ["partnerships@officialbrand.in"],',
+    '      "contactPageUrl": "https://officialbrand.in/pages/contact"',
+    "    }",
+    "  ]",
+    "}"
+  ].filter(Boolean).join("\n");
+  const response = await ai.models.generateContent({
+    model: PRIMARY_FREE_MODEL,
+    contents: prompt,
+    config: {
+      systemInstruction: "You are a B2B market research analyst discovering real, verifiable brands, product categories, and public business emails via live Google Search. Return ONLY strict valid JSON.",
+      thinkingConfig: { thinkingLevel: ThinkingLevel6.LOW },
+      tools: [{ googleSearch: {} }]
+    }
+  });
+  const usage = extractUsageMetadata(response);
+  recordGeminiUsage({
+    model: PRIMARY_FREE_MODEL,
+    promptTokens: usage.promptTokens,
+    outputTokens: usage.outputTokens,
+    thoughtTokens: usage.thoughtTokens
+  });
+  const parsed = extractJsonFromModelText(response.text ?? "{}");
+  const executiveSummary = typeof parsed?.executiveSummary === "string" && parsed.executiveSummary.trim() ? parsed.executiveSummary.trim().slice(0, 600) : `Prioritize high-velocity ${params.geography} D2C and Amazon.in brands with strong review ratings and direct partnership or marketing contacts so ${params.platformName} can drive immediate sales via direct product links.`;
+  const rawOpps = Array.isArray(parsed?.productOpportunities) ? parsed.productOpportunities : [];
+  const productOpportunities = rawOpps.slice(0, 6).map((item, idx) => {
+    const potRaw = String(item.dealConversionPotential ?? "high").toLowerCase();
+    const dealConversionPotential = potRaw === "very_high" || potRaw === "high" || potRaw === "medium" ? potRaw : "high";
+    const exampleProducts = Array.isArray(item.exampleProducts) ? item.exampleProducts.map((p) => String(p ?? "").trim()).filter(Boolean).slice(0, 5) : [];
+    const categoryName = String(item.categoryName ?? "").trim().slice(0, 100);
+    if (!categoryName) return null;
+    return {
+      id: `opp_${idx + 1}`,
+      categoryName,
+      whyItSellsWell: String(item.whyItSellsWell ?? "").trim().slice(0, 260),
+      typicalPriceRangeInr: String(item.typicalPriceRangeInr ?? "\u20B9499 \u2013 \u20B94,999").trim().slice(0, 60),
+      dealConversionPotential,
+      idealSellerProfile: String(item.idealSellerProfile ?? "").trim().slice(0, 200),
+      exampleProducts,
+      searchFocusQuery: String(item.searchFocusQuery ?? "").trim().slice(0, 180) || `Indian D2C ${categoryName} brands selling on Amazon India`
+    };
+  }).filter((x) => x !== null);
+  const rawCompanies = Array.isArray(parsed?.companies) ? parsed.companies : [];
+  const deduped = /* @__PURE__ */ new Map();
+  for (const item of rawCompanies) {
+    const companyName = String(item.companyName ?? "").trim().slice(0, 120);
+    const checked = validatePublicWebsiteUrl(String(item.websiteUrl ?? ""));
+    if (!companyName || !checked.ok) continue;
+    const domain = checked.domain.toLowerCase();
+    if (EXCLUDED_MARKETPLACE_DOMAINS.has(domain) || Array.from(EXCLUDED_MARKETPLACE_DOMAINS).some((blocked) => domain.endsWith(`.${blocked}`))) {
+      continue;
+    }
+    if (deduped.has(domain)) continue;
+    const searchEmails = Array.isArray(item.searchEmails) ? item.searchEmails.map((e) => sanitizeEmailAddress(String(e ?? ""))).filter(Boolean) : [];
+    const contactPageChecked = validatePublicWebsiteUrl(String(item.contactPageUrl ?? ""));
+    const heroProducts = Array.isArray(item.heroProducts) ? item.heroProducts.map((p) => String(p ?? "").trim().slice(0, 70)).filter(Boolean).slice(0, 5) : [];
+    deduped.set(domain, {
+      companyName,
+      websiteUrl: checked.url,
+      domain,
+      category: String(item.category ?? params.nicheQuery).trim().slice(0, 90),
+      heroProducts: heroProducts.length > 0 ? heroProducts : [String(item.category ?? "Online Products").slice(0, 60)],
+      marketplacePresence: String(item.marketplacePresence ?? "Online D2C & Amazon India seller").trim().slice(0, 220),
+      whyTarget: String(item.whyTarget ?? "Strong fit for direct product link promotion and deal discovery").trim().slice(0, 260),
+      idealContactRole: String(item.idealContactRole ?? "Brand Partnerships / Marketing Manager").trim().slice(0, 100),
+      partnershipAngle: String(
+        item.partnershipAngle ?? `Feature their bestselling product links directly on ${params.platformUrl}`
+      ).trim().slice(0, 240),
+      searchEmails,
+      contactPageUrl: contactPageChecked.ok ? contactPageChecked.url : void 0
+    });
+  }
+  return {
+    executiveSummary,
+    productOpportunities,
+    companies: Array.from(deduped.values())
+  };
+}
+async function draftResearchedCompanyPitchesBatch(params) {
+  const drafts = /* @__PURE__ */ new Map();
+  for (const c of params.companies) {
+    drafts.set(
+      c.domain,
+      buildFallbackSellerPartnershipEmail({
+        sellerName: c.companyName,
+        productFocus: c.heroProducts.slice(0, 2).join(" & ") || c.category,
+        config: params.config
+      })
+    );
+  }
+  if (params.companies.length === 0) return drafts;
+  try {
+    assertWithinBudget();
+    const ai = getGeminiClient();
+    const listText = params.companies.map(
+      (c, idx) => `${idx + 1}. domain="${c.domain}" | brand="${c.companyName}" | products="${c.heroProducts.join(", ")}" | angle="${c.partnershipAngle}" | inboxRole="${c.primaryEmailRole}"`
+    ).join("\n");
+    const prompt = [
+      `Draft personalized, warm, concise partnership outreach emails from ${params.config.senderName} (${params.config.senderRole}) at ${params.config.platformName} (${params.config.platformUrl}) to each researched seller brand below.`,
+      `OUR OFFER: ${params.config.partnershipOffer}`,
+      "",
+      "BRANDS:",
+      listText,
+      "",
+      "RULES:",
+      "- Keep each email 95\u2013140 words, authentic, and mention their exact brand name + 1-2 hero products.",
+      `- Explain clearly what they get: free featured placement on ${params.config.platformUrl} sending shoppers straight to their Amazon.in or official store listings with zero upfront cost.`,
+      "- Ask clearly for 3 concrete things to collaborate: (1) their top 3-5 Amazon.in or official store product links, (2) any live offers or an exclusive coupon code for our shoppers, and (3) their affiliate/commission terms or partnerships contact so both sides grow together.",
+      '- If inboxRole contains "Customer Care", include a polite 1-line note asking them to forward this to their Partnerships or Marketing team.',
+      "- End with a polite 1-line opt-out P.S.",
+      '- Return ONLY strict JSON: { "drafts": [ { "domain": "...", "subject": "...", "body": "..." } ] }'
+    ].join("\n");
+    const response = await ai.models.generateContent({
+      model: PRIMARY_FREE_MODEL,
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+        thinkingConfig: { thinkingLevel: ThinkingLevel6.LOW }
+      }
+    });
+    const usage = extractUsageMetadata(response);
+    recordGeminiUsage({
+      model: PRIMARY_FREE_MODEL,
+      promptTokens: usage.promptTokens,
+      outputTokens: usage.outputTokens,
+      thoughtTokens: usage.thoughtTokens
+    });
+    const parsed = extractJsonFromModelText(response.text ?? "{}");
+    if (Array.isArray(parsed?.drafts)) {
+      for (const item of parsed.drafts) {
+        const key = String(item?.domain ?? "").trim().toLowerCase().replace(/^www\./, "");
+        const subject = typeof item?.subject === "string" ? item.subject.trim().slice(0, 180) : "";
+        const body = typeof item?.body === "string" ? item.body.trim().slice(0, 3500) : "";
+        if (key && drafts.has(key) && subject.length >= 8 && body.length >= 60) {
+          drafts.set(key, { subject, body });
+        }
+      }
+    }
+  } catch {
+  }
+  return drafts;
+}
+async function runCompleteSellerResearch(input) {
+  const startedAt = Date.now();
+  const config = normalizeAutopilotConfig({
+    platformName: input.platformName || BHARATBAZARO_PARTNERSHIP_PRESET.platformName,
+    platformUrl: input.platformUrl || BHARATBAZARO_PARTNERSHIP_PRESET.platformUrl,
+    senderName: input.senderName || BHARATBAZARO_PARTNERSHIP_PRESET.senderName,
+    senderRole: input.senderRole || BHARATBAZARO_PARTNERSHIP_PRESET.senderRole,
+    valueProposition: input.valueProposition || BHARATBAZARO_PARTNERSHIP_PRESET.valueProposition,
+    partnershipOffer: input.partnershipOffer || BHARATBAZARO_PARTNERSHIP_PRESET.partnershipOffer,
+    geography: input.geography || BHARATBAZARO_PARTNERSHIP_PRESET.geography
+  });
+  const targetCount = Math.max(3, Math.min(12, Math.round(Number(input.targetCount) || 8)));
+  const nicheQuery = (input.nicheQuery ?? "").trim().slice(0, 260) || "High-converting Indian D2C & Amazon India consumer brands open to deals & direct product link partnerships";
+  const excludeDomains = Array.isArray(input.excludeDomains) ? input.excludeDomains.map((d) => String(d ?? "").trim().toLowerCase()).filter(Boolean) : [];
+  const discovery = await discoverMarketStrategyAndCompanies({
+    platformName: config.platformName,
+    platformUrl: config.platformUrl,
+    partnershipOffer: config.partnershipOffer,
+    nicheQuery,
+    geography: config.geography,
+    targetCount,
+    excludeDomains
+  });
+  const crawlPool = discovery.companies.slice(0, Math.min(discovery.companies.length, targetCount + 2));
+  const crawlOutcomes = await Promise.allSettled(
+    crawlPool.map(async (company) => {
+      const searchCandidates = company.searchEmails.map((email) => ({
+        email,
+        source: "search",
+        sourceUrl: company.contactPageUrl || company.websiteUrl
+      }));
+      const fallback = {
+        company,
+        allEmails: rankAllDiscoveredEmails(searchCandidates, company.domain),
+        contactPageUrl: company.contactPageUrl,
+        crawledPagesCount: 0
+      };
+      const crawlWork = (async () => {
+        try {
+          const crawl = await crawlCompanyBusinessEmails(company.websiteUrl, {
+            homeTimeoutMs: 3600,
+            subpageTimeoutMs: 2600,
+            maxSubpages: 3
+          });
+          const mergedCandidates = [
+            ...crawl.emails.map((e) => ({
+              email: e.email,
+              source: e.sourceType,
+              sourceUrl: e.sourceUrl
+            })),
+            ...searchCandidates
+          ];
+          return {
+            company,
+            allEmails: rankAllDiscoveredEmails(mergedCandidates, company.domain),
+            contactPageUrl: crawl.contactPageUrl || company.contactPageUrl,
+            crawledPagesCount: crawl.crawledPages.length
+          };
+        } catch {
+          return fallback;
+        }
+      })();
+      const timeoutGuard = new Promise(
+        (resolve) => setTimeout(() => resolve(fallback), 6800)
+      );
+      return Promise.race([crawlWork, timeoutGuard]);
+    })
+  );
+  const enrichedRows = [];
+  for (const outcome of crawlOutcomes) {
+    if (outcome.status === "fulfilled") {
+      enrichedRows.push(outcome.value);
+    }
+  }
+  const scoredRows = enrichedRows.map((row) => {
+    const primary = row.allEmails[0];
+    const fit = scoreSellerTargetFit({
+      allEmails: row.allEmails,
+      heroProducts: row.company.heroProducts,
+      marketplacePresence: row.company.marketplacePresence,
+      hasContactPage: Boolean(row.contactPageUrl)
+    });
+    return {
+      ...row,
+      primaryEmail: primary?.email || "",
+      primaryEmailRole: primary?.roleLabel || "No public email found",
+      ...fit
+    };
+  }).sort((a, b) => b.fitScore - a.fitScore).slice(0, targetCount);
+  const draftsByDomain = await draftResearchedCompanyPitchesBatch({
+    companies: scoredRows.map((r) => ({
+      domain: r.company.domain,
+      companyName: r.company.companyName,
+      category: r.company.category,
+      heroProducts: r.company.heroProducts,
+      partnershipAngle: r.company.partnershipAngle,
+      primaryEmailRole: r.primaryEmailRole
+    })),
+    config
+  });
+  const companies = scoredRows.map((r, idx) => {
+    const pitch = draftsByDomain.get(r.company.domain) ?? buildFallbackSellerPartnershipEmail({
+      sellerName: r.company.companyName,
+      productFocus: r.company.heroProducts[0] || r.company.category,
+      config
+    });
+    return {
+      id: `rc_${Date.now()}_${idx}`,
+      companyName: r.company.companyName,
+      websiteUrl: r.company.websiteUrl,
+      domain: r.company.domain,
+      category: r.company.category,
+      heroProducts: r.company.heroProducts,
+      marketplacePresence: r.company.marketplacePresence,
+      whyTarget: r.company.whyTarget,
+      idealContactRole: r.company.idealContactRole,
+      partnershipAngle: r.company.partnershipAngle,
+      contactPageUrl: r.contactPageUrl,
+      crawledPagesCount: r.crawledPagesCount,
+      allEmails: r.allEmails,
+      primaryEmail: r.primaryEmail,
+      primaryEmailRole: r.primaryEmailRole,
+      fitScore: r.fitScore,
+      fitTier: r.fitTier,
+      selectionReason: r.selectionReason,
+      pitchSubject: pitch.subject,
+      pitchBody: pitch.body
+    };
+  });
+  const companiesWithVerifiedEmails = companies.filter((c) => c.allEmails.length > 0).length;
+  const totalVerifiedEmailsFound = companies.reduce((sum, c) => sum + c.allEmails.length, 0);
+  return {
+    id: `mkt_${Date.now()}`,
+    generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    platformName: config.platformName,
+    platformUrl: config.platformUrl,
+    geography: config.geography,
+    nicheQuery,
+    executiveSummary: discovery.executiveSummary,
+    productOpportunities: discovery.productOpportunities,
+    companies,
+    totalCompaniesFound: companies.length,
+    companiesWithVerifiedEmails,
+    totalVerifiedEmailsFound,
+    durationMs: Date.now() - startedAt
+  };
+}
+
 // server/salesVoiceGateway.ts
 import crypto2 from "crypto";
 import {
@@ -8106,7 +8666,7 @@ import {
   GoogleGenAI as GoogleGenAI4,
   InteractionStatus,
   Modality,
-  ThinkingLevel as ThinkingLevel7,
+  ThinkingLevel as ThinkingLevel8,
   Type as Type5
 } from "@google/genai";
 import { WebSocketServer } from "ws";
@@ -8327,7 +8887,7 @@ Best regards,`,
 }
 
 // server/creativeStudio.ts
-import { GoogleGenAI as GoogleGenAI3, ThinkingLevel as ThinkingLevel6 } from "@google/genai";
+import { GoogleGenAI as GoogleGenAI3, ThinkingLevel as ThinkingLevel7 } from "@google/genai";
 
 // src/lib/creativeHelpers.ts
 function sanitizeSvgMarkup(raw) {
@@ -8543,7 +9103,7 @@ async function generateSvgArtwork(input) {
     config: {
       systemInstruction,
       thinkingConfig: {
-        thinkingLevel: model === FALLBACK_FREE_MODEL ? ThinkingLevel6.MINIMAL : ThinkingLevel6.MEDIUM
+        thinkingLevel: model === FALLBACK_FREE_MODEL ? ThinkingLevel7.MINIMAL : ThinkingLevel7.MEDIUM
       }
     }
   });
@@ -8847,7 +9407,7 @@ async function runServerlessVoiceTurn(input) {
       contents: `Translate the following spoken sales sentence naturally into language code "${targetLang}". Return ONLY the spoken translation text with no quotes or markdown:
 
 ${userTranscript}`,
-      config: { thinkingConfig: { thinkingLevel: ThinkingLevel7.LOW } }
+      config: { thinkingConfig: { thinkingLevel: ThinkingLevel8.LOW } }
     });
     const usage2 = extractUsageMetadata(transRes);
     recordGeminiUsage({
@@ -8936,7 +9496,7 @@ ${userTranscript}`,
     contents: promptParts.join("\n"),
     config: {
       systemInstruction,
-      thinkingConfig: { thinkingLevel: ThinkingLevel7.LOW }
+      thinkingConfig: { thinkingLevel: ThinkingLevel8.LOW }
     }
   });
   const usage = extractUsageMetadata(replyRes);
@@ -9059,7 +9619,7 @@ async function analyzeSalesCallTranscript(input) {
     contents: prompt,
     config: {
       responseMimeType: "application/json",
-      thinkingConfig: { thinkingLevel: ThinkingLevel7.MEDIUM }
+      thinkingConfig: { thinkingLevel: ThinkingLevel8.MEDIUM }
     }
   });
   const usage = extractUsageMetadata(response);
@@ -9095,7 +9655,7 @@ async function generateLiveCallCoachAdvice(input) {
     ].filter(Boolean).join("\n"),
     config: {
       responseMimeType: "application/json",
-      thinkingConfig: { thinkingLevel: ThinkingLevel7.LOW }
+      thinkingConfig: { thinkingLevel: ThinkingLevel8.LOW }
     }
   });
   const usage = extractUsageMetadata(response);
@@ -9340,7 +9900,7 @@ var LIVE_SALES_CALL_TOOLS = [
 ];
 
 // server/visionAnalyzer.ts
-import { MediaResolution, ThinkingLevel as ThinkingLevel8, Type as Type6 } from "@google/genai";
+import { MediaResolution, ThinkingLevel as ThinkingLevel9, Type as Type6 } from "@google/genai";
 var ALLOWED_MIME_TYPES = /* @__PURE__ */ new Set(["image/jpeg", "image/png", "image/webp"]);
 var MAX_BASE64_CHARS = 56e5;
 var VALID_ACTION_TYPES = /* @__PURE__ */ new Set([
@@ -9471,18 +10031,18 @@ function resolveVisionSettings(mode) {
     case "eco":
       return {
         mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,
-        primaryThinking: ThinkingLevel8.LOW
+        primaryThinking: ThinkingLevel9.LOW
       };
     case "balanced":
       return {
         mediaResolution: MediaResolution.MEDIA_RESOLUTION_MEDIUM,
-        primaryThinking: ThinkingLevel8.MEDIUM
+        primaryThinking: ThinkingLevel9.MEDIUM
       };
     case "crisp":
     default:
       return {
         mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH,
-        primaryThinking: ThinkingLevel8.HIGH
+        primaryThinking: ThinkingLevel9.HIGH
       };
   }
 }
@@ -9532,7 +10092,7 @@ async function analyzeDeviceFrame(req) {
       config: {
         ...includeMediaRes ? { mediaResolution } : {},
         thinkingConfig: {
-          thinkingLevel: isLite ? ThinkingLevel8.MINIMAL : primaryThinking
+          thinkingLevel: isLite ? ThinkingLevel9.MINIMAL : primaryThinking
         },
         responseMimeType: "application/json",
         responseSchema: MONITOR_RESPONSE_SCHEMA
@@ -10755,7 +11315,7 @@ ${transcript}`
         contents: prompt,
         config: {
           systemInstruction,
-          thinkingConfig: { thinkingLevel: ThinkingLevel9.LOW }
+          thinkingConfig: { thinkingLevel: ThinkingLevel10.LOW }
         }
       });
       const usage = extractUsageMetadata(response);
@@ -11200,6 +11760,32 @@ ${transcript}`
   };
   app2.get("/api/sales/autopilot/cron", handleAutopilotCron);
   app2.post("/api/sales/autopilot/cron", handleAutopilotCron);
+  app2.post("/api/sales/research/complete", async (req, res) => {
+    if (!await enforceSalesOutboundAccess(req, res)) return;
+    try {
+      const body = req.body ?? {};
+      const report = await runCompleteSellerResearch({
+        platformName: typeof body.platformName === "string" ? body.platformName : void 0,
+        platformUrl: typeof body.platformUrl === "string" ? body.platformUrl : void 0,
+        senderName: typeof body.senderName === "string" ? body.senderName : void 0,
+        senderRole: typeof body.senderRole === "string" ? body.senderRole : void 0,
+        valueProposition: typeof body.valueProposition === "string" ? body.valueProposition : void 0,
+        partnershipOffer: typeof body.partnershipOffer === "string" ? body.partnershipOffer : void 0,
+        nicheQuery: typeof body.nicheQuery === "string" ? body.nicheQuery : void 0,
+        geography: typeof body.geography === "string" ? body.geography : void 0,
+        targetCount: typeof body.targetCount === "number" ? body.targetCount : void 0,
+        excludeDomains: Array.isArray(body.excludeDomains) ? body.excludeDomains.filter((d) => typeof d === "string") : []
+      });
+      res.json({ ok: true, report });
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      console.error(
+        "[Sales Complete Research Error]",
+        err instanceof Error ? err.message : String(err)
+      );
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
   app2.post("/api/local-llm/proxy", async (req, res) => {
     const reqHost = (req.hostname || "").toLowerCase();
     if (reqHost !== "localhost" && reqHost !== "127.0.0.1" && reqHost !== "::1") {
@@ -11649,6 +12235,24 @@ data: ${JSON.stringify(event)}
     res.setHeader("Content-Type", "application/xml; charset=utf-8");
     res.send(renderSitemapXml(`${proto}://${host}`));
   });
+  app2.use("/api", (_req, res) => {
+    res.status(404).json({ error: "API route not found." });
+  });
+  app2.use(
+    (err, req, res, next) => {
+      if (res.headersSent) {
+        next(err);
+        return;
+      }
+      if (req.path.startsWith("/api")) {
+        const message = err instanceof Error ? err.message : "Internal server error.";
+        console.error("[API Unhandled Error]", req.path, message);
+        res.status(500).json({ error: message });
+        return;
+      }
+      next(err);
+    }
+  );
   return app2;
 }
 

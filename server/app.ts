@@ -27,6 +27,7 @@ import { generateMiniApp } from './miniGenerator.ts';
 import { runSalesAgentAction } from './salesRunner.ts';
 import { checkSalesOutboundAccess, enforceSalesOutboundAccess } from './salesAccessGuard.ts';
 import {
+  checkCustomDomainMailDns,
   getSalesMailStatus,
   sendSalesServerEmail,
   syncSalesImapReplies,
@@ -36,6 +37,7 @@ import {
   getAutopilotCronStatus,
   runDailySellerAutopilotBatch,
 } from './salesAutopilotRunner.ts';
+import { runCompleteSellerResearch } from './salesResearchRunner.ts';
 import { extractBearerToken } from '../src/lib/salesAccessPolicy.ts';
 import {
   analyzeSalesCallTranscript,
@@ -1422,6 +1424,20 @@ export function createApiApp(): express.Express {
     });
   });
 
+  app.post('/api/sales/mail/check-domain', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const domainOrEmail = typeof body.domainOrEmail === 'string' ? body.domainOrEmail : '';
+      const providerId = typeof body.providerId === 'string' ? body.providerId : undefined;
+      const result = await checkCustomDomainMailDns({ domainOrEmail, providerId });
+      res.json(result);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to check domain DNS.';
+      const status = /valid public custom email/i.test(message) ? 400 : 500;
+      res.status(status).json({ error: message });
+    }
+  });
+
   app.post('/api/sales/mail/send', async (req, res) => {
     if (!(await enforceSalesOutboundAccess(req, res))) return;
     try {
@@ -1432,6 +1448,8 @@ export function createApiApp(): express.Express {
         body: typeof body.body === 'string' ? body.body : '',
         inReplyTo: typeof body.inReplyTo === 'string' ? body.inReplyTo : undefined,
         senderName: typeof body.senderName === 'string' ? body.senderName : undefined,
+        fromAddress: typeof body.fromAddress === 'string' ? body.fromAddress : undefined,
+        replyTo: typeof body.replyTo === 'string' ? body.replyTo : undefined,
       });
       res.json({ ok: true, ...sent });
     } catch (err) {
@@ -1556,6 +1574,38 @@ export function createApiApp(): express.Express {
 
   app.get('/api/sales/autopilot/cron', handleAutopilotCron);
   app.post('/api/sales/autopilot/cron', handleAutopilotCron);
+
+  // Complete Market, Product, Brand & Multi-Email Research Tool
+  app.post('/api/sales/research/complete', async (req, res) => {
+    if (!(await enforceSalesOutboundAccess(req, res))) return;
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const report = await runCompleteSellerResearch({
+        platformName: typeof body.platformName === 'string' ? body.platformName : undefined,
+        platformUrl: typeof body.platformUrl === 'string' ? body.platformUrl : undefined,
+        senderName: typeof body.senderName === 'string' ? body.senderName : undefined,
+        senderRole: typeof body.senderRole === 'string' ? body.senderRole : undefined,
+        valueProposition:
+          typeof body.valueProposition === 'string' ? body.valueProposition : undefined,
+        partnershipOffer:
+          typeof body.partnershipOffer === 'string' ? body.partnershipOffer : undefined,
+        nicheQuery: typeof body.nicheQuery === 'string' ? body.nicheQuery : undefined,
+        geography: typeof body.geography === 'string' ? body.geography : undefined,
+        targetCount: typeof body.targetCount === 'number' ? body.targetCount : undefined,
+        excludeDomains: Array.isArray(body.excludeDomains)
+          ? body.excludeDomains.filter((d): d is string => typeof d === 'string')
+          : [],
+      });
+      res.json({ ok: true, report });
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      console.error(
+        '[Sales Complete Research Error]',
+        err instanceof Error ? err.message : String(err),
+      );
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
 
   // Loopback-only local LLM proxy for self-hosted/local Kova instances (eliminates CORS friction locally).
   // Strictly disabled on non-loopback hosts to prevent any cloud SSRF surface.

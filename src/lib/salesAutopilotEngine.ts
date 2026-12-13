@@ -59,13 +59,13 @@ export interface AutopilotRunRecord {
 }
 
 export const BHARATBAZARO_SELLER_CATEGORIES: string[] = [
-  'Indian D2C electronics, headphones & audio brands selling on Amazon India',
-  'Indian home & kitchen appliance brands selling on Amazon.in and Flipkart',
-  'Indian smartwatch, mobile accessories & gadget brands on Amazon India',
-  'Indian skincare, grooming & personal care D2C brands selling on Amazon India',
-  'Indian fashion, bags, footwear & watch D2C brands selling on Amazon.in',
-  'Indian fitness, protein, nutrition & sports accessories sellers on Amazon India',
-  'Indian home decor, lighting & smart home product brands on Amazon India',
+  'Mid-level Indian D2C audio, earbuds & gadget brands selling on Amazon India',
+  'Mid-level Indian home & kitchen appliance brands selling on Amazon.in and Flipkart',
+  'Growing Indian smartwatch, mobile accessories & desk gadget brands on Amazon India',
+  'Mid-size Indian skincare, grooming & personal care D2C brands selling on Amazon India',
+  'Emerging Indian bags, travel gear, footwear & watch D2C brands on Amazon.in',
+  'Mid-level Indian fitness, nutrition & wellness D2C brands selling on Amazon India',
+  'Growing Indian home decor, lighting & smart home D2C brands on Amazon India',
 ];
 
 export const BHARATBAZARO_PARTNERSHIP_PRESET: SalesAutopilotConfig = {
@@ -73,12 +73,12 @@ export const BHARATBAZARO_PARTNERSHIP_PRESET: SalesAutopilotConfig = {
   platformName: 'BharatBazaro',
   platformUrl: 'https://www.bharatbazaro.com',
   senderName: 'Prasad',
-  senderRole: 'Founder, BharatBazaro.com',
+  senderRole: 'Partnerships Team, BharatBazaro.com',
   geography: 'India',
   valueProposition:
-    'BharatBazaro.com is an Indian deals and product discovery platform helping shoppers find verified discounts, best-selling products, and trusted D2C/Amazon India brands.',
+    'BharatBazaro.com is an Indian deals and product discovery platform connecting high-intent shoppers directly to verified Amazon.in, Flipkart, and D2C brand offers.',
   partnershipOffer:
-    'We want to feature your products and share your direct Amazon.in or official store links on BharatBazaro.com at zero upfront cost—so shoppers buy directly from you while both of us grow sales together.',
+    'We feature your top products and direct Amazon.in / official store links on BharatBazaro.com at zero upfront cost—driving real buyer clicks and incremental orders. In return, we look for your best-selling product links, any active deals or exclusive coupon codes, and an affiliate/commission collaboration so both sides grow together.',
   bookingLink: 'https://www.bharatbazaro.com',
   dailyLimit: 5,
   categories: [...BHARATBAZARO_SELLER_CATEGORIES],
@@ -253,15 +253,18 @@ export function buildFallbackSellerPartnershipEmail(params: {
   const sender = params.config.senderName.trim() || 'Prasad';
   const role = params.config.senderRole.trim() || `Founder, ${platform}`;
 
-  const subject = `Feature ${brand} products directly on ${platform} (zero upfront cost)`;
+  const subject = `Feature ${brand} deals & Amazon links on ${platform} (zero upfront cost)`;
   const body = [
     `Hi ${brand} Team,`,
     '',
-    `I came across ${brand} while reviewing top ${focus} brands selling online in ${params.config.geography}, and your catalog looks like a great fit for our shoppers.`,
+    `I came across ${brand} while reviewing fast-growing ${focus} brands selling in ${params.config.geography}, and your products are a great fit for our audience.`,
     '',
-    `We run ${platform} (${url}), where online shoppers actively browse curated deals and verified product picks. We would love to associate with ${brand} and feature your product links (Amazon.in or your official store) directly on ${url} so buyers can purchase straight from your storefront—driving extra sales for you with zero upfront listing fees.`,
+    `We run ${platform} (${url}), where Indian shoppers actively browse verified deals and top product picks. We would love to feature ${brand} on ${url} at zero upfront cost—sending buyers straight to your Amazon.in or official store listings to drive extra sales for you.`,
     '',
-    `Would you be open to sharing your top-selling product links, exclusive promo codes, or an official affiliate/brand collaboration contact?`,
+    `To get started, could you share:`,
+    `1. Your top 3–5 Amazon.in or official store product links you want promoted`,
+    `2. Any live offers or an exclusive coupon code for ${platform} shoppers`,
+    `3. Whether you have an affiliate/commission program or partnerships contact we can coordinate with`,
     '',
     `Warm regards,`,
     sender,

@@ -7,6 +7,7 @@ export interface SalesMailStatus {
   provider: MailTransportProvider;
   providerLabel: string;
   fromAddress: string | null;
+  allowedDomains?: string[];
   imapConfigured: boolean;
   imapHostLabel: string | null;
   testingLockActive?: boolean;
@@ -115,3 +116,52 @@ export function buildCallLinkEmailInviteSnippet(params: {
     `(No downloads or phone charges — speak live with ${deskLabel} voice desk right in your browser.)`,
   ].join('\n');
 }
+
+export interface ActiveMailSenderSummary {
+  mode: 'custom_domain' | 'gmail' | 'none';
+  shortLabel: string;
+  senderAddress: string | null;
+  providerLabel: string;
+  isReady: boolean;
+}
+
+export function describeActiveMailSender(params: {
+  mailStatus: SalesMailStatus | null;
+  mailTransport: 'server_smtp' | 'gmail';
+  gmailConnected: boolean;
+  userEmail?: string;
+}): ActiveMailSenderSummary {
+  const serverReady = Boolean(params.mailStatus?.configured);
+  const serverFrom = params.mailStatus?.fromAddress?.trim() || null;
+  const serverProvider = params.mailStatus?.providerLabel?.trim() || 'Custom Mail';
+  const gmailAddress = params.userEmail?.trim() || null;
+
+  if (serverReady && (params.mailTransport === 'server_smtp' || !params.gmailConnected)) {
+    return {
+      mode: 'custom_domain',
+      shortLabel: serverFrom || serverProvider,
+      senderAddress: serverFrom,
+      providerLabel: serverProvider,
+      isReady: true,
+    };
+  }
+
+  if (params.gmailConnected) {
+    return {
+      mode: 'gmail',
+      shortLabel: gmailAddress || 'Connected Gmail',
+      senderAddress: gmailAddress,
+      providerLabel: 'Gmail OAuth',
+      isReady: true,
+    };
+  }
+
+  return {
+    mode: 'none',
+    shortLabel: 'Custom Email',
+    senderAddress: null,
+    providerLabel: 'Not configured',
+    isReady: false,
+  };
+}
+

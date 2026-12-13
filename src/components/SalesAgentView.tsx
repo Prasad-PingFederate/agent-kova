@@ -69,11 +69,16 @@ import { SalesOfferPanel } from './sales/SalesOfferPanel';
 import { SalesReplyInboxPanel } from './sales/SalesReplyInboxPanel';
 import { SalesVoiceDeskPanel } from './sales/SalesVoiceDeskPanel';
 import { SalesAutopilotPanel } from './sales/SalesAutopilotPanel';
+import { SalesResearchLabPanel } from './sales/SalesResearchLabPanel';
+import { SalesSenderControl } from './sales/SalesSenderControl';
+import { CustomDomainMailModal } from './sales/CustomDomainMailModal';
+import type { CustomSenderProfile } from '../lib/customDomainMail';
 import type { AutopilotSellerResult } from '../lib/salesAutopilotEngine';
 
 const SALES_OFFER_KEY = 'kova_sales_offer_v2';
 const SALES_LEADS_KEY = 'kova_sales_leads_v2';
 const SALES_STANDALONE_CALLS_KEY = 'kova_sales_voice_logs_v1';
+const SALES_CUSTOM_SENDER_KEY = 'kova_sales_custom_sender_v1';
 const LEGACY_OFFER_KEY = 'kova_sales_offer_v1';
 const LEGACY_LEADS_KEY = 'kova_sales_leads_v1';
 
@@ -93,7 +98,15 @@ interface SalesAgentViewProps {
   onSendToWorkspace?: (prompt: string, contextBrief: string) => void;
 }
 
-type WorkspaceTab = 'research' | 'outreach' | 'autopilot' | 'voice' | 'closing' | 'replies' | 'offer';
+type WorkspaceTab =
+  | 'market_research'
+  | 'research'
+  | 'outreach'
+  | 'autopilot'
+  | 'voice'
+  | 'closing'
+  | 'replies'
+  | 'offer';
 type OutreachTone = 'consultative' | 'direct' | 'executive' | 'friendly';
 
 function loadStoredStandaloneCallLogs(): SalesVoiceCallLog[] {
@@ -183,7 +196,9 @@ export function SalesAgentView({
     loadStoredStandaloneCallLogs(),
   );
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(() => loadStoredLeads()[0]?.id ?? null);
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('research');
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(() =>
+    loadStoredLeads().length === 0 ? 'market_research' : 'research',
+  );
 
   // Discovery & filters
   const [selectedIndustryId, setSelectedIndustryId] = useState('any');
@@ -225,36 +240,100 @@ export function SalesAgentView({
 
   // Server Mail (SMTP / Brevo / Resend + IMAP) & Gmail Confirmation Modal
   const [mailStatus, setMailStatus] = useState<SalesMailStatus | null>(null);
+  const [refreshingMailStatus, setRefreshingMailStatus] = useState(false);
   const [mailTransport, setMailTransport] = useState<'server_smtp' | 'gmail'>('server_smtp');
+  const [customDomainModalOpen, setCustomDomainModalOpen] = useState(false);
+  const [customSenderProfile, setCustomSenderProfile] = useState<CustomSenderProfile>(() => {
+    try {
+      const raw = window.localStorage.getItem(SALES_CUSTOM_SENDER_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<CustomSenderProfile>;
+        if (parsed && typeof parsed === 'object') {
+          return {
+            providerId: parsed.providerId || 'brevo',
+            senderName: typeof parsed.senderName === 'string' ? parsed.senderName : '',
+            fromEmail: typeof parsed.fromEmail === 'string' ? parsed.fromEmail : '',
+            replyToEmail: typeof parsed.replyToEmail === 'string' ? parsed.replyToEmail : '',
+            customSmtpHost: parsed.customSmtpHost,
+            customSmtpPort: parsed.customSmtpPort,
+            customImapHost: parsed.customImapHost,
+            customImapPort: parsed.customImapPort,
+          };
+        }
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+    return {
+      providerId: 'brevo',
+      senderName: '',
+      fromEmail: '',
+      replyToEmail: '',
+    };
+  });
   const [pendingSendItems, setPendingSendItems] = useState<PendingEmailSendItem[] | null>(null);
   const [sendingGmail, setSendingGmail] = useState(false);
   const [unmatchedInbox, setUnmatchedInbox] = useState<GmailMessageSummary[]>([]);
 
   const directUrlRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      try {
-        const idToken = await getFirebaseIdToken();
-        const res = await fetch('/api/sales/mail/status', {
-          headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
-        });
-        const data = (res.ok ? await res.json() : null) as SalesMailStatus | null;
-        if (!active || !data) return;
-        setMailStatus(data);
-        if (data.configured) {
-          setMailTransport('server_smtp');
-        } else if (googleAccessToken) {
+  const fetchMailStatus = async (notifyOnComplete = false) => {
+    setRefreshingMailStatus(true);
+    try {
+      const idToken = await getFirebaseIdToken();
+      const res = await fetch('/api/sales/mail/status', {
+        headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
+      });
+      const data = (res.ok ? await res.json() : null) as SalesMailStatus | null;
+      if (!data) return;
+      setMailStatus(data);
+      if (data.configured) {
+        setMailTransport('server_smtp');
+        setCustomSenderProfile((prev) =>
+          prev.fromEmail
+            ? prev
+            : {
+                ...prev,
+                providerId:
+                  data.provider === 'brevo'
+                    ? 'brevo'
+                    : data.provider === 'resend'
+                      ? 'resend'
+                      : prev.providerId,
+                fromEmail: data.fromAddress || prev.fromEmail,
+              },
+        );
+        if (notifyOnComplete) {
+          setStatusNotice({
+            ok: true,
+            text: `Custom business email active: ${data.fromAddress || data.providerLabel} (${data.providerLabel}).`,
+          });
+        }
+      } else {
+        if (googleAccessToken) {
           setMailTransport('gmail');
         }
-      } catch {
-        // Ignore transient status fetch failure
+        if (notifyOnComplete) {
+          setStatusNotice({
+            ok: false,
+            text: 'No custom domain email detected yet. Add BREVO_API_KEY (or RESEND_API_KEY / SMTP_*) + SMTP_FROM in Vercel (Production) and redeploy.',
+          });
+        }
       }
-    })();
-    return () => {
-      active = false;
-    };
+    } catch {
+      if (notifyOnComplete) {
+        setStatusNotice({
+          ok: false,
+          text: 'Could not reach server mail status endpoint.',
+        });
+      }
+    } finally {
+      setRefreshingMailStatus(false);
+    }
+  };
+
+  useEffect(() => {
+    void fetchMailStatus(false);
   }, [googleAccessToken, userEmail]);
 
   useEffect(() => {
@@ -1119,7 +1198,9 @@ export function SalesAgentView({
               to: item.to,
               subject: item.subject,
               body: item.body,
-              senderName: offer.senderName || undefined,
+              senderName: customSenderProfile.senderName || offer.senderName || undefined,
+              fromAddress: customSenderProfile.fromEmail || undefined,
+              replyTo: customSenderProfile.replyToEmail || undefined,
               inReplyTo: item.inReplyTo,
             }),
           });
@@ -1640,9 +1721,10 @@ export function SalesAgentView({
           >
             {(
               [
-                { id: 'research', label: 'Research & Emails' },
-                { id: 'outreach', label: 'Email Outreach' },
+                { id: 'market_research', label: 'Market Research' },
                 { id: 'autopilot', label: 'Daily Autopilot' },
+                { id: 'research', label: 'Lead Research' },
+                { id: 'outreach', label: 'Email Outreach' },
                 { id: 'voice', label: 'Voice Calls' },
                 { id: 'closing', label: 'Deal Room' },
                 {
@@ -1676,6 +1758,18 @@ export function SalesAgentView({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <SalesSenderControl
+              mailStatus={mailStatus}
+              mailTransport={mailTransport}
+              gmailConnected={Boolean(googleAccessToken)}
+              userEmail={userEmail}
+              refreshing={refreshingMailStatus}
+              onSelectTransport={setMailTransport}
+              onRefreshStatus={() => fetchMailStatus(true)}
+              onOpenAutopilot={() => setActiveTab('autopilot')}
+              onOpenCustomDomainSetup={() => setCustomDomainModalOpen(true)}
+              onRequestGoogleSignIn={onRequestGoogleSignIn}
+            />
             {mailStatus?.imapConfigured && (
               <button
                 type="button"
@@ -1706,12 +1800,15 @@ export function SalesAgentView({
                 Sync Gmail Replies
               </button>
             ) : (
+              !mailStatus?.configured &&
               onRequestGoogleSignIn && (
-                <GoogleSignInButton
-                  compact
-                  label="Connect Gmail"
-                  onClick={() => void onRequestGoogleSignIn()}
-                />
+                <div className="w-[144px] shrink-0">
+                  <GoogleSignInButton
+                    compact
+                    label="Connect Gmail"
+                    onClick={() => void onRequestGoogleSignIn()}
+                  />
+                </div>
               )
             )}
           </div>
@@ -1855,6 +1952,143 @@ export function SalesAgentView({
               analyzingSite={runningAction === 'analyze_my_site'}
               onChangeOffer={setOffer}
               onAnalyzeSite={handleAnalyzeMySite}
+            />
+          )}
+
+          {activeTab === 'market_research' && (
+            <SalesResearchLabPanel
+              offer={offer}
+              existingLeads={leads}
+              userEmail={userEmail}
+              gmailConnected={Boolean(googleAccessToken)}
+              serverMailConfigured={Boolean(mailStatus?.configured)}
+              serverMailLabel={mailStatus?.providerLabel}
+              serverMailFromAddress={mailStatus?.fromAddress ?? undefined}
+              onSendViaGmail={
+                googleAccessToken
+                  ? async ({ to, subject, body }) => {
+                      try {
+                        const sent = await sendGmailMessage(googleAccessToken, {
+                          to,
+                          subject,
+                          body,
+                        });
+                        return { ok: true, id: sent.id };
+                      } catch (err) {
+                        return {
+                          ok: false,
+                          error: err instanceof Error ? err.message : 'Gmail send failed.',
+                        };
+                      }
+                    }
+                  : undefined
+              }
+              onApplyBharatBazaroOffer={(nextOffer) => setOffer(nextOffer)}
+              onNotify={(notice) => setStatusNotice(notice)}
+              onImportResearchedCompanies={(items) => {
+                const nowIso = new Date().toISOString();
+                setLeads((prev) => {
+                  const next = [...prev];
+                  for (const entry of items) {
+                    const c = entry.company;
+                    const normDomain = c.domain.toLowerCase().replace(/^www\./, '');
+                    const existingIdx = next.findIndex((lead) => {
+                      if (
+                        entry.selectedEmail &&
+                        lead.contactEmail?.toLowerCase() === entry.selectedEmail.toLowerCase()
+                      ) {
+                        return true;
+                      }
+                      try {
+                        return (
+                          new URL(lead.websiteUrl).hostname.toLowerCase().replace(/^www\./, '') ===
+                          normDomain
+                        );
+                      } catch {
+                        return false;
+                      }
+                    });
+
+                    const discoveredEmails: DiscoveredBusinessEmail[] = c.allEmails.map((em) => ({
+                      email: em.email,
+                      sourceUrl: em.sourceUrl,
+                      sourceType: em.source,
+                      label: em.roleLabel,
+                      confidence: em.domainMatch ? 'high' : 'medium',
+                    }));
+
+                    const newTouch: SalesOutreachTouch = {
+                      id: `res_touch_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                      channel: 'email',
+                      label: 'Market Research Partnership Pitch',
+                      dayOffset: 0,
+                      subject: entry.subject,
+                      body: entry.body,
+                      sentAt: entry.sent ? nowIso : undefined,
+                      gmailMessageId: entry.messageId,
+                    };
+
+                    const newLog: SalesEmailLogEntry | null = entry.sent
+                      ? {
+                          id: `res_log_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                          direction: 'outbound',
+                          from: mailStatus?.fromAddress || userEmail || 'partnerships@bharatbazaro.com',
+                          to: entry.selectedEmail,
+                          subject: entry.subject,
+                          body: entry.body,
+                          snippet: entry.body.slice(0, 140),
+                          timestamp: nowIso,
+                          rfcMessageId: entry.messageId,
+                        }
+                      : null;
+
+                    if (existingIdx >= 0) {
+                      const curr = next[existingIdx];
+                      next[existingIdx] = {
+                        ...curr,
+                        contactEmail: entry.selectedEmail || curr.contactEmail,
+                        contactRole: c.idealContactRole || curr.contactRole,
+                        contactPageUrl: c.contactPageUrl || curr.contactPageUrl,
+                        discoveredEmails:
+                          discoveredEmails.length > 0 ? discoveredEmails : curr.discoveredEmails,
+                        stage:
+                          entry.sent && (curr.stage === 'new' || curr.stage === 'researched')
+                            ? 'contacted'
+                            : curr.stage,
+                        fitScore: Math.max(curr.fitScore, c.fitScore),
+                        outreachSequence: [newTouch, ...curr.outreachSequence].slice(0, 12),
+                        emailHistory: newLog
+                          ? [newLog, ...(curr.emailHistory ?? [])].slice(0, 40)
+                          : curr.emailHistory,
+                        updatedAt: nowIso,
+                      };
+                    } else {
+                      const created: SalesLead = {
+                        id: `lead_res_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                        companyName: c.companyName,
+                        websiteUrl: c.websiteUrl,
+                        industry: c.category || 'E-commerce / D2C Brand',
+                        location: 'India',
+                        stage: entry.sent ? 'contacted' : 'researched',
+                        fitScore: c.fitScore,
+                        contactRole: c.idealContactRole,
+                        contactEmail: entry.selectedEmail || undefined,
+                        contactPageUrl: c.contactPageUrl,
+                        discoveredEmails,
+                        buyingSignalSummary: `${c.heroProducts.join(', ')} — ${c.whyTarget}`,
+                        notes: `Market Research Target (${c.fitTier}): ${c.partnershipAngle}`,
+                        outreachSequence: [newTouch],
+                        emailHistory: newLog ? [newLog] : [],
+                        sources: [{ title: c.companyName, uri: c.websiteUrl }],
+                        createdAt: nowIso,
+                        updatedAt: nowIso,
+                      };
+                      next.unshift(created);
+                    }
+                  }
+                  return next;
+                });
+              }}
             />
           )}
 
@@ -2090,7 +2324,7 @@ export function SalesAgentView({
                 Cross-Industry Autonomous Sales Agent
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Start by telling Kova about your product website, then search for target companies or paste any business URL on the left. Kova crawls real public business emails, researches how your product helps them, sends outreach via Gmail, reads replies, and drafts closing responses.
+                Start by telling Kova about your product website, then search for target companies or paste any business URL on the left. Kova crawls real public business emails, researches how your product helps them, sends outreach via your custom domain email or Gmail, reads replies, and drafts closing responses.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
                 <button
@@ -2816,6 +3050,30 @@ export function SalesAgentView({
         transportLabel={activeMailTransportLabel}
         onCancel={() => setPendingSendItems(null)}
         onConfirm={() => void handleConfirmSendGmail()}
+      />
+
+      {/* Universal Custom Domain Email Integration Hub */}
+      <CustomDomainMailModal
+        open={customDomainModalOpen}
+        mailStatus={mailStatus}
+        profile={customSenderProfile}
+        refreshingStatus={refreshingMailStatus}
+        onClose={() => setCustomDomainModalOpen(false)}
+        onRefreshServerStatus={() => fetchMailStatus(true)}
+        onSaveProfile={(next) => {
+          setCustomSenderProfile(next);
+          try {
+            window.localStorage.setItem(SALES_CUSTOM_SENDER_KEY, JSON.stringify(next));
+          } catch {
+            // Ignore storage write errors
+          }
+          setStatusNotice({
+            ok: true,
+            text: next.fromEmail
+              ? `Saved custom sender profile (${next.fromEmail}).`
+              : 'Saved custom sender profile.',
+          });
+        }}
       />
     </div>
   );

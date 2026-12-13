@@ -333,6 +333,14 @@ test('Local Server Simulator: Private testing lock blocks anonymous/forged calle
       if (prevApEnabled === undefined) delete process.env.AUTOPILOT_ENABLED;
       else process.env.AUTOPILOT_ENABLED = prevApEnabled;
     }
+
+    // 6. Complete Market & All-Email Research endpoint must enforce private testing lock
+    const researchAnon = await fetch(`${baseUrl}/api/sales/research/complete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nicheQuery: 'Indian audio brands' }),
+    });
+    assert.equal(researchAnon.status, 401);
   } finally {
     if (prevPublic === undefined) delete process.env.SALES_PUBLIC_OUTBOUND_ACCESS;
     else process.env.SALES_PUBLIC_OUTBOUND_ACCESS = prevPublic;

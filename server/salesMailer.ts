@@ -1,5 +1,17 @@
+import { promises as dns } from 'node:dns';
 import nodemailer from 'nodemailer';
 import { ImapFlow } from 'imapflow';
+import {
+  buildMergedSpfRecord,
+  buildRecommendedDmarcRecord,
+  detectInboxProviderFromMx,
+  extractValidPublicDomain,
+  getCustomMailProvider,
+  inferSpfIncludeForMx,
+  isDomainAllowedForSenderOverride,
+  type DomainDnsCheckResult,
+} from '../src/lib/customDomainMail.ts';
+import { sanitizeEmailAddress } from '../src/lib/salesEngine.ts';
 import {
   extractPlainTextFromRawEmail,
   formatSenderHeader,
@@ -15,6 +27,7 @@ function readMailEnv() {
   const smtpUser = (process.env.SMTP_USER ?? '').trim();
   const smtpPass = (process.env.SMTP_PASS ?? '').trim();
   const smtpFrom = (process.env.SMTP_FROM ?? smtpUser).trim();
+  const allowedSenderDomainsEnv = (process.env.ALLOWED_SENDER_DOMAINS ?? '').trim();
 
   const brevoApiKey = (process.env.BREVO_API_KEY ?? '').trim();
   const resendApiKey = (process.env.RESEND_API_KEY ?? '').trim();
@@ -24,12 +37,22 @@ function readMailEnv() {
   const imapUser = (process.env.IMAP_USER ?? smtpUser).trim();
   const imapPass = (process.env.IMAP_PASS ?? smtpPass).trim();
 
+  const allowedDomainSet = new Set<string>();
+  const defaultDomain = extractValidPublicDomain(smtpFrom);
+  if (defaultDomain) allowedDomainSet.add(defaultDomain);
+  for (const part of allowedSenderDomainsEnv.split(/[,;\s]+/)) {
+    const parsed = extractValidPublicDomain(part);
+    if (parsed) allowedDomainSet.add(parsed);
+  }
+
   return {
     smtpHost,
     smtpPort,
     smtpUser,
     smtpPass,
     smtpFrom,
+    allowedSenderDomainsEnv,
+    allowedDomains: Array.from(allowedDomainSet),
     brevoApiKey,
     resendApiKey,
     imapHost,
@@ -52,6 +75,7 @@ export function getSalesMailStatus(): SalesMailStatus {
       provider: 'smtp',
       providerLabel: `SMTP (${env.smtpHost})`,
       fromAddress: env.smtpFrom,
+      allowedDomains: env.allowedDomains,
       imapConfigured: imapReady,
       imapHostLabel: imapReady ? env.imapHost : null,
     };
@@ -62,6 +86,7 @@ export function getSalesMailStatus(): SalesMailStatus {
       provider: 'brevo',
       providerLabel: 'Brevo API (300/day Free)',
       fromAddress: env.smtpFrom,
+      allowedDomains: env.allowedDomains,
       imapConfigured: imapReady,
       imapHostLabel: imapReady ? env.imapHost : null,
     };
@@ -72,6 +97,7 @@ export function getSalesMailStatus(): SalesMailStatus {
       provider: 'resend',
       providerLabel: 'Resend API (100/day Free)',
       fromAddress: env.smtpFrom,
+      allowedDomains: env.allowedDomains,
       imapConfigured: imapReady,
       imapHostLabel: imapReady ? env.imapHost : null,
     };
@@ -81,6 +107,7 @@ export function getSalesMailStatus(): SalesMailStatus {
     provider: 'none',
     providerLabel: 'Not configured',
     fromAddress: null,
+    allowedDomains: env.allowedDomains,
     imapConfigured: imapReady,
     imapHostLabel: imapReady ? env.imapHost : null,
   };
@@ -92,6 +119,8 @@ export async function sendSalesServerEmail(input: {
   body: string;
   inReplyTo?: string;
   senderName?: string;
+  fromAddress?: string;
+  replyTo?: string;
 }): Promise<{
   id: string;
   provider: string;
@@ -103,9 +132,20 @@ export async function sendSalesServerEmail(input: {
   }
 
   const env = readMailEnv();
+  const requestedFrom = sanitizeEmailAddress(input.fromAddress);
+  const effectiveFrom =
+    requestedFrom &&
+    isDomainAllowedForSenderOverride({
+      requestedFromEmail: requestedFrom,
+      defaultFromEmail: env.smtpFrom,
+      allowedDomainsEnv: env.allowedSenderDomainsEnv,
+    })
+      ? requestedFrom
+      : env.smtpFrom;
+  const cleanReplyTo = sanitizeEmailAddress(input.replyTo) || undefined;
 
-  // 1. Primary open-source path: Nodemailer SMTP (works with Brevo SMTP, Resend SMTP, Gmail/Zoho App Password, AWS SES)
-  if (env.smtpHost && env.smtpUser && env.smtpPass && env.smtpFrom) {
+  // 1. Primary open-source path: Nodemailer SMTP (works with Brevo SMTP, Resend SMTP, Zoho, Google Workspace, M365, Hostinger, AWS SES)
+  if (env.smtpHost && env.smtpUser && env.smtpPass && effectiveFrom) {
     const transporter = nodemailer.createTransport({
       host: env.smtpHost,
       port: env.smtpPort,
@@ -118,12 +158,13 @@ export async function sendSalesServerEmail(input: {
       greetingTimeout: 10_000,
     });
 
-    const fromHeader = formatSenderHeader(env.smtpFrom, validated.senderName);
+    const fromHeader = formatSenderHeader(effectiveFrom, validated.senderName);
     const info = await transporter.sendMail({
       from: fromHeader,
       to: validated.to,
       subject: validated.subject,
       text: validated.body,
+      ...(cleanReplyTo ? { replyTo: cleanReplyTo } : {}),
       ...(validated.inReplyTo
         ? { inReplyTo: validated.inReplyTo, references: validated.inReplyTo }
         : {}),
@@ -132,12 +173,12 @@ export async function sendSalesServerEmail(input: {
     return {
       id: String(info.messageId || `smtp_${Date.now()}`),
       provider: `SMTP (${env.smtpHost})`,
-      from: env.smtpFrom,
+      from: effectiveFrom,
     };
   }
 
   // 2. Brevo Transactional REST API (300 emails/day free)
-  if (env.brevoApiKey && env.smtpFrom) {
+  if (env.brevoApiKey && effectiveFrom) {
     const response = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: {
@@ -147,9 +188,10 @@ export async function sendSalesServerEmail(input: {
       },
       body: JSON.stringify({
         sender: {
-          email: env.smtpFrom,
+          email: effectiveFrom,
           ...(validated.senderName ? { name: validated.senderName } : {}),
         },
+        ...(cleanReplyTo ? { replyTo: { email: cleanReplyTo } } : {}),
         to: [{ email: validated.to }],
         subject: validated.subject,
         textContent: validated.body,
@@ -168,12 +210,12 @@ export async function sendSalesServerEmail(input: {
     return {
       id: data.messageId || `brevo_${Date.now()}`,
       provider: 'Brevo API',
-      from: env.smtpFrom,
+      from: effectiveFrom,
     };
   }
 
   // 3. Resend REST API (100 emails/day free)
-  if (env.resendApiKey && env.smtpFrom) {
+  if (env.resendApiKey && effectiveFrom) {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
@@ -181,7 +223,8 @@ export async function sendSalesServerEmail(input: {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from: formatSenderHeader(env.smtpFrom, validated.senderName),
+        from: formatSenderHeader(effectiveFrom, validated.senderName),
+        ...(cleanReplyTo ? { reply_to: cleanReplyTo } : {}),
         to: [validated.to],
         subject: validated.subject,
         text: validated.body,
@@ -200,13 +243,129 @@ export async function sendSalesServerEmail(input: {
     return {
       id: data.id || `resend_${Date.now()}`,
       provider: 'Resend API',
-      from: env.smtpFrom,
+      from: effectiveFrom,
     };
   }
 
   throw new Error(
     'Server mailing is not configured yet. Add SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and SMTP_FROM (or BREVO_API_KEY / RESEND_API_KEY + SMTP_FROM) in Settings > Secrets.',
   );
+}
+
+async function resolveWithTimeout<T>(promise: Promise<T>, timeoutMs = 4500): Promise<T | null> {
+  return Promise.race([
+    promise.catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+  ]);
+}
+
+export async function checkCustomDomainMailDns(input: {
+  domainOrEmail: string;
+  providerId?: string;
+}): Promise<DomainDnsCheckResult> {
+  const domain = extractValidPublicDomain(input.domainOrEmail);
+  if (!domain) {
+    throw new Error('Enter a valid public custom email or domain (e.g. sales@yourcompany.com).');
+  }
+
+  const preset = getCustomMailProvider(input.providerId);
+  const [rawMx, rawTxt, rawDmarcTxt] = await Promise.all([
+    resolveWithTimeout(dns.resolveMx(domain)),
+    resolveWithTimeout(dns.resolveTxt(domain)),
+    resolveWithTimeout(dns.resolveTxt(`_dmarc.${domain}`)),
+  ]);
+
+  const mxRecords = Array.isArray(rawMx)
+    ? rawMx
+        .map((m) => ({
+          exchange: String(m.exchange ?? '').replace(/\.$/, '').toLowerCase(),
+          priority: Number(m.priority ?? 10),
+        }))
+        .filter((m) => Boolean(m.exchange))
+        .sort((a, b) => a.priority - b.priority)
+        .slice(0, 10)
+    : [];
+
+  const txtLines = Array.isArray(rawTxt)
+    ? rawTxt.map((chunks) => chunks.join('').trim()).filter(Boolean)
+    : [];
+  const dmarcLines = Array.isArray(rawDmarcTxt)
+    ? rawDmarcTxt.map((chunks) => chunks.join('').trim()).filter(Boolean)
+    : [];
+
+  const spfRecord = txtLines.find((line) => /^v=spf1\b/i.test(line)) ?? null;
+  const dmarcRecord = dmarcLines.find((line) => /^v=dmarc1\b/i.test(line)) ?? null;
+  const detectedInboxProvider = detectInboxProviderFromMx(mxRecords);
+  const mxSpfInclude = inferSpfIncludeForMx(mxRecords);
+  const hasMx = mxRecords.length > 0;
+
+  const providerIncludeToken = preset.spfInclude.toLowerCase();
+  const spfIncludesProvider = Boolean(
+    spfRecord &&
+      (providerIncludeToken === 'mx'
+        ? /\bmx\b/i.test(spfRecord)
+        : spfRecord.toLowerCase().includes(providerIncludeToken)),
+  );
+
+  const recommendedMergedSpf = buildMergedSpfRecord({
+    existingSpf: spfRecord,
+    providerInclude: preset.spfInclude,
+    mxInclude: mxSpfInclude,
+  });
+
+  const cleanEmailInput = sanitizeEmailAddress(input.domainOrEmail) || undefined;
+  const recommendedDmarc = buildRecommendedDmarcRecord(domain, cleanEmailInput);
+
+  const issues: string[] = [];
+  let score = 0;
+
+  if (hasMx) {
+    score += 40;
+  } else {
+    issues.push(
+      `No MX records found on ${domain}. Add your inbox provider’s MX records (e.g. Zoho, Google Workspace, or Cloudflare) so replies can be delivered.`,
+    );
+  }
+
+  if (spfRecord && spfIncludesProvider) {
+    score += 35;
+  } else if (spfRecord) {
+    score += 15;
+    issues.push(
+      `Your existing SPF record does not yet authorize ${preset.name} (${preset.spfInclude}). Update your single SPF TXT record to the merged value below.`,
+    );
+  } else {
+    issues.push(
+      `No SPF TXT record found on ${domain}. Add the recommended SPF record below to keep outreach out of spam.`,
+    );
+  }
+
+  if (dmarcRecord) {
+    score += 25;
+  } else {
+    issues.push(
+      `No DMARC record found at _dmarc.${domain}. Adding the recommended DMARC TXT record boosts Gmail/Outlook inbox placement.`,
+    );
+  }
+
+  const statusLabel: DomainDnsCheckResult['statusLabel'] =
+    score >= 85 ? 'ready' : score >= 40 ? 'partial' : 'needs_dns';
+
+  return {
+    domain,
+    checkedAt: new Date().toISOString(),
+    mxRecords,
+    detectedInboxProvider,
+    hasMx,
+    spfRecord,
+    spfIncludesProvider,
+    recommendedMergedSpf,
+    dmarcRecord,
+    recommendedDmarc,
+    readinessScore: score,
+    statusLabel,
+    issues,
+  };
 }
 
 export async function syncSalesImapReplies(maxMessages = 25): Promise<{

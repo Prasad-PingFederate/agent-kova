@@ -315,10 +315,11 @@ export function discoverContactSubpageUrls(html: string, baseUrl: string): strin
   const baseOrigin = new URL(baseCheck.url).origin;
 
   const priorityKeywords = [
-    { re: /contact/i, score: 30 },
-    { re: /sales|demo|book|pricing/i, score: 24 },
-    { re: /partner|enterprise/i, score: 20 },
-    { re: /about|team|company|leadership/i, score: 16 },
+    { re: /affiliate|partner|collab|influencer|brand[-_]?partner/i, score: 34 },
+    { re: /contact|reach[-_]?us/i, score: 30 },
+    { re: /wholesale|bulk|corporate|b2b|trade|distributor|reseller/i, score: 26 },
+    { re: /sales|demo|book|pricing|enterprise/i, score: 24 },
+    { re: /about|team|company|leadership|press|media/i, score: 16 },
     { re: /support|help/i, score: 10 },
   ];
 
@@ -348,11 +349,10 @@ export function discoverContactSubpageUrls(html: string, baseUrl: string): strin
     }
   }
 
-  // Add standard /contact fallback if no contact path was discovered
   const results = Array.from(scored.entries())
     .sort((a, b) => b[1] - a[1])
     .map(([url]) => url)
-    .slice(0, 3);
+    .slice(0, 5);
 
   if (!results.some((u) => /contact/i.test(u))) {
     results.unshift(`${baseOrigin}/contact`);

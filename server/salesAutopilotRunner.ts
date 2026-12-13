@@ -139,8 +139,8 @@ async function discoverSellersViaGoogleSearch(params: {
   const excludeList = params.excludeDomains.slice(0, 35).join(', ');
 
   const prompt = [
-    `Find ${requestCount} REAL, active product brands / online sellers matching: "${params.categoryQuery}" in ${params.config.geography}.`,
-    'They should be real consumer or D2C product brands that sell on Amazon India / Flipkart / their own e-commerce store and would benefit from being featured on a deals & product discovery site.',
+    `Find ${requestCount} REAL, mid-level and fast-growing product brands / online sellers matching: "${params.categoryQuery}" in ${params.config.geography}.`,
+    'PRIORITIZE approachable mid-size Indian D2C & Amazon.in/Flipkart brands (where founders or marketing teams actually reply to deal partnerships) — AVOID giant global conglomerates like Samsung, Sony, Apple, LG, Philips, or Nike.',
     excludeList ? `DO NOT include any of these already-contacted domains: ${excludeList}` : '',
     'CRITICAL RULES:',
     '1. Return each brand’s OFFICIAL company website URL (NOT amazon.in, flipkart.com, instagram.com, linkedin.com, or news articles).',
@@ -259,10 +259,10 @@ async function draftSellerPartnershipEmailsBatch(params: {
       sellerListText,
       '',
       'RULES:',
-      '- Keep each body crisp (85-130 words max), warm, authentic, and zero spammy hype.',
+      '- Keep each body crisp (95-140 words max), warm, founder-to-brand, and zero spammy hype.',
       '- Mention each brand name and product category naturally.',
-      `- Explain clearly how we can share their direct product links (Amazon.in / official store) on ${params.config.platformUrl} so both sides win and grow sales with zero upfront fee.`,
-      '- End with a simple low-friction question asking if they are open to associating / sharing their top product links or partner contact.',
+      `- Explain clearly what they get: free featured placement on ${params.config.platformUrl} sending high-intent shoppers straight to their Amazon.in or official store listings with zero upfront fee.`,
+      '- Clearly ask for 3 simple things to start collaborating: (1) their top 3-5 Amazon.in or official store product links, (2) any active deals or an exclusive promo code for our shoppers, and (3) their affiliate/commission program or partnerships contact so both sides benefit on every sale.',
       '- Include a polite 1-line opt-out P.S. ("If partnerships aren’t a priority right now, just reply no thanks and I won’t follow up.").',
       '- Return ONLY strict JSON: { "drafts": [ { "domain": "...", "subject": "...", "body": "..." } ] }',
     ].join('\n');
