@@ -1864,14 +1864,27 @@ export function SalesAgentView({
             }`}
           >
             <span className="leading-snug">{statusNotice.text}</span>
-            <button
-              type="button"
-              onClick={() => setStatusNotice(null)}
-              aria-label="Dismiss notification"
-              className="p-0.5 opacity-70 hover:opacity-100 cursor-pointer shrink-0"
-            >
-              <X className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {!statusNotice.ok && /app\.brevo\.com\/security\/authorised_ips/i.test(statusNotice.text) && (
+                <a
+                  href="https://app.brevo.com/security/authorised_ips"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-red-600 hover:bg-red-700 text-white rounded-md whitespace-nowrap"
+                >
+                  Fix in Brevo Security
+                  <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setStatusNotice(null)}
+                aria-label="Dismiss notification"
+                className="p-0.5 opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         )}
 

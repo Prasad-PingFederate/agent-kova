@@ -4,7 +4,16 @@ import http from 'node:http';
 import net from 'node:net';
 import WebSocket from 'ws';
 import { createApiApp } from './app';
-import { sendSalesServerEmail } from './salesMailer';
+import { formatBrevoApiError, sendSalesServerEmail } from './salesMailer';
+
+test('formatBrevoApiError explains how to disable Brevo Authorized IPs blocking for Vercel', () => {
+  const formatted = formatBrevoApiError(
+    'We have detected you are using an unrecognised IP address 3.230.150.192. https://app.brevo.com/security/authorised_ips',
+    401,
+  );
+  assert.match(formatted, /Deactivate blocking/i);
+  assert.match(formatted, /app\.brevo\.com\/security\/authorised_ips/i);
+});
 import { attachSalesVoiceWebSocket, createShareableCallRoom } from './salesVoiceGateway';
 
 function startLocalSmtpSimulator(): Promise<{

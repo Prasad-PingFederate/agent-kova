@@ -113,6 +113,14 @@ export function getSalesMailStatus(): SalesMailStatus {
   };
 }
 
+export function formatBrevoApiError(rawMessage: string | undefined, status: number): string {
+  const msg = (rawMessage ?? '').trim();
+  if (/unrecogni[sz]ed\s+ip\s+address|authori[sz]ed_ips/i.test(msg)) {
+    return 'Brevo blocked this cloud server IP because Vercel rotates IPs. Open https://app.brevo.com/security/authorised_ips and click "Deactivate blocking" (do not just whitelist one IP), then retry sending.';
+  }
+  return msg || `Brevo email send failed (HTTP ${status}).`;
+}
+
 export async function sendSalesServerEmail(input: {
   to: string;
   subject: string;
@@ -205,7 +213,7 @@ export async function sendSalesServerEmail(input: {
       message?: string;
     };
     if (!response.ok) {
-      throw new Error(data.message || `Brevo email send failed (HTTP ${response.status}).`);
+      throw new Error(formatBrevoApiError(data.message, response.status));
     }
     return {
       id: data.messageId || `brevo_${Date.now()}`,
