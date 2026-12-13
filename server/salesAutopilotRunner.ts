@@ -51,6 +51,32 @@ const NON_SELLER_DOMAINS = new Set([
   'economictimes.indiatimes.com',
   'yourstory.com',
   'inc42.com',
+  // Global conglomerates that use closed ticket forms instead of public D2C partnership emails
+  'apple.com',
+  'beatsbydre.com',
+  'bose.com',
+  'jbl.com',
+  'jabra.com',
+  'logitech.com',
+  'logitechindia.com',
+  'sony.com',
+  'sony.co.in',
+  'samsung.com',
+  'lg.com',
+  'philips.com',
+  'philips.co.in',
+  'sennheiser.com',
+  'skullcandy.com',
+  'nike.com',
+  'adidas.com',
+  'puma.com',
+  'hp.com',
+  'dell.com',
+  'lenovo.com',
+  'canon.com',
+  'nikon.com',
+  'microsoft.com',
+  'google.com',
 ]);
 
 // Process-level memory suppression set for unattended cron runs
@@ -458,9 +484,9 @@ export async function runDailySellerAutopilotBatch(input: {
       const crawlPromise = (async () => {
         try {
           const crawl = await crawlCompanyBusinessEmails(seller.websiteUrl, {
-            homeTimeoutMs: 2600,
-            subpageTimeoutMs: 1800,
-            maxSubpages: 1,
+            homeTimeoutMs: 3200,
+            subpageTimeoutMs: 2400,
+            maxSubpages: 3,
             stopOnFirstEmail: true,
           });
           const deliverable = crawl.emails.find((e) => isDeliverableSellerEmail(e.email));
@@ -482,7 +508,7 @@ export async function runDailySellerAutopilotBatch(input: {
       })();
 
       const timeoutPromise = new Promise<typeof fallbackResult>((resolve) =>
-        setTimeout(() => resolve(fallbackResult), 4500),
+        setTimeout(() => resolve(fallbackResult), 7000),
       );
 
       return Promise.race([crawlPromise, timeoutPromise]);

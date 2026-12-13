@@ -51,6 +51,32 @@ const EXCLUDED_MARKETPLACE_DOMAINS = new Set([
   'economictimes.indiatimes.com',
   'yourstory.com',
   'inc42.com',
+  // Global conglomerates that use closed ticket forms instead of public D2C partnership emails
+  'apple.com',
+  'beatsbydre.com',
+  'bose.com',
+  'jbl.com',
+  'jabra.com',
+  'logitech.com',
+  'logitechindia.com',
+  'sony.com',
+  'sony.co.in',
+  'samsung.com',
+  'lg.com',
+  'philips.com',
+  'philips.co.in',
+  'sennheiser.com',
+  'skullcandy.com',
+  'nike.com',
+  'adidas.com',
+  'puma.com',
+  'hp.com',
+  'dell.com',
+  'lenovo.com',
+  'canon.com',
+  'nikon.com',
+  'microsoft.com',
+  'google.com',
 ]);
 
 interface RawResearchedCompany {
@@ -520,9 +546,9 @@ export async function runCompleteSellerResearch(
       const crawlWork = (async () => {
         try {
           const crawl = await crawlCompanyBusinessEmails(company.websiteUrl, {
-            homeTimeoutMs: 2600,
-            subpageTimeoutMs: 1800,
-            maxSubpages: 2,
+            homeTimeoutMs: 3200,
+            subpageTimeoutMs: 2400,
+            maxSubpages: 3,
             stopOnFirstEmail: true,
           });
           const mergedCandidates: RawEmailCandidate[] = [
@@ -545,7 +571,7 @@ export async function runCompleteSellerResearch(
       })();
 
       const timeoutGuard = new Promise<typeof fallback>((resolve) =>
-        setTimeout(() => resolve(fallback), 5000),
+        setTimeout(() => resolve(fallback), 7000),
       );
       return Promise.race([crawlWork, timeoutGuard]);
     }),

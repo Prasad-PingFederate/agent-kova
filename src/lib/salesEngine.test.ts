@@ -47,16 +47,17 @@ test('validatePublicWebsiteUrl normalizes public domains and blocks localhost/pr
   assert.equal(validatePublicWebsiteUrl('https://user:pass@example.com').ok, false);
 });
 
-test('extractBusinessEmailsFromHtml extracts, filters junk, and prioritizes target-domain sales/contact emails', () => {
+test('extractBusinessEmailsFromHtml extracts, decodes Cloudflare cfemail & HTML entities, and filters junk', () => {
   const html = `
     <html>
       <head>
-        <script type="application/ld+json">{"@type":"Organization","email":"partnerships@acme.io"}</script>
+        <script type="application/ld+json">{"@type":"Organization","email":"partnerships@acme.io","supportEmail":"help@acme.io"}</script>
       </head>
       <body>
-        <a href="mailto:sales@acme.io">Talk to Sales</a>
-        <p>Reach us at hello [at] acme [dot] io or founder@otheragency.com</p>
-        <p>Ignore noreply@acme.io, user@example.com, logo@2x.png, and abc@sentry.io</p>
+        <a href="mailto:sales%40acme.io">Talk to Sales</a>
+        <span class="__cf_email__" data-cfemail="244d4a424b64454749410a4d4b">protected</span>
+        <p>Reach us at hello [at] acme [dot] io or care&#64;acme&#46;io or founder@otheragency.com</p>
+        <p>Ignore noreply@acme.io, user@example.com, logo@2x.png, test@shopify.com, and abc@sentry.io</p>
       </body>
     </html>
   `;
@@ -65,24 +66,32 @@ test('extractBusinessEmailsFromHtml extracts, filters junk, and prioritizes targ
   assert.equal(emails[0]?.sourceType, 'mailto');
   assert.equal(emails[0]?.confidence, 'high');
   assert.ok(emails.some((e) => e.email === 'partnerships@acme.io' && e.sourceType === 'jsonld'));
+  assert.ok(emails.some((e) => e.email === 'help@acme.io' && e.sourceType === 'jsonld'));
+  assert.ok(emails.some((e) => e.email === 'info@acme.io')); // decoded from data-cfemail
+  assert.ok(emails.some((e) => e.email === 'care@acme.io')); // decoded from &#64; / &#46;
   assert.ok(emails.some((e) => e.email === 'hello@acme.io'));
   assert.ok(!emails.some((e) => e.email === 'noreply@acme.io'));
   assert.ok(!emails.some((e) => e.email === 'user@example.com'));
+  assert.ok(!emails.some((e) => e.email === 'test@shopify.com'));
   assert.ok(!emails.some((e) => e.email === 'abc@sentry.io'));
 });
 
-test('discoverContactSubpageUrls finds same-origin contact/about links and blocks external domains', () => {
+test('discoverContactSubpageUrls finds same-origin contact/about links and skips product/collection false positives', () => {
   const html = `
     <nav>
-      <a href="/contact-us">Contact Sales</a>
+      <a href="/pages/contact-us">Contact Sales</a>
       <a href="/about">About Team</a>
+      <a href="/collections/intermediate-cabinet">Intermediate Cabinet</a>
+      <a href="/products/powermini-20">Power Mini</a>
       <a href="https://evil.com/contact">External</a>
       <a href="javascript:void(0)">JS</a>
     </nav>
   `;
   const urls = discoverContactSubpageUrls(html, 'https://acme.io');
-  assert.ok(urls.includes('https://acme.io/contact-us'));
+  assert.ok(urls.includes('https://acme.io/pages/contact-us'));
   assert.ok(urls.includes('https://acme.io/about'));
+  assert.ok(!urls.some((u) => u.includes('intermediate-cabinet')));
+  assert.ok(!urls.some((u) => u.includes('powermini-20')));
   assert.ok(!urls.some((u) => u.includes('evil.com')));
 });
 

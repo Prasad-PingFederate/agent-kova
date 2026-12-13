@@ -67,12 +67,18 @@ const IGNORED_EMAIL_DOMAINS = new Set([
   'sentry.io',
   'sentry.wixpress.com',
   'wixpress.com',
+  'wix.com',
+  'shopify.com',
+  'myshopify.com',
+  'wordpress.org',
   'w3.org',
   'schema.org',
   'googleapis.com',
   'gstatic.com',
   'cloudflare.com',
   'github.com',
+  'jquery.com',
+  'fontawesome.com',
 ]);
 
 const IGNORED_EMAIL_LOCAL_PREFIXES = [
@@ -223,6 +229,32 @@ function scoreBusinessEmail(email: string, sourceType: DiscoveredBusinessEmail['
 }
 
 /**
+ * Decodes Cloudflare's XOR-obfuscated `data-cfemail` hex strings used on many D2C storefronts.
+ */
+export function decodeCloudflareEmailHex(hex: string): string {
+  const clean = hex.trim();
+  if (clean.length < 6 || clean.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(clean)) {
+    return '';
+  }
+  const key = parseInt(clean.slice(0, 2), 16);
+  if (Number.isNaN(key)) return '';
+  let decoded = '';
+  for (let i = 2; i < clean.length; i += 2) {
+    const byte = parseInt(clean.slice(i, i + 2), 16);
+    if (Number.isNaN(byte)) return '';
+    decoded += String.fromCharCode(byte ^ key);
+  }
+  return decoded;
+}
+
+function decodeEmailEntities(text: string): string {
+  return text
+    .replace(/&#0*64;|&#x0*40;|&commat;|%40/gi, '@')
+    .replace(/&#0*46;|&#x0*2e;|%2e/gi, '.')
+    .replace(/&amp;/gi, '&');
+}
+
+/**
  * Extracts, deduplicates, filters, and ranks real public business emails from an HTML page.
  */
 export function extractBusinessEmailsFromHtml(
@@ -239,7 +271,7 @@ export function extractBusinessEmailsFromHtml(
     sourceType: DiscoveredBusinessEmail['sourceType'],
     label?: string,
   ) => {
-    const email = sanitizeEmailAddress(rawEmail);
+    const email = sanitizeEmailAddress(decodeEmailEntities(rawEmail));
     if (!email) return;
     const [local = '', domain = ''] = email.split('@');
     if (IGNORED_EMAIL_DOMAINS.has(domain)) return;
@@ -264,33 +296,43 @@ export function extractBusinessEmailsFromHtml(
     }
   };
 
-  // 1. mailto: links (highest signal)
+  // 1. mailto: links (highest signal, including %40 and HTML entity encoded addresses)
   const mailtoRegex = /href=["']mailto:([^"'?#\s]+)(?:[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
   let mm: RegExpExecArray | null;
   while ((mm = mailtoRegex.exec(html)) !== null) {
     const anchorText = mm[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     register(mm[1], 'mailto', anchorText && !anchorText.includes('@') ? anchorText : undefined);
   }
-  const bareMailtoRegex = /mailto:([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,24})/gi;
+  const bareMailtoRegex = /mailto:([a-zA-Z0-9._%+-]+(?:@|%40|&#64;|&#x40;)[a-zA-Z0-9.-]+\.[a-zA-Z]{2,24})/gi;
   while ((mm = bareMailtoRegex.exec(html)) !== null) {
     register(mm[1], 'mailto');
   }
 
-  // 2. JSON-LD structured contactPoint / email fields
-  const jsonLdEmailRegex = /"email"\s*:\s*"([^"]{3,200})"/gi;
+  // 2. Cloudflare data-cfemail obfuscated addresses
+  const cfEmailRegex = /data-cfemail=["']([0-9a-fA-F]{6,200})["']/gi;
+  while ((mm = cfEmailRegex.exec(html)) !== null) {
+    const decoded = decodeCloudflareEmailHex(mm[1]);
+    if (decoded) register(decoded, 'webpage', 'Protected contact');
+  }
+
+  // 3. JSON-LD & structured contactPoint / Shopify settings email fields
+  const jsonLdEmailRegex = /"(?:email|contactEmail|supportEmail|businessEmail|customerEmail)"\s*:\s*"([^"]{3,200})"/gi;
   while ((mm = jsonLdEmailRegex.exec(html)) !== null) {
     register(mm[1], 'jsonld', 'Structured contact');
   }
 
-  // 3. Visible webpage text (strip script/style tags first to avoid JS bundle false positives)
-  const visibleText = html
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s*\[at\]\s*/gi, '@')
-    .replace(/\s*\(at\)\s*/gi, '@')
-    .replace(/\s*\[dot\]\s*/gi, '.')
-    .replace(/\s*\(dot\)\s*/gi, '.');
+  // 4. Visible webpage text (strip script/style tags and collapse whitespace first to prevent regex backtracking on indented HTML)
+  const visibleText = decodeEmailEntities(
+    html
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<[^>]+>/g, ' '),
+  )
+    .replace(/\s+/g, ' ')
+    .replace(/ ?\[at\] ?/gi, '@')
+    .replace(/ ?\(at\) ?/gi, '@')
+    .replace(/ ?\[dot\] ?/gi, '.')
+    .replace(/ ?\(dot\) ?/gi, '.');
 
   const textEmailRegex = /\b([a-zA-Z0-9._%+-]{1,64}@[a-zA-Z0-9.-]{1,180}\.[a-zA-Z]{2,24})\b/g;
   while ((mm = textEmailRegex.exec(visibleText)) !== null) {
@@ -306,8 +348,11 @@ export function extractBusinessEmailsFromHtml(
     .slice(0, 12);
 }
 
+const NON_CONTACT_PATH_RE =
+  /^\/(?:products?|collections?|categor(?:y|ies)|cart|checkout|account|login|register|signup|blogs?|news|articles?|search|tags?|wishlist|orders?|track(?:ing)?|cdn|assets)(\/|$)/i;
+
 /**
- * Discovers up to 3 same-origin contact/about/sales/team pages from homepage HTML for deep email extraction.
+ * Discovers up to 6 same-origin contact/partnership/about/policy pages from homepage HTML for deep email extraction.
  */
 export function discoverContactSubpageUrls(html: string, baseUrl: string): string[] {
   const baseCheck = validatePublicWebsiteUrl(baseUrl);
@@ -315,12 +360,13 @@ export function discoverContactSubpageUrls(html: string, baseUrl: string): strin
   const baseOrigin = new URL(baseCheck.url).origin;
 
   const priorityKeywords = [
-    { re: /affiliate|partner|collab|influencer|brand[-_]?partner/i, score: 34 },
-    { re: /contact|reach[-_]?us/i, score: 30 },
-    { re: /wholesale|bulk|corporate|b2b|trade|distributor|reseller/i, score: 26 },
-    { re: /sales|demo|book|pricing|enterprise/i, score: 24 },
-    { re: /about|team|company|leadership|press|media/i, score: 16 },
-    { re: /support|help/i, score: 10 },
+    { re: /\b(?:affiliate|affiliates|partner|partners|partnership|partnerships|collab|collaborate|influencer|brand[-_]?partner)\b/i, score: 36 },
+    { re: /\b(?:contact|contact[-_]?us|reach[-_]?us|get[-_]?in[-_]?touch)\b/i, score: 32 },
+    { re: /\b(?:wholesale|bulk|corporate|corporate[-_]?gifting|b2b|trade|distributor|reseller)\b/i, score: 26 },
+    { re: /\b(?:sales|business|enquir\w*|inquir\w*)\b/i, score: 22 },
+    { re: /\b(?:about|about[-_]?us|team|company|leadership|press|media[-_]?kit)\b/i, score: 16 },
+    { re: /\b(?:support|help|customer[-_]?care)\b/i, score: 12 },
+    { re: /\/policies\/(?:contact-information|terms-of-service|privacy-policy|refund-policy)/i, score: 10 },
   ];
 
   const scored = new Map<string, number>();
@@ -333,11 +379,18 @@ export function discoverContactSubpageUrls(html: string, baseUrl: string): strin
     try {
       const resolved = new URL(rawHref, baseCheck.url);
       if (resolved.origin !== baseOrigin) continue;
-      if (resolved.pathname === '/' || /\.(pdf|png|jpg|svg|zip|mp4)$/i.test(resolved.pathname)) continue;
-      const cleanUrl = `${resolved.origin}${resolved.pathname.replace(/\/+$/, '')}`;
+      const pathname = resolved.pathname.replace(/\/+$/, '') || '/';
+      if (
+        pathname === '/' ||
+        NON_CONTACT_PATH_RE.test(pathname) ||
+        /\.(pdf|png|jpg|jpeg|webp|svg|zip|mp4|xml|json)$/i.test(pathname)
+      ) {
+        continue;
+      }
+      const cleanUrl = `${resolved.origin}${pathname}`;
       let score = 0;
       for (const kw of priorityKeywords) {
-        if (kw.re.test(resolved.pathname) || kw.re.test(text)) {
+        if (kw.re.test(pathname) || kw.re.test(text)) {
           score += kw.score;
         }
       }
@@ -352,12 +405,12 @@ export function discoverContactSubpageUrls(html: string, baseUrl: string): strin
   const results = Array.from(scored.entries())
     .sort((a, b) => b[1] - a[1])
     .map(([url]) => url)
-    .slice(0, 5);
+    .slice(0, 6);
 
   if (!results.some((u) => /contact/i.test(u))) {
-    results.unshift(`${baseOrigin}/contact`);
+    results.push(`${baseOrigin}/contact`);
   }
-  return Array.from(new Set(results)).slice(0, 3);
+  return Array.from(new Set(results)).slice(0, 6);
 }
 
 /**

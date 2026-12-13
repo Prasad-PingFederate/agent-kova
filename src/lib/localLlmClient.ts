@@ -2492,6 +2492,32 @@ const LOCAL_SALES_EXCLUDED_DOMAINS = new Set([
   'reddit.com',
   'quora.com',
   'medium.com',
+  // Global conglomerates that use closed ticket forms instead of public D2C partnership emails
+  'apple.com',
+  'beatsbydre.com',
+  'bose.com',
+  'jbl.com',
+  'jabra.com',
+  'logitech.com',
+  'logitechindia.com',
+  'sony.com',
+  'sony.co.in',
+  'samsung.com',
+  'lg.com',
+  'philips.com',
+  'philips.co.in',
+  'sennheiser.com',
+  'skullcandy.com',
+  'nike.com',
+  'adidas.com',
+  'puma.com',
+  'hp.com',
+  'dell.com',
+  'lenovo.com',
+  'canon.com',
+  'nikon.com',
+  'microsoft.com',
+  'google.com',
 ]);
 
 export interface LocalDiscoveredSalesBrand {
@@ -2520,7 +2546,7 @@ export interface LocalSalesDiscoveryResult {
 
 /**
  * Runs seller brand discovery and market strategy directly on the user's connected Local LLM
- * (e.g. Ollama qwen2.5-coder:7b). The server then only runs the fast ~3-5s live website email
+ * (e.g. Ollama qwen2.5-coder:7b). The server then only runs the fast ~3-7s live website email
  * crawler and Brevo/SMTP delivery, completely eliminating Vercel 504 timeouts and Gemini spend.
  */
 export async function runLocalSalesSellerDiscovery(params: {
@@ -2539,28 +2565,29 @@ export async function runLocalSalesSellerDiscovery(params: {
     LOCAL_LLM_PROVIDERS.find((p) => p.id === params.config.provider)?.shortName ??
     params.config.provider;
   const modelLabel = `${providerLabel} · ${params.config.model}`;
-  // Keep local 7B output ultra-compact (~260 tokens) so discovery completes in ~6-15s instead of 90s+
-  const requestCount = Math.min(8, Math.max(params.targetCount, 5));
+  // Request 2 extra brands so even if 1-2 brands use closed web forms, 5-8 publish verified emails
+  const requestCount = Math.min(10, Math.max(params.targetCount + 2, 7));
   const excludeSet = new Set(
     (params.excludeDomains ?? []).map((d) => d.trim().toLowerCase().replace(/^www\./, '')).filter(Boolean),
   );
   const excludeText = Array.from(excludeSet).slice(0, 15).join(', ');
 
   const systemPrompt =
-    'Return ONLY compact valid JSON. List real mid-level D2C/Amazon.in product brands with their real official website URLs (never amazon.in, flipkart.com, instagram.com, or example.com).';
+    'Return ONLY compact valid JSON. List real homegrown mid-size D2C/Shopify brands with their real official website URLs (never amazon.in, flipkart.com, instagram.com, example.com, or global multinationals).';
 
   const userPrompt = [
-    `List ${requestCount} real mid-size ${params.geography} D2C/Amazon.in brands for: "${params.categoryQuery}".`,
-    'Avoid giant conglomerates (Apple, Samsung, Sony, LG, Nike).',
+    `List ${requestCount} real homegrown ${params.geography} D2C/Shopify brands selling on Amazon.in for: "${params.categoryQuery}".`,
+    'STRICTLY AVOID global multinationals (JBL, Bose, Beats, Logitech, Jabra, Sony, Samsung, Apple, LG, Philips, Sennheiser, Nike, Adidas, HP, Dell).',
+    'Pick approachable Indian D2C brands with their own .com or .in storefront where teams publish real contact/partnership emails (examples of the right company size: Portronics, Ambrane, Mivi, Hammer, Crossbeats, Wonderchef, Minimalist, Plum, Mokobara, DailyObjects — pick brands matching the requested category).',
     excludeText ? `Skip: ${excludeText}` : '',
     'JSON format ONLY:',
-    '{"brands":[{"name":"Portronics","url":"https://www.portronics.com","cat":"Audio & Accessories","products":["Bluetooth Speakers","Power Banks"]}]}',
+    '{"brands":[{"name":"Ambrane","url":"https://ambraneindia.com","cat":"Audio & Power Accessories","products":["Power Banks","TWS Earbuds"]}]}',
   ]
     .filter(Boolean)
     .join('\n');
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 22_000);
+  const timeout = setTimeout(() => controller.abort(), 24_000);
 
   try {
     const res = await callLocalChatCompletion({
@@ -2572,7 +2599,7 @@ export async function runLocalSalesSellerDiscovery(params: {
       enableTools: false,
       authToken: params.authToken,
       signal: controller.signal,
-      maxTokens: 450,
+      maxTokens: 540,
       jsonMode: true,
     });
     clearTimeout(timeout);
