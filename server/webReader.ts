@@ -108,7 +108,7 @@ export function extractStructuredWebpage(html: string, baseUrl: string): Omit<
   };
 }
 
-async function assertDnsPublicWebsiteUrl(rawUrl: string): Promise<string> {
+export async function assertDnsPublicWebsiteUrl(rawUrl: string): Promise<string> {
   const checked = validatePublicWebsiteUrl(rawUrl);
   if (!checked.ok) {
     throw new Error(checked.error || 'Enter a valid public https:// URL.');

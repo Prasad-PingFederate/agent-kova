@@ -71,10 +71,24 @@ import { SalesReplyInboxPanel } from './sales/SalesReplyInboxPanel';
 import { SalesVoiceDeskPanel } from './sales/SalesVoiceDeskPanel';
 import { SalesAutopilotPanel } from './sales/SalesAutopilotPanel';
 import { SalesResearchLabPanel } from './sales/SalesResearchLabPanel';
+import { SalesCrmCrewPanel } from './sales/SalesCrmCrewPanel';
+import { SalesChannelsOpsPanel } from './sales/SalesChannelsOpsPanel';
+import { BharatBazaroGrowthPanel } from './sales/BharatBazaroGrowthPanel';
 import { SalesSenderControl } from './sales/SalesSenderControl';
 import { CustomDomainMailModal } from './sales/CustomDomainMailModal';
 import type { CustomSenderProfile } from '../lib/customDomainMail';
 import type { AutopilotSellerResult } from '../lib/salesAutopilotEngine';
+import {
+  loadSalesOsStore,
+  saveSalesOsStore,
+  type MeterMetricCode,
+  type SalesOsStore,
+} from '../lib/salesOsEngine';
+import {
+  loadGrowthStore,
+  saveGrowthStore,
+  type BharatBazaroGrowthStore,
+} from '../lib/bharatBazaroEngine';
 
 const SALES_OFFER_KEY = 'kova_sales_offer_v2';
 const SALES_LEADS_KEY = 'kova_sales_leads_v2';
@@ -101,10 +115,13 @@ interface SalesAgentViewProps {
 }
 
 type WorkspaceTab =
+  | 'growth_sales'
   | 'market_research'
   | 'research'
   | 'outreach'
   | 'autopilot'
+  | 'crm_crew'
+  | 'channels_ops'
   | 'voice'
   | 'closing'
   | 'replies'
@@ -277,8 +294,18 @@ export function SalesAgentView({
   const [pendingSendItems, setPendingSendItems] = useState<PendingEmailSendItem[] | null>(null);
   const [sendingGmail, setSendingGmail] = useState(false);
   const [unmatchedInbox, setUnmatchedInbox] = useState<GmailMessageSummary[]>([]);
+  const [osStore, setOsStore] = useState<SalesOsStore>(() => loadSalesOsStore());
+  const [growthStore, setGrowthStore] = useState<BharatBazaroGrowthStore>(() => loadGrowthStore());
 
   const directUrlRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    saveSalesOsStore(osStore);
+  }, [osStore]);
+
+  useEffect(() => {
+    saveGrowthStore(growthStore);
+  }, [growthStore]);
 
   const fetchMailStatus = async (notifyOnComplete = false) => {
     setRefreshingMailStatus(true);
@@ -478,6 +505,86 @@ export function SalesAgentView({
         l.id === leadId ? { ...updater(l), updatedAt: new Date().toISOString() } : l,
       ),
     );
+  };
+
+  const handleRecordMeterEvent = (
+    code: MeterMetricCode,
+    label: string,
+    quantity = 1,
+  ) => {
+    setOsStore((prev) => ({
+      ...prev,
+      lagoEvents: [
+        {
+          id: `lago_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          code,
+          label,
+          quantity,
+          timestamp: new Date().toISOString(),
+        },
+        ...prev.lagoEvents,
+      ].slice(0, 120),
+    }));
+  };
+
+  const handleUpdateLeadStage = (leadId: string, stage: SalesStage) => {
+    updateLead(leadId, (prev) => ({ ...prev, stage }));
+  };
+
+  const handleUpdateLeadDealValue = (leadId: string, value: number) => {
+    const cleanValue = Number.isFinite(value) && value >= 0 ? Math.round(value) : 0;
+    updateLead(leadId, (prev) => ({ ...prev, estimatedValueInr: cleanValue }));
+  };
+
+  const handleLoadDraftInComposer = (leadId: string, subject: string, body: string) => {
+    const touchId = `crew_touch_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+    const newTouch: SalesOutreachTouch = {
+      id: touchId,
+      channel: 'email',
+      label: 'CrewAI SDR Draft',
+      dayOffset: 0,
+      subject,
+      body,
+    };
+    updateLead(leadId, (prev) => ({
+      ...prev,
+      outreachSequence: [newTouch, ...prev.outreachSequence],
+    }));
+    setSelectedLeadId(leadId);
+    setSelectedTouchId(touchId);
+    setComposeSubject(subject);
+    setComposeBody(body);
+    setActiveTab('outreach');
+  };
+
+  const handleImportD2CLeads = (incoming: SalesLead[]): number => {
+    const existingHosts = new Set<string>();
+    for (const lead of leads) {
+      try {
+        existingHosts.add(new URL(lead.websiteUrl).hostname.toLowerCase().replace(/^www\./, ''));
+      } catch {
+        existingHosts.add(lead.companyName.toLowerCase());
+      }
+    }
+    const fresh: SalesLead[] = [];
+    for (const item of incoming) {
+      let host = item.companyName.toLowerCase();
+      try {
+        host = new URL(item.websiteUrl).hostname.toLowerCase().replace(/^www\./, '');
+      } catch {
+        // fallback to name
+      }
+      if (!existingHosts.has(host)) {
+        existingHosts.add(host);
+        fresh.push(item);
+      }
+    }
+    if (fresh.length > 0) {
+      setLeads((prev) => [...fresh, ...prev]);
+      setSelectedLeadId(fresh[0].id);
+      handleRecordMeterEvent('leads_enriched', `Imported ${fresh.length} Indian D2C brand(s)`, fresh.length);
+    }
+    return fresh.length;
   };
 
   const callSalesApi = async (payload: Record<string, unknown>): Promise<SalesRunResponse> => {
@@ -1724,8 +1831,11 @@ export function SalesAgentView({
           >
             {(
               [
+                { id: 'growth_sales', label: 'Growth & Sales' },
                 { id: 'market_research', label: 'Market Research' },
                 { id: 'autopilot', label: 'Daily Autopilot' },
+                { id: 'crm_crew', label: 'CRM & Crew' },
+                { id: 'channels_ops', label: 'Channels & Ops' },
                 { id: 'research', label: 'Lead Research' },
                 { id: 'outreach', label: 'Email Outreach' },
                 { id: 'voice', label: 'Voice Calls' },
@@ -1894,7 +2004,11 @@ export function SalesAgentView({
         {/* Scrollable Workspace Body */}
         <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 space-y-5">
           {/* Today's Veteran Action Queue */}
-          {nextActions.length > 0 && activeTab !== 'offer' && (
+          {nextActions.length > 0 &&
+            activeTab !== 'offer' &&
+            activeTab !== 'growth_sales' &&
+            activeTab !== 'crm_crew' &&
+            activeTab !== 'channels_ops' && (
             <div className="max-w-5xl rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]">
               <button
                 type="button"
@@ -1960,6 +2074,45 @@ export function SalesAgentView({
                 </div>
               )}
             </div>
+          )}
+
+          {activeTab === 'growth_sales' && (
+            <BharatBazaroGrowthPanel
+              store={growthStore}
+              existingLeads={leads}
+              senderName={offer.senderName || 'Prasad'}
+              onUpdateStore={setGrowthStore}
+              onImportD2CLeads={handleImportD2CLeads}
+              onNotify={(notice) => setStatusNotice(notice)}
+            />
+          )}
+
+          {activeTab === 'crm_crew' && (
+            <SalesCrmCrewPanel
+              leads={leads}
+              selectedLead={selectedLead}
+              offer={offer}
+              llmConfig={llmConfig}
+              osStore={osStore}
+              onUpdateOsStore={setOsStore}
+              onSelectLead={setSelectedLeadId}
+              onUpdateLeadStage={handleUpdateLeadStage}
+              onUpdateLeadDealValue={handleUpdateLeadDealValue}
+              onLoadDraftInComposer={handleLoadDraftInComposer}
+              onRecordMeterEvent={handleRecordMeterEvent}
+            />
+          )}
+
+          {activeTab === 'channels_ops' && (
+            <SalesChannelsOpsPanel
+              leads={leads}
+              selectedLead={selectedLead}
+              offer={offer}
+              osStore={osStore}
+              onUpdateOsStore={setOsStore}
+              onUpdateLeadStage={handleUpdateLeadStage}
+              onRecordMeterEvent={handleRecordMeterEvent}
+            />
           )}
 
           {activeTab === 'offer' && (

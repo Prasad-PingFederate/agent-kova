@@ -11724,6 +11724,207 @@ ${entries}
 `;
 }
 
+// src/lib/bharatBazaroEngine.ts
+function extractAmazonAsin(input) {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  if (/^[A-Z0-9]{10}$/i.test(trimmed) && /[A-Z]/i.test(trimmed) && /\d/.test(trimmed)) {
+    return trimmed.toUpperCase();
+  }
+  const patterns = [
+    /\/dp\/([A-Z0-9]{10})(?:[/?#]|$)/i,
+    /\/gp\/product\/([A-Z0-9]{10})(?:[/?#]|$)/i,
+    /\/product\/([A-Z0-9]{10})(?:[/?#]|$)/i,
+    /[?&]asin=([A-Z0-9]{10})(?:&|$)/i
+  ];
+  for (const re of patterns) {
+    const m = trimmed.match(re);
+    if (m?.[1]) return m[1].toUpperCase();
+  }
+  return null;
+}
+function buildTrackedAmazonUrl(params) {
+  const cleanTag = params.associateTag.trim().replace(/[^a-zA-Z0-9_-]/g, "") || "dammaiprasad-21";
+  const cleanSubtag = (params.subtag || "bb-impulse").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 32);
+  const asin = extractAmazonAsin(params.asinOrUrl);
+  if (asin) {
+    const u = new URL(`https://www.amazon.in/dp/${asin}`);
+    u.searchParams.set("tag", cleanTag);
+    u.searchParams.set("linkCode", "ll1");
+    if (cleanSubtag) u.searchParams.set("ascsubtag", cleanSubtag);
+    return { asin, url: u.toString() };
+  }
+  try {
+    const parsed = new URL(
+      params.asinOrUrl.startsWith("http") ? params.asinOrUrl : `https://www.amazon.in/s?k=${encodeURIComponent(params.asinOrUrl)}`
+    );
+    if (/amazon\.in$/i.test(parsed.hostname)) {
+      parsed.searchParams.set("tag", cleanTag);
+      parsed.searchParams.set("linkCode", "ll1");
+      if (cleanSubtag) parsed.searchParams.set("ascsubtag", cleanSubtag);
+      return { asin: null, url: parsed.toString() };
+    }
+  } catch {
+  }
+  const fallback = new URL("https://www.amazon.in/s");
+  fallback.searchParams.set("k", params.asinOrUrl.trim() || "deals under 499");
+  fallback.searchParams.set("tag", cleanTag);
+  return { asin: null, url: fallback.toString() };
+}
+function computeDiscountPct(priceInr, mrpInr) {
+  if (!Number.isFinite(priceInr) || !Number.isFinite(mrpInr) || mrpInr <= 0 || priceInr >= mrpInr) {
+    return 0;
+  }
+  return Math.min(95, Math.max(1, Math.round((mrpInr - priceInr) / mrpInr * 100)));
+}
+function decodeSimpleEntities(str) {
+  return str.replace(/&amp;/gi, "&").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&nbsp;/gi, " ").replace(/&#8377;|&#x20b9;/gi, "\u20B9").replace(/\s+/g, " ").trim();
+}
+function analyzeLiveSiteConversionHtml(params) {
+  const { html, url, expectedTag } = params;
+  const httpStatus = params.httpStatus ?? 200;
+  const cleanTag = expectedTag.trim().toLowerCase();
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleMatch ? decodeSimpleEntities(titleMatch[1].replace(/<[^>]+>/g, "")) : "";
+  const metaMatch = html.match(/<meta\b[^>]*name=["']description["'][^>]*content="([^"]*)"/i) ?? html.match(/<meta\b[^>]*name=["']description["'][^>]*content='([^']*)'/i) ?? html.match(/<meta\b[^>]*content="([^"]*)"[^>]*name=["']description["']/i) ?? html.match(/<meta\b[^>]*content='([^']*)'[^>]*name=["']description["']/i);
+  const metaDescription = metaMatch ? decodeSimpleEntities(metaMatch[1]) : "";
+  const hasEmptyGridMessage = /no deals found matching your criteria|no products found|0 deals found/i.test(html);
+  const hrefMatches = Array.from(html.matchAll(/href=["']([^"']+)["']/gi)).map((m) => m[1]);
+  const amazonLinks = hrefMatches.filter((h) => /amazon\.in|amzn\.to/i.test(h));
+  const trackedLinks = amazonLinks.filter((h) => {
+    const decoded = h.replace(/&amp;/gi, "&").toLowerCase();
+    return cleanTag ? decoded.includes(`tag=${cleanTag}`) : /tag=[a-z0-9_-]+/i.test(decoded);
+  });
+  const strippedText = decodeSimpleEntities(
+    html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")
+  );
+  const priceMatches = Array.from(
+    strippedText.matchAll(/(?:₹|Rs\.?\s?|INR\s?)([0-9][0-9,]{1,6})/gi)
+  );
+  const detectedPricesInr = priceMatches.map((m) => Number(m[1].replace(/,/g, ""))).filter((n) => Number.isFinite(n) && n >= 49 && n <= 25e4).slice(0, 30);
+  const sub999PriceCount = detectedPricesInr.filter((p) => p <= 999).length;
+  const firstPrice = detectedPricesInr[0] ?? null;
+  const hasWhatsAppLink = /chat\.whatsapp\.com|wa\.me/i.test(html);
+  const hasTelegramLink = /t\.me\//i.test(html);
+  const checks = [];
+  if (!metaDescription || metaDescription.length < 40) {
+    checks.push({
+      id: "meta_description",
+      label: "Google Search Meta Description",
+      severity: "critical",
+      observed: metaDescription ? `Truncated to "${metaDescription}" (${metaDescription.length} chars)` : "Missing meta description",
+      recommendation: "Replace with a 140\u2013155 char description using double quotes (avoid unescaped apostrophes in single-quoted attributes) so Google click-through rates recover."
+    });
+  } else {
+    checks.push({
+      id: "meta_description",
+      label: "Google Search Meta Description",
+      severity: "pass",
+      observed: `${metaDescription.length} chars: "${metaDescription.slice(0, 90)}${metaDescription.length > 90 ? "\u2026" : ""}"`,
+      recommendation: "Healthy length for Google search snippets."
+    });
+  }
+  if (hasEmptyGridMessage) {
+    checks.push({
+      id: "first_paint_grid",
+      label: "Homepage Deal Grid on First Paint",
+      severity: "critical",
+      observed: 'Detected "No deals found matching your criteria" in initial HTML.',
+      recommendation: "Render at least 8\u201312 verified sub-\u20B9999 deals immediately in the initial HTML/default filter state so mobile visitors never see an empty grid."
+    });
+  } else {
+    checks.push({
+      id: "first_paint_grid",
+      label: "Homepage Deal Grid on First Paint",
+      severity: "pass",
+      observed: "No empty-state message detected in initial HTML.",
+      recommendation: 'Keep default homepage filters set to "All Deals" with active items.'
+    });
+  }
+  if (firstPrice !== null && firstPrice > 1499) {
+    checks.push({
+      id: "impulse_pricing",
+      label: "Hero Impulse Price Point (Sub-\u20B9999 Rule)",
+      severity: "warning",
+      observed: `Top detected price is \u20B9${firstPrice.toLocaleString("en-IN")} (${sub999PriceCount} sub-\u20B9999 prices detected).`,
+      recommendation: "Lead the homepage hero with \u20B9199\u2013\u20B9999 impulse items (fast chargers, cables, earbuds, kitchen organizers) to trigger Amazon\u2019s 24-hour full-cart commission cookie."
+    });
+  } else if (sub999PriceCount >= 3) {
+    checks.push({
+      id: "impulse_pricing",
+      label: "Hero Impulse Price Point (Sub-\u20B9999 Rule)",
+      severity: "pass",
+      observed: `${sub999PriceCount} sub-\u20B9999 impulse deals detected on page.`,
+      recommendation: "Strong impulse mix for first-time shoppers."
+    });
+  } else {
+    checks.push({
+      id: "impulse_pricing",
+      label: "Hero Impulse Price Point (Sub-\u20B9999 Rule)",
+      severity: "warning",
+      observed: `Only ${sub999PriceCount} sub-\u20B9999 prices detected in initial HTML.`,
+      recommendation: "Feature at least 5 everyday sub-\u20B9999 products above the fold."
+    });
+  }
+  if (amazonLinks.length === 0) {
+    checks.push({
+      id: "amazon_tag",
+      label: "Amazon Associates Tracking Links",
+      severity: "critical",
+      observed: "0 Amazon.in affiliate links found in initial HTML.",
+      recommendation: `Add clean tracked links using ?tag=${expectedTag}&linkCode=ll1 directly on visible deal buttons.`
+    });
+  } else if (trackedLinks.length < amazonLinks.length) {
+    checks.push({
+      id: "amazon_tag",
+      label: "Amazon Associates Tracking Links",
+      severity: "warning",
+      observed: `${trackedLinks.length} of ${amazonLinks.length} Amazon links contain tag=${expectedTag}.`,
+      recommendation: `Ensure 100% of outbound Amazon links include tag=${expectedTag} so no clicks leak untracked.`
+    });
+  } else {
+    checks.push({
+      id: "amazon_tag",
+      label: "Amazon Associates Tracking Links",
+      severity: "pass",
+      observed: `All ${trackedLinks.length} detected Amazon links include tag=${expectedTag}.`,
+      recommendation: "Click one live link on mobile and confirm it registers in Amazon Associates Central reports tomorrow."
+    });
+  }
+  if (hasWhatsAppLink && hasTelegramLink) {
+    checks.push({
+      id: "community_capture",
+      label: "WhatsApp & Telegram Repeat-Buyer Capture",
+      severity: "pass",
+      observed: "Both WhatsApp and Telegram join links detected.",
+      recommendation: "Post 5\u20138 sub-\u20B9999 deals daily into both channels to drive repeat clicks."
+    });
+  } else {
+    checks.push({
+      id: "community_capture",
+      label: "WhatsApp & Telegram Repeat-Buyer Capture",
+      severity: "warning",
+      observed: `WhatsApp: ${hasWhatsAppLink ? "Found" : "Missing"} \xB7 Telegram: ${hasTelegramLink ? "Found" : "Missing"}.`,
+      recommendation: "Keep sticky WhatsApp + Telegram join buttons above the fold to retain visitors."
+    });
+  }
+  return {
+    url,
+    httpStatus,
+    checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    title,
+    metaDescription,
+    amazonLinkCount: amazonLinks.length,
+    trackedLinkCount: trackedLinks.length,
+    sub999PriceCount,
+    detectedPricesInr,
+    hasEmptyGridMessage,
+    hasWhatsAppLink,
+    hasTelegramLink,
+    checks
+  };
+}
+
 // src/lib/contextCompactor.ts
 function estimateTextTokens(text) {
   if (!text) return 0;
@@ -12575,6 +12776,61 @@ function parseWorkflowDsl(rawJson) {
       error: err instanceof Error ? `Invalid JSON: ${err.message}` : "Invalid DSL JSON."
     };
   }
+}
+
+// src/lib/salesOsEngine.ts
+function decodeBasicEntities(s) {
+  return s.replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&#8377;|&\#x20b9;/gi, "\u20B9");
+}
+function convertHtmlToCleanMarkdown(html, baseUrl) {
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleMatch ? decodeBasicEntities(titleMatch[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()).slice(0, 180) : baseUrl;
+  let body = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ").replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, " ").replace(/<svg\b[^>]*>[\s\S]*?<\/svg>/gi, " ").replace(/<!--[\s\S]*?-->/g, " ");
+  const headings = [];
+  const headingRe = /<h([1-3])\b[^>]*>([\s\S]*?)<\/h\1>/gi;
+  let hm;
+  while ((hm = headingRe.exec(body)) !== null && headings.length < 24) {
+    const txt = decodeBasicEntities(hm[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
+    if (txt.length >= 2 && txt.length <= 160) headings.push(txt);
+  }
+  const contactLinksSet = /* @__PURE__ */ new Set();
+  const linkRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let lm;
+  while ((lm = linkRe.exec(body)) !== null && contactLinksSet.size < 20) {
+    const href = lm[1].trim();
+    const label = decodeBasicEntities(lm[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
+    if (/contact|partner|affiliate|pricing|about|dealer|wholesale|b2b|mailto:/i.test(`${href} ${label}`)) {
+      try {
+        const resolved = href.startsWith("mailto:") ? href : new URL(href, baseUrl).toString();
+        contactLinksSet.add(label ? `${label}: ${resolved}` : resolved);
+      } catch {
+      }
+    }
+  }
+  body = body.replace(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi, "\n# $1\n").replace(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi, "\n## $1\n").replace(/<h3\b[^>]*>([\s\S]*?)<\/h3>/gi, "\n### $1\n").replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, "\n- $1").replace(/<\/(p|div|section|article|tr|br)>/gi, "\n").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ");
+  const lines = decodeBasicEntities(body).split("\n").map((l) => l.replace(/[ \t]+/g, " ").trim()).filter((l) => l.length > 1);
+  const deduped = [];
+  for (const line of lines) {
+    if (deduped[deduped.length - 1] !== line) {
+      deduped.push(line);
+    }
+    if (deduped.length >= 220) break;
+  }
+  const markdown = [`# ${title}`, `Source: ${baseUrl}`, "", ...deduped].join("\n").slice(0, 12e3);
+  const words = markdown.split(/\s+/).filter(Boolean);
+  const pricingSignals = Array.from(
+    new Set(
+      (markdown.match(/(?:₹|Rs\.?\s?|INR\s?|\$)\s?[0-9,]+(?:\.[0-9]{1,2})?(?:\s*\/?\s*(?:mo|month|yr|year))?|\b\d{1,2}%\s*off\b/gi) ?? []).map((m) => m.replace(/\s+/g, " ").trim())
+    )
+  ).slice(0, 12);
+  return {
+    title,
+    markdown,
+    wordCount: words.length,
+    headings,
+    pricingSignals,
+    contactLinks: Array.from(contactLinksSet)
+  };
 }
 
 // server/app.ts
@@ -13815,6 +14071,264 @@ ${transcript}`
       const formatted = formatAgentApiError(err);
       console.error("[Sales Complete Research Error]", message);
       res.status(isTimeout ? 503 : formatted.status).json({ error: isTimeout ? message : formatted.message });
+    }
+  });
+  app2.post("/api/sales/firecrawl", async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const rawUrl = typeof body.url === "string" ? body.url.trim() : "";
+      if (!rawUrl) {
+        res.status(400).json({ error: "Provide a public https:// website URL to crawl." });
+        return;
+      }
+      const safeHomeUrl = await assertDnsPublicWebsiteUrl(rawUrl);
+      const origin = new URL(safeHomeUrl).origin;
+      const includeSubpages = body.includeSubpages !== false;
+      const fetchHtmlBounded = async (targetUrl, timeoutMs) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          const verifiedUrl = await assertDnsPublicWebsiteUrl(targetUrl);
+          const upstream = await fetch(verifiedUrl, {
+            method: "GET",
+            redirect: "follow",
+            signal: controller.signal,
+            headers: {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+              Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5"
+            }
+          });
+          clearTimeout(timer);
+          if (!upstream.ok) return null;
+          const ct = (upstream.headers.get("content-type") || "").toLowerCase();
+          if (ct && !ct.includes("html") && !ct.includes("text")) return null;
+          const txt = await upstream.text();
+          return txt.slice(0, 6e5);
+        } catch {
+          clearTimeout(timer);
+          return null;
+        }
+      };
+      const homeHtml = await fetchHtmlBounded(safeHomeUrl, 5500);
+      if (!homeHtml) {
+        res.status(502).json({ error: `Could not fetch readable HTML from ${safeHomeUrl}.` });
+        return;
+      }
+      const homeParsed = convertHtmlToCleanMarkdown(homeHtml, safeHomeUrl);
+      const pagesCrawled = [safeHomeUrl];
+      const combinedMarkdownParts = [homeParsed.markdown];
+      const allHeadings = new Set(homeParsed.headings);
+      const allPricing = new Set(homeParsed.pricingSignals);
+      const allContacts = new Set(homeParsed.contactLinks);
+      if (includeSubpages) {
+        const subPaths = ["/about", "/pricing", "/pages/contact-us", "/contact"];
+        const subResults = await Promise.all(
+          subPaths.map(async (p) => {
+            const subUrl = `${origin}${p}`;
+            if (subUrl === safeHomeUrl) return null;
+            const html = await fetchHtmlBounded(subUrl, 3200);
+            if (!html) return null;
+            return { subUrl, parsed: convertHtmlToCleanMarkdown(html, subUrl) };
+          })
+        );
+        for (const item of subResults) {
+          if (!item || item.parsed.wordCount < 25) continue;
+          pagesCrawled.push(item.subUrl);
+          combinedMarkdownParts.push(`
+---
+${item.parsed.markdown.slice(0, 3500)}`);
+          for (const h of item.parsed.headings) allHeadings.add(h);
+          for (const pr of item.parsed.pricingSignals) allPricing.add(pr);
+          for (const c of item.parsed.contactLinks) allContacts.add(c);
+        }
+      }
+      const fullMarkdown = combinedMarkdownParts.join("\n").slice(0, 16e3);
+      res.json({
+        url: safeHomeUrl,
+        title: homeParsed.title,
+        markdown: fullMarkdown,
+        wordCount: fullMarkdown.split(/\s+/).filter(Boolean).length,
+        headings: Array.from(allHeadings).slice(0, 24),
+        pricingSignals: Array.from(allPricing).slice(0, 14),
+        contactLinks: Array.from(allContacts).slice(0, 20),
+        pagesCrawled,
+        crawledAt: (/* @__PURE__ */ new Date()).toISOString()
+      });
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+  app2.post("/api/sales/webhook-fire", async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const rawTarget = typeof body.targetUrl === "string" ? body.targetUrl.trim() : "";
+      if (!rawTarget || !rawTarget.startsWith("https://")) {
+        res.status(400).json({ error: "Provide a valid public https:// webhook URL (e.g. Activepieces, Slack, Zapier, or Make)." });
+        return;
+      }
+      const verifiedUrl = await assertDnsPublicWebsiteUrl(rawTarget);
+      const eventName = typeof body.event === "string" ? body.event.slice(0, 64) : "sales.event";
+      const envelope = {
+        source: "kova-sales-os",
+        event: eventName,
+        timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+        data: body.payload && typeof body.payload === "object" ? body.payload : {}
+      };
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8e3);
+      try {
+        const upstream = await fetch(verifiedUrl, {
+          method: "POST",
+          redirect: "manual",
+          signal: controller.signal,
+          headers: {
+            "Content-Type": "application/json",
+            "User-Agent": "KovaSalesWebhook/1.0"
+          },
+          body: JSON.stringify(envelope)
+        });
+        clearTimeout(timer);
+        const snippet = (await upstream.text().catch(() => "")).slice(0, 240);
+        res.json({
+          ok: upstream.ok,
+          status: upstream.status,
+          statusText: upstream.statusText || (upstream.ok ? "OK" : "Error"),
+          responseSnippet: snippet
+        });
+      } catch (fetchErr) {
+        clearTimeout(timer);
+        const msg = fetchErr instanceof Error ? fetchErr.message : "Webhook delivery failed.";
+        res.status(502).json({ error: msg });
+      }
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+  app2.post("/api/sales/bharatbazaro-audit", async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const rawUrl = typeof body.url === "string" && body.url.trim() ? body.url.trim() : "https://bharatbazaro.com";
+      const expectedTag = typeof body.expectedTag === "string" && body.expectedTag.trim() ? body.expectedTag.trim().slice(0, 64) : "dammaiprasad-21";
+      const checked = validatePublicWebsiteUrl(rawUrl);
+      if (!checked.ok) {
+        res.status(400).json({ error: checked.error || "Provide a valid public https:// website URL." });
+        return;
+      }
+      const verifiedUrl = await assertDnsPublicWebsiteUrl(checked.url);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 9e3);
+      try {
+        const upstream = await fetch(verifiedUrl, {
+          method: "GET",
+          redirect: "follow",
+          signal: controller.signal,
+          headers: {
+            "User-Agent": "Mozilla/5.0 (compatible; KovaConversionAuditor/1.0; +https://agentkova.com)",
+            Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8"
+          }
+        });
+        clearTimeout(timer);
+        const rawHtml = (await upstream.text()).slice(0, 45e4);
+        const report = analyzeLiveSiteConversionHtml({
+          html: rawHtml,
+          url: upstream.url || verifiedUrl,
+          httpStatus: upstream.status,
+          expectedTag
+        });
+        res.json(report);
+      } catch (fetchErr) {
+        clearTimeout(timer);
+        const msg = fetchErr instanceof Error ? fetchErr.message : "Unable to reach website for live audit.";
+        res.status(502).json({ error: msg });
+      }
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+  app2.post("/api/sales/impulse-deals", async (req, res) => {
+    try {
+      assertWithinBudget();
+      const body = req.body ?? {};
+      const allowedCategories = [
+        "chargers_cables",
+        "earbuds_audio",
+        "kitchen_home",
+        "grooming_fitness",
+        "daily_essentials"
+      ];
+      const category = typeof body.category === "string" && allowedCategories.includes(body.category) ? body.category : "chargers_cables";
+      const associateTag = typeof body.associateTag === "string" && body.associateTag.trim() ? body.associateTag.trim().slice(0, 64) : "dammaiprasad-21";
+      const maxPriceInr = typeof body.maxPriceInr === "number" && Number.isFinite(body.maxPriceInr) ? Math.min(Math.max(Math.round(body.maxPriceInr), 199), 1999) : 999;
+      const categoryPromptMap = {
+        chargers_cables: "20W/33W fast chargers, braided USB-C cables, mobile stands, OTG adapters from Portronics, Ambrane, Boat, Stuffcool",
+        earbuds_audio: "TWS earbuds, neckbands, mini Bluetooth speakers from boAt, pTron, Boult, Noise, Hammer, Mivi",
+        kitchen_home: "stainless steel insulated water bottles, vegetable choppers, kitchen organizers, LED lamps, microfibre towels",
+        grooming_fitness: "USB beard trimmers, resistance bands, jump ropes, electric toothbrushes, gym shakers from Lifelong, Philips, Boldfit",
+        daily_essentials: "everyday Amazon India bestseller impulse buys (organizers, laptop stands, power strips, travel pouches)"
+      };
+      const ai = getGeminiClient();
+      const response = await ai.models.generateContent({
+        model: PRIMARY_FREE_MODEL,
+        contents: [
+          `Find 5 real, popular, high-converting Amazon.in products in India priced under \u20B9${maxPriceInr} in this category: ${categoryPromptMap[category]}.`,
+          `Return ONLY valid JSON array (no markdown fences) of 5 objects with keys:`,
+          `- "title": exact concise Indian product name`,
+          `- "asinOrUrl": real Amazon.in /dp/ASIN URL if found in search results, otherwise a clean Amazon.in search query string for that exact product`,
+          `- "priceInr": realistic current selling price integer in INR (<= ${maxPriceInr})`,
+          `- "mrpInr": realistic MRP integer in INR (> priceInr)`,
+          `- "hookNote": 1 short sentence explaining why Indian shoppers buy this impulsively`
+        ].join("\n"),
+        config: {
+          tools: [{ googleSearch: {} }],
+          temperature: 0.3,
+          maxOutputTokens: 1400
+        }
+      });
+      const usage = extractUsageMetadata(response);
+      recordGeminiUsage({
+        model: PRIMARY_FREE_MODEL,
+        promptTokens: usage.promptTokens,
+        outputTokens: usage.outputTokens
+      });
+      const rawText = (response.text ?? "").trim();
+      const jsonMatch = rawText.match(/\[[\s\S]*\]/);
+      if (!jsonMatch) {
+        res.status(502).json({ error: "Could not parse structured deals from live search. Please try again." });
+        return;
+      }
+      const parsed = JSON.parse(jsonMatch[0]);
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const deals = parsed.slice(0, 6).filter((item) => typeof item.title === "string" && item.title.trim().length > 3).map((item, idx) => {
+        const title = String(item.title).trim().slice(0, 140);
+        const rawTarget = typeof item.asinOrUrl === "string" && item.asinOrUrl.trim() ? item.asinOrUrl.trim() : title;
+        const built = buildTrackedAmazonUrl({
+          asinOrUrl: rawTarget,
+          associateTag,
+          subtag: `bb-${category}`
+        });
+        const priceInr = Math.max(99, Math.min(maxPriceInr, Math.round(Number(item.priceInr) || 499)));
+        const mrpInr = Math.max(priceInr + 100, Math.round(Number(item.mrpInr) || priceInr * 2));
+        return {
+          id: `imp_live_${Date.now().toString(36)}_${idx}`,
+          title,
+          asin: built.asin || "",
+          sourceUrl: rawTarget,
+          trackedUrl: built.url,
+          category,
+          priceInr,
+          mrpInr,
+          discountPct: computeDiscountPct(priceInr, mrpInr),
+          hookNote: typeof item.hookNote === "string" && item.hookNote.trim() ? item.hookNote.trim().slice(0, 180) : "Verified everyday impulse product on Amazon India.",
+          addedAt: now
+        };
+      });
+      res.json({ deals, modelUsed: PRIMARY_FREE_MODEL });
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
   app2.post("/api/local-llm/proxy", async (req, res) => {
