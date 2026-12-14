@@ -10,6 +10,7 @@ import {
   Code2,
   Cpu,
   Download,
+  GitBranch,
   Laptop,
   Layers,
   LogOut,
@@ -45,6 +46,7 @@ import { SkillsRegistryView } from './components/SkillsRegistryView';
 import { SoulConfigView } from './components/SoulConfigView';
 import { TerminalView } from './components/TerminalView';
 import { ConnectionStatusBadge, WindowsDesktopModal } from './components/WindowsDesktopModal';
+import { WorkflowStudioView } from './components/WorkflowStudioView';
 import { WorkspaceView } from './components/WorkspaceView';
 import { useKovaWorkspace } from './hooks/useKovaWorkspace';
 import { usePWAInstall, useServerHealthStatus } from './hooks/usePWAInstall';
@@ -130,6 +132,7 @@ function KovaAppShell() {
   const [codeCreateTrigger, setCodeCreateTrigger] = useState(0);
   const [terminalClearTrigger, setTerminalClearTrigger] = useState(0);
   const [salesCreateTrigger, setSalesCreateTrigger] = useState(0);
+  const [workflowCreateTrigger, setWorkflowCreateTrigger] = useState(0);
   const [codeImportedArtifact, setCodeImportedArtifact] = useState<AgentArtifact | null>(null);
   const [selectedCodeProjectId, setSelectedCodeProjectId] = useState<string | null>(null);
   const lastNonTerminalViewRef = useRef<ActiveView>('workspace');
@@ -316,6 +319,7 @@ function KovaAppShell() {
     count?: number;
   }> = [
     { id: 'workspace', label: 'Workspace', icon: MessageSquare, count: workspace.sessions.length },
+    { id: 'workflows', label: 'Workflow Studio', icon: GitBranch },
     { id: 'sales', label: 'Sales Agent', icon: Briefcase },
     { id: 'code', label: 'Code Studio', icon: Code2 },
     { id: 'terminal', label: 'Terminal', icon: Terminal },
@@ -340,6 +344,7 @@ function KovaAppShell() {
 
   const breadcrumbLabel: Record<ActiveView, string> = {
     workspace: 'Workspace',
+    workflows: 'Workflow Studio',
     code: 'Code Studio',
     terminal: 'Terminal',
     sales: 'Sales Agent',
@@ -363,6 +368,9 @@ function KovaAppShell() {
         createSession('New Autonomous Mission');
         setActiveArtifactId(null);
         setActiveView('workspace');
+        break;
+      case 'workflows':
+        setWorkflowCreateTrigger((n) => n + 1);
         break;
       case 'code':
         setCodeCreateTrigger((n) => n + 1);
@@ -400,6 +408,7 @@ function KovaAppShell() {
 
   const primaryActionLabel: Record<ActiveView, string> = {
     workspace: 'New Mission',
+    workflows: 'New Workflow',
     code: 'New Project',
     terminal: 'Clear Terminal',
     sales: 'Add Website Lead',
@@ -924,6 +933,15 @@ function KovaAppShell() {
                   approvedActionIds,
                 })
               }
+            />
+          )}
+
+          {activeView === 'workflows' && (
+            <WorkflowStudioView
+              llmConfig={llmConfig}
+              localLlmAuthToken={getLocalAuthToken() || undefined}
+              externalCreateTrigger={workflowCreateTrigger}
+              onOpenModelHub={() => setModelHubOpen(true)}
             />
           )}
 

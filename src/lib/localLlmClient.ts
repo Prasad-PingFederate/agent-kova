@@ -2836,5 +2836,70 @@ export async function runLocalSingleTestPitch(params: {
   return map.get('test-seller.local') ?? null;
 }
 
+/**
+ * Executes a single Workflow Studio LLM node or Prompt IDE variant against the user's Local LLM.
+ */
+export async function runLocalWorkflowPrompt(params: {
+  config: LlmRuntimeConfig;
+  authToken?: string;
+  systemPrompt?: string;
+  userPrompt: string;
+  temperature?: number;
+  maxTokens?: number;
+  timeoutMs?: number;
+}): Promise<{
+  text: string;
+  promptTokens: number;
+  outputTokens: number;
+  durationMs: number;
+  engineLabel: string;
+}> {
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), Math.min(Math.max(params.timeoutMs ?? 45_000, 5_000), 120_000));
+
+  try {
+    const messages: OpenAiChatMessage[] = [];
+    if (params.systemPrompt?.trim()) {
+      messages.push({ role: 'system', content: params.systemPrompt.trim() });
+    }
+    messages.push({ role: 'user', content: params.userPrompt.trim() });
+
+    const effectiveConfig: LlmRuntimeConfig =
+      typeof params.temperature === 'number' && Number.isFinite(params.temperature)
+        ? { ...params.config, temperature: Math.min(Math.max(params.temperature, 0), 1.5) }
+        : params.config;
+
+    const res = await callLocalChatCompletion({
+      config: effectiveConfig,
+      messages,
+      enableTools: false,
+      authToken: params.authToken,
+      signal: controller.signal,
+      maxTokens: params.maxTokens ?? 900,
+    });
+    clearTimeout(timeout);
+
+    const text = (res.text ?? '').trim();
+    const promptTokens =
+      res.promptTokens > 0
+        ? res.promptTokens
+        : estimateTextTokens(`${params.systemPrompt ?? ''}\n${params.userPrompt}`);
+    const outputTokens = res.outputTokens > 0 ? res.outputTokens : estimateTextTokens(text);
+
+    return {
+      text: text || '(Local model returned an empty response.)',
+      promptTokens,
+      outputTokens,
+      durationMs: Date.now() - startedAt,
+      engineLabel: `Local ${params.config.provider} · ${params.config.model || 'model'}`,
+    };
+  } catch (err) {
+    clearTimeout(timeout);
+    throw err;
+  }
+}
+
+
 
 

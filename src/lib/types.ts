@@ -12,6 +12,7 @@ export type ArtifactKind = 'markdown' | 'code' | 'table' | 'plan';
 
 export type WorkspaceView =
   | 'workspace'
+  | 'workflows'
   | 'code'
   | 'terminal'
   | 'sales'

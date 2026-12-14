@@ -1376,12 +1376,18 @@ var IGNORED_EMAIL_DOMAINS = /* @__PURE__ */ new Set([
   "sentry.io",
   "sentry.wixpress.com",
   "wixpress.com",
+  "wix.com",
+  "shopify.com",
+  "myshopify.com",
+  "wordpress.org",
   "w3.org",
   "schema.org",
   "googleapis.com",
   "gstatic.com",
   "cloudflare.com",
-  "github.com"
+  "github.com",
+  "jquery.com",
+  "fontawesome.com"
 ]);
 var IGNORED_EMAIL_LOCAL_PREFIXES = [
   "noreply",
@@ -1491,12 +1497,30 @@ function scoreBusinessEmail(email, sourceType, targetDomain) {
   }
   return score;
 }
+function decodeCloudflareEmailHex(hex) {
+  const clean = hex.trim();
+  if (clean.length < 6 || clean.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(clean)) {
+    return "";
+  }
+  const key = parseInt(clean.slice(0, 2), 16);
+  if (Number.isNaN(key)) return "";
+  let decoded = "";
+  for (let i = 2; i < clean.length; i += 2) {
+    const byte = parseInt(clean.slice(i, i + 2), 16);
+    if (Number.isNaN(byte)) return "";
+    decoded += String.fromCharCode(byte ^ key);
+  }
+  return decoded;
+}
+function decodeEmailEntities(text) {
+  return text.replace(/&#0*64;|&#x0*40;|&commat;|%40/gi, "@").replace(/&#0*46;|&#x0*2e;|%2e/gi, ".").replace(/&amp;/gi, "&");
+}
 function extractBusinessEmailsFromHtml(html, sourceUrl, targetDomain) {
   if (!html) return [];
   const normalizedTarget = targetDomain?.toLowerCase().replace(/^www\./, "");
   const found = /* @__PURE__ */ new Map();
   const register = (rawEmail, sourceType, label) => {
-    const email = sanitizeEmailAddress(rawEmail);
+    const email = sanitizeEmailAddress(decodeEmailEntities(rawEmail));
     if (!email) return;
     const [local = "", domain = ""] = email.split("@");
     if (IGNORED_EMAIL_DOMAINS.has(domain)) return;
@@ -1523,15 +1547,22 @@ function extractBusinessEmailsFromHtml(html, sourceUrl, targetDomain) {
     const anchorText = mm[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
     register(mm[1], "mailto", anchorText && !anchorText.includes("@") ? anchorText : void 0);
   }
-  const bareMailtoRegex = /mailto:([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,24})/gi;
+  const bareMailtoRegex = /mailto:([a-zA-Z0-9._%+-]+(?:@|%40|&#64;|&#x40;)[a-zA-Z0-9.-]+\.[a-zA-Z]{2,24})/gi;
   while ((mm = bareMailtoRegex.exec(html)) !== null) {
     register(mm[1], "mailto");
   }
-  const jsonLdEmailRegex = /"email"\s*:\s*"([^"]{3,200})"/gi;
+  const cfEmailRegex = /data-cfemail=["']([0-9a-fA-F]{6,200})["']/gi;
+  while ((mm = cfEmailRegex.exec(html)) !== null) {
+    const decoded = decodeCloudflareEmailHex(mm[1]);
+    if (decoded) register(decoded, "webpage", "Protected contact");
+  }
+  const jsonLdEmailRegex = /"(?:email|contactEmail|supportEmail|businessEmail|customerEmail)"\s*:\s*"([^"]{3,200})"/gi;
   while ((mm = jsonLdEmailRegex.exec(html)) !== null) {
     register(mm[1], "jsonld", "Structured contact");
   }
-  const visibleText = html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s*\[at\]\s*/gi, "@").replace(/\s*\(at\)\s*/gi, "@").replace(/\s*\[dot\]\s*/gi, ".").replace(/\s*\(dot\)\s*/gi, ".");
+  const visibleText = decodeEmailEntities(
+    html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")
+  ).replace(/\s+/g, " ").replace(/ ?\[at\] ?/gi, "@").replace(/ ?\(at\) ?/gi, "@").replace(/ ?\[dot\] ?/gi, ".").replace(/ ?\(dot\) ?/gi, ".");
   const textEmailRegex = /\b([a-zA-Z0-9._%+-]{1,64}@[a-zA-Z0-9.-]{1,180}\.[a-zA-Z]{2,24})\b/g;
   while ((mm = textEmailRegex.exec(visibleText)) !== null) {
     register(mm[1], "webpage");
@@ -1540,17 +1571,19 @@ function extractBusinessEmailsFromHtml(html, sourceUrl, targetDomain) {
     (a, b) => scoreBusinessEmail(b.email, b.sourceType, normalizedTarget) - scoreBusinessEmail(a.email, a.sourceType, normalizedTarget)
   ).slice(0, 12);
 }
+var NON_CONTACT_PATH_RE = /^\/(?:products?|collections?|categor(?:y|ies)|cart|checkout|account|login|register|signup|blogs?|news|articles?|search|tags?|wishlist|orders?|track(?:ing)?|cdn|assets)(\/|$)/i;
 function discoverContactSubpageUrls(html, baseUrl) {
   const baseCheck = validatePublicWebsiteUrl(baseUrl);
   if (!baseCheck.ok) return [];
   const baseOrigin = new URL(baseCheck.url).origin;
   const priorityKeywords = [
-    { re: /affiliate|partner|collab|influencer|brand[-_]?partner/i, score: 34 },
-    { re: /contact|reach[-_]?us/i, score: 30 },
-    { re: /wholesale|bulk|corporate|b2b|trade|distributor|reseller/i, score: 26 },
-    { re: /sales|demo|book|pricing|enterprise/i, score: 24 },
-    { re: /about|team|company|leadership|press|media/i, score: 16 },
-    { re: /support|help/i, score: 10 }
+    { re: /\b(?:affiliate|affiliates|partner|partners|partnership|partnerships|collab|collaborate|influencer|brand[-_]?partner)\b/i, score: 36 },
+    { re: /\b(?:contact|contact[-_]?us|reach[-_]?us|get[-_]?in[-_]?touch)\b/i, score: 32 },
+    { re: /\b(?:wholesale|bulk|corporate|corporate[-_]?gifting|b2b|trade|distributor|reseller)\b/i, score: 26 },
+    { re: /\b(?:sales|business|enquir\w*|inquir\w*)\b/i, score: 22 },
+    { re: /\b(?:about|about[-_]?us|team|company|leadership|press|media[-_]?kit)\b/i, score: 16 },
+    { re: /\b(?:support|help|customer[-_]?care)\b/i, score: 12 },
+    { re: /\/policies\/(?:contact-information|terms-of-service|privacy-policy|refund-policy)/i, score: 10 }
   ];
   const scored = /* @__PURE__ */ new Map();
   const anchorRegex = /<a\b[^>]*href=["']([^"'#][^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
@@ -1562,11 +1595,14 @@ function discoverContactSubpageUrls(html, baseUrl) {
     try {
       const resolved = new URL(rawHref, baseCheck.url);
       if (resolved.origin !== baseOrigin) continue;
-      if (resolved.pathname === "/" || /\.(pdf|png|jpg|svg|zip|mp4)$/i.test(resolved.pathname)) continue;
-      const cleanUrl = `${resolved.origin}${resolved.pathname.replace(/\/+$/, "")}`;
+      const pathname = resolved.pathname.replace(/\/+$/, "") || "/";
+      if (pathname === "/" || NON_CONTACT_PATH_RE.test(pathname) || /\.(pdf|png|jpg|jpeg|webp|svg|zip|mp4|xml|json)$/i.test(pathname)) {
+        continue;
+      }
+      const cleanUrl = `${resolved.origin}${pathname}`;
       let score = 0;
       for (const kw of priorityKeywords) {
-        if (kw.re.test(resolved.pathname) || kw.re.test(text)) {
+        if (kw.re.test(pathname) || kw.re.test(text)) {
           score += kw.score;
         }
       }
@@ -1576,11 +1612,11 @@ function discoverContactSubpageUrls(html, baseUrl) {
     } catch {
     }
   }
-  const results = Array.from(scored.entries()).sort((a, b) => b[1] - a[1]).map(([url]) => url).slice(0, 5);
+  const results = Array.from(scored.entries()).sort((a, b) => b[1] - a[1]).map(([url]) => url).slice(0, 6);
   if (!results.some((u) => /contact/i.test(u))) {
-    results.unshift(`${baseOrigin}/contact`);
+    results.push(`${baseOrigin}/contact`);
   }
-  return Array.from(new Set(results)).slice(0, 3);
+  return Array.from(new Set(results)).slice(0, 6);
 }
 function extractJsonFromModelText(rawText) {
   const trimmed = rawText.trim();
@@ -6410,6 +6446,170 @@ import { ThinkingLevel as ThinkingLevel4 } from "@google/genai";
 // server/salesEmailFinder.ts
 import dns3 from "node:dns/promises";
 import net3 from "node:net";
+
+// src/lib/salesAutopilotEngine.ts
+var BHARATBAZARO_SELLER_CATEGORIES = [
+  "Mid-level Indian D2C audio, earbuds & gadget brands selling on Amazon India",
+  "Mid-level Indian home & kitchen appliance brands selling on Amazon.in and Flipkart",
+  "Growing Indian smartwatch, mobile accessories & desk gadget brands on Amazon India",
+  "Mid-size Indian skincare, grooming & personal care D2C brands selling on Amazon India",
+  "Emerging Indian bags, travel gear, footwear & watch D2C brands on Amazon.in",
+  "Mid-level Indian fitness, nutrition & wellness D2C brands selling on Amazon India",
+  "Growing Indian home decor, lighting & smart home D2C brands on Amazon India"
+];
+var BHARATBAZARO_PARTNERSHIP_PRESET = {
+  enabled: true,
+  platformName: "BharatBazaro",
+  platformUrl: "https://www.bharatbazaro.com",
+  senderName: "Prasad",
+  senderRole: "Partnerships Team, BharatBazaro.com",
+  geography: "India",
+  valueProposition: "BharatBazaro.com is an Indian deals and product discovery platform connecting high-intent shoppers directly to verified Amazon.in, Flipkart, and D2C brand offers.",
+  partnershipOffer: "We feature your top products and direct Amazon.in / official store links on BharatBazaro.com at zero upfront cost\u2014driving real buyer clicks and incremental orders. In return, we look for your best-selling product links, any active deals or exclusive coupon codes, and an affiliate/commission collaboration so both sides grow together.",
+  bookingLink: "https://www.bharatbazaro.com",
+  dailyLimit: 5,
+  categories: [...BHARATBAZARO_SELLER_CATEGORIES],
+  autoSendOnSchedule: false,
+  dayCursor: 0
+};
+var BLOCKED_AUTOPILOT_PREFIXES = [
+  "noreply",
+  "no-reply",
+  "donotreply",
+  "do-not-reply",
+  "mailer-daemon",
+  "postmaster",
+  "abuse",
+  "privacy",
+  "legal",
+  "dmca",
+  "unsubscribe",
+  "security",
+  "grievance"
+];
+function clampDailyAutopilotLimit(raw, fallback = 5) {
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(1, Math.min(25, Math.round(num)));
+}
+function normalizeAutopilotConfig(raw) {
+  const base = BHARATBAZARO_PARTNERSHIP_PRESET;
+  const rawCategories = Array.isArray(raw?.categories) ? raw.categories.map((c) => String(c ?? "").trim().slice(0, 180)).filter(Boolean).slice(0, 20) : [];
+  const rawUrl = (raw?.platformUrl ?? base.platformUrl).trim();
+  const checkedUrl = validatePublicWebsiteUrl(rawUrl);
+  return {
+    enabled: raw?.enabled !== false,
+    platformName: (raw?.platformName ?? base.platformName).trim().slice(0, 100) || base.platformName,
+    platformUrl: checkedUrl.ok ? checkedUrl.url : base.platformUrl,
+    senderName: (raw?.senderName ?? base.senderName).trim().slice(0, 80) || base.senderName,
+    senderRole: (raw?.senderRole ?? base.senderRole).trim().slice(0, 100) || base.senderRole,
+    geography: (raw?.geography ?? base.geography).trim().slice(0, 80) || "India",
+    valueProposition: (raw?.valueProposition ?? base.valueProposition).trim().slice(0, 500) || base.valueProposition,
+    partnershipOffer: (raw?.partnershipOffer ?? base.partnershipOffer).trim().slice(0, 500) || base.partnershipOffer,
+    bookingLink: (raw?.bookingLink ?? checkedUrl.ok ? raw?.bookingLink ?? base.bookingLink : base.bookingLink).trim().slice(0, 240),
+    dailyLimit: clampDailyAutopilotLimit(raw?.dailyLimit, base.dailyLimit),
+    categories: rawCategories.length > 0 ? rawCategories : [...base.categories],
+    autoSendOnSchedule: raw?.autoSendOnSchedule === true,
+    lastRunDateIso: typeof raw?.lastRunDateIso === "string" ? raw.lastRunDateIso.slice(0, 32) : void 0,
+    dayCursor: typeof raw?.dayCursor === "number" && Number.isFinite(raw.dayCursor) && raw.dayCursor >= 0 ? Math.floor(raw.dayCursor) : 0
+  };
+}
+function pickDailyCategoryQuery(categories, dayIndex) {
+  const clean = categories.map((c) => c.trim()).filter(Boolean);
+  if (clean.length === 0) {
+    return BHARATBAZARO_SELLER_CATEGORIES[0];
+  }
+  const safeIdx = Math.abs(Math.floor(Number.isFinite(dayIndex) ? dayIndex : 0)) % clean.length;
+  return clean[safeIdx];
+}
+function isDeliverableSellerEmail(rawEmail) {
+  const clean = sanitizeEmailAddress(rawEmail);
+  if (!clean) return false;
+  const [local = ""] = clean.split("@");
+  if (BLOCKED_AUTOPILOT_PREFIXES.some((prefix) => local === prefix || local.startsWith(`${prefix}.`) || local.startsWith(`${prefix}-`))) {
+    return false;
+  }
+  return true;
+}
+function filterUnsentSellerCandidates(candidates, alreadyContactedEmails, alreadyContactedDomains, maxCount) {
+  const sentEmails = /* @__PURE__ */ new Set();
+  for (const e of alreadyContactedEmails) {
+    const clean = sanitizeEmailAddress(e);
+    if (clean) sentEmails.add(clean);
+  }
+  const sentDomains = /* @__PURE__ */ new Set();
+  for (const d of alreadyContactedDomains) {
+    const clean = d.trim().toLowerCase().replace(/^www\./, "");
+    if (clean) sentDomains.add(clean);
+  }
+  const seenEmailsInBatch = /* @__PURE__ */ new Set();
+  const seenDomainsInBatch = /* @__PURE__ */ new Set();
+  const eligible = [];
+  const skippedDuplicates = [];
+  const cap = clampDailyAutopilotLimit(maxCount, 5);
+  for (const item of candidates) {
+    const cleanDomain = item.domain.trim().toLowerCase().replace(/^www\./, "");
+    const cleanEmail = item.contactEmail ? sanitizeEmailAddress(item.contactEmail) : "";
+    if (cleanDomain && (sentDomains.has(cleanDomain) || seenDomainsInBatch.has(cleanDomain)) || cleanEmail && (sentEmails.has(cleanEmail) || seenEmailsInBatch.has(cleanEmail))) {
+      skippedDuplicates.push(item);
+      continue;
+    }
+    if (cleanEmail && !isDeliverableSellerEmail(cleanEmail)) {
+      continue;
+    }
+    if (eligible.length < cap) {
+      if (cleanDomain) seenDomainsInBatch.add(cleanDomain);
+      if (cleanEmail) seenEmailsInBatch.add(cleanEmail);
+      eligible.push({
+        ...item,
+        domain: cleanDomain,
+        contactEmail: cleanEmail || item.contactEmail
+      });
+    }
+  }
+  return { eligible, skippedDuplicates };
+}
+function buildFallbackSellerPartnershipEmail(params) {
+  const brand = params.sellerName.trim() || "your brand";
+  const focus = params.productFocus.trim() || "your products";
+  const platform = params.config.platformName.trim() || "BharatBazaro";
+  const url = params.config.platformUrl.trim() || "https://www.bharatbazaro.com";
+  const sender = params.config.senderName.trim() || "Prasad";
+  const role = params.config.senderRole.trim() || `Founder, ${platform}`;
+  const subject = `Feature ${brand} deals & Amazon links on ${platform} (zero upfront cost)`;
+  const body = [
+    `Hi ${brand} Team,`,
+    "",
+    `I came across ${brand} while reviewing fast-growing ${focus} brands selling in ${params.config.geography}, and your products are a great fit for our audience.`,
+    "",
+    `We run ${platform} (${url}), where Indian shoppers actively browse verified deals and top product picks. We would love to feature ${brand} on ${url} at zero upfront cost\u2014sending buyers straight to your Amazon.in or official store listings to drive extra sales for you.`,
+    "",
+    `To get started, could you share:`,
+    `1. Your top 3\u20135 Amazon.in or official store product links you want promoted`,
+    `2. Any live offers or an exclusive coupon code for ${platform} shoppers`,
+    `3. Whether you have an affiliate/commission program or partnerships contact we can coordinate with`,
+    "",
+    `Warm regards,`,
+    sender,
+    role,
+    url,
+    "",
+    `P.S. If brand partnerships aren't a priority right now, just reply "no thanks" and I won't follow up.`
+  ].join("\n");
+  return { subject, body };
+}
+
+// server/salesEmailFinder.ts
+var BROWSER_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+var D2C_CONTACT_AND_POLICY_PATHS = [
+  "/pages/contact-us",
+  "/pages/contact",
+  "/contact-us",
+  "/policies/contact-information",
+  "/policies/terms-of-service",
+  "/policies/privacy-policy",
+  "/policies/refund-policy"
+];
 async function assertPublicDnsHost(rawUrl) {
   const checked = validatePublicWebsiteUrl(rawUrl);
   if (!checked.ok) {
@@ -6437,8 +6637,52 @@ async function assertPublicDnsHost(rawUrl) {
   }
   return { url: checked.url, domain: checked.domain };
 }
-async function fetchPublicHtmlSafely(rawUrl, timeoutMs = 7e3) {
-  let currentUrl = (await assertPublicDnsHost(rawUrl)).url;
+async function readBoundedHtml(res, controller, maxStreamBytes = 25e5) {
+  if (!res.body) {
+    const text = await res.text();
+    return text.length > 7e5 ? `${text.slice(0, 35e4)}
+${text.slice(-35e4)}` : text;
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: false });
+  let totalBytes = 0;
+  let collected = "";
+  const abortPromise = new Promise((resolve) => {
+    if (controller.signal.aborted) {
+      resolve({ done: true, value: void 0 });
+      return;
+    }
+    controller.signal.addEventListener("abort", () => resolve({ done: true, value: void 0 }), {
+      once: true
+    });
+  });
+  try {
+    while (!controller.signal.aborted) {
+      const next = await Promise.race([reader.read(), abortPromise]);
+      if (next.done) break;
+      if (next.value) {
+        totalBytes += next.value.byteLength;
+        collected += decoder.decode(next.value, { stream: true });
+        if (totalBytes >= maxStreamBytes) {
+          controller.abort();
+          break;
+        }
+      }
+    }
+    collected += decoder.decode();
+  } catch {
+  } finally {
+    void reader.cancel().catch(() => {
+    });
+  }
+  if (collected.length > 7e5) {
+    return `${collected.slice(0, 35e4)}
+${collected.slice(-35e4)}`;
+  }
+  return collected;
+}
+async function fetchPublicHtmlSafely(rawUrl, timeoutMs = 6e3, skipDnsCheck = false) {
+  let currentUrl = skipDnsCheck ? rawUrl : (await assertPublicDnsHost(rawUrl)).url;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -6449,8 +6693,9 @@ async function fetchPublicHtmlSafely(rawUrl, timeoutMs = 7e3) {
         redirect: "manual",
         signal: controller.signal,
         headers: {
-          "User-Agent": "KovaSalesCrawler/1.0 (+https://www.agentkova.com)",
-          Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5"
+          "User-Agent": BROWSER_USER_AGENT,
+          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          "Accept-Language": "en-IN,en;q=0.9"
         }
       });
       if (res.status >= 300 && res.status < 400) {
@@ -6462,17 +6707,17 @@ async function fetchPublicHtmlSafely(rawUrl, timeoutMs = 7e3) {
       }
       break;
     }
-    clearTimeout(timer);
     if (!res || !res.ok) return null;
     const contentType = (res.headers.get("content-type") || "").toLowerCase();
     if (!contentType.includes("text/html") && !contentType.includes("application/xhtml") && !contentType.includes("text/plain")) {
       return null;
     }
-    const html = (await res.text()).slice(0, 5e5);
-    return { finalUrl: currentUrl, html };
+    const html = await readBoundedHtml(res, controller);
+    return html ? { finalUrl: currentUrl, html } : null;
   } catch {
-    clearTimeout(timer);
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 function extractReadableSnippet(html) {
@@ -6488,13 +6733,15 @@ function extractReadableSnippet(html) {
 async function crawlCompanyBusinessEmails(rawWebsiteUrl, options) {
   const safe = await assertPublicDnsHost(rawWebsiteUrl);
   const crawledPages = [];
+  const visitedNormalized = /* @__PURE__ */ new Set();
   const mergedMap = /* @__PURE__ */ new Map();
   let contactPageUrl;
   let siteSnippet = "";
-  const homeTimeoutMs = options?.homeTimeoutMs ?? 7500;
-  const subpageTimeoutMs = options?.subpageTimeoutMs ?? 6e3;
+  const homeTimeoutMs = options?.homeTimeoutMs ?? 5500;
+  const subpageTimeoutMs = options?.subpageTimeoutMs ?? 4e3;
   const maxSubpages = options?.maxSubpages ?? 3;
   const stopOnFirstEmail = options?.stopOnFirstEmail === true;
+  const normalizeKey = (u) => u.replace(/\/+$/, "").toLowerCase();
   const mergeList = (list) => {
     for (const item of list) {
       const prev = mergedMap.get(item.email);
@@ -6503,25 +6750,47 @@ async function crawlCompanyBusinessEmails(rawWebsiteUrl, options) {
       }
     }
   };
-  const home = await fetchPublicHtmlSafely(safe.url, homeTimeoutMs);
+  const hasDeliverableEmail = () => Array.from(mergedMap.values()).some((e) => isDeliverableSellerEmail(e.email));
+  const home = await fetchPublicHtmlSafely(safe.url, homeTimeoutMs, true);
+  let canonicalOrigin = new URL(safe.url).origin;
   if (home) {
+    canonicalOrigin = new URL(home.finalUrl).origin;
     crawledPages.push(home.finalUrl);
+    visitedNormalized.add(normalizeKey(home.finalUrl));
     siteSnippet = extractReadableSnippet(home.html);
     mergeList(extractBusinessEmailsFromHtml(home.html, home.finalUrl, safe.domain));
     const subpages = discoverContactSubpageUrls(home.html, home.finalUrl).slice(0, maxSubpages);
     contactPageUrl = subpages.find((u) => /contact/i.test(u)) || subpages[0];
-    if (!stopOnFirstEmail || mergedMap.size === 0) {
+    if (!stopOnFirstEmail || !hasDeliverableEmail()) {
+      const toFetch = subpages.filter((u) => !visitedNormalized.has(normalizeKey(u)));
+      toFetch.forEach((u) => visitedNormalized.add(normalizeKey(u)));
       const subResults = await Promise.all(
-        subpages.map((pageUrl) => fetchPublicHtmlSafely(pageUrl, subpageTimeoutMs))
+        toFetch.map((pageUrl) => fetchPublicHtmlSafely(pageUrl, subpageTimeoutMs, true))
       );
       for (const page of subResults) {
         if (!page) continue;
         crawledPages.push(page.finalUrl);
+        visitedNormalized.add(normalizeKey(page.finalUrl));
         if (!contactPageUrl && /contact/i.test(page.finalUrl)) {
           contactPageUrl = page.finalUrl;
         }
         mergeList(extractBusinessEmailsFromHtml(page.html, page.finalUrl, safe.domain));
       }
+    }
+  }
+  if (!hasDeliverableEmail()) {
+    const probeTimeout = Math.min(subpageTimeoutMs, 2600);
+    const fallbackUrls = D2C_CONTACT_AND_POLICY_PATHS.map((path4) => `${canonicalOrigin}${path4}`).filter((u) => !visitedNormalized.has(normalizeKey(u)));
+    const probeResults = await Promise.all(
+      fallbackUrls.map((pageUrl) => fetchPublicHtmlSafely(pageUrl, probeTimeout, true))
+    );
+    for (const page of probeResults) {
+      if (!page) continue;
+      crawledPages.push(page.finalUrl);
+      if (!contactPageUrl && /contact/i.test(page.finalUrl)) {
+        contactPageUrl = page.finalUrl;
+      }
+      mergeList(extractBusinessEmailsFromHtml(page.html, page.finalUrl, safe.domain));
     }
   }
   return {
@@ -8134,13 +8403,20 @@ async function sendSalesServerEmail(input) {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(formatBrevoApiError(data.message, response.status));
+      const formattedErr = formatBrevoApiError(data.message, response.status);
+      const isBrevoIpBlock = /unrecogni[sz]ed\s+ip\s+address|authori[sz]ed_ips/i.test(
+        data.message ?? ""
+      );
+      if (!(isBrevoIpBlock && env.resendApiKey)) {
+        throw new Error(formattedErr);
+      }
+    } else {
+      return {
+        id: data.messageId || `brevo_${Date.now()}`,
+        provider: "Brevo API",
+        from: effectiveFrom
+      };
     }
-    return {
-      id: data.messageId || `brevo_${Date.now()}`,
-      provider: "Brevo API",
-      from: effectiveFrom
-    };
   }
   if (env.resendApiKey && effectiveFrom) {
     const response = await fetch("https://api.resend.com/emails", {
@@ -8324,160 +8600,6 @@ async function syncSalesImapReplies(maxMessages = 25) {
 
 // server/salesAutopilotRunner.ts
 import { ThinkingLevel as ThinkingLevel5 } from "@google/genai";
-
-// src/lib/salesAutopilotEngine.ts
-var BHARATBAZARO_SELLER_CATEGORIES = [
-  "Mid-level Indian D2C audio, earbuds & gadget brands selling on Amazon India",
-  "Mid-level Indian home & kitchen appliance brands selling on Amazon.in and Flipkart",
-  "Growing Indian smartwatch, mobile accessories & desk gadget brands on Amazon India",
-  "Mid-size Indian skincare, grooming & personal care D2C brands selling on Amazon India",
-  "Emerging Indian bags, travel gear, footwear & watch D2C brands on Amazon.in",
-  "Mid-level Indian fitness, nutrition & wellness D2C brands selling on Amazon India",
-  "Growing Indian home decor, lighting & smart home D2C brands on Amazon India"
-];
-var BHARATBAZARO_PARTNERSHIP_PRESET = {
-  enabled: true,
-  platformName: "BharatBazaro",
-  platformUrl: "https://www.bharatbazaro.com",
-  senderName: "Prasad",
-  senderRole: "Partnerships Team, BharatBazaro.com",
-  geography: "India",
-  valueProposition: "BharatBazaro.com is an Indian deals and product discovery platform connecting high-intent shoppers directly to verified Amazon.in, Flipkart, and D2C brand offers.",
-  partnershipOffer: "We feature your top products and direct Amazon.in / official store links on BharatBazaro.com at zero upfront cost\u2014driving real buyer clicks and incremental orders. In return, we look for your best-selling product links, any active deals or exclusive coupon codes, and an affiliate/commission collaboration so both sides grow together.",
-  bookingLink: "https://www.bharatbazaro.com",
-  dailyLimit: 5,
-  categories: [...BHARATBAZARO_SELLER_CATEGORIES],
-  autoSendOnSchedule: false,
-  dayCursor: 0
-};
-var BLOCKED_AUTOPILOT_PREFIXES = [
-  "noreply",
-  "no-reply",
-  "donotreply",
-  "do-not-reply",
-  "mailer-daemon",
-  "postmaster",
-  "abuse",
-  "privacy",
-  "legal",
-  "dmca",
-  "unsubscribe",
-  "security",
-  "grievance"
-];
-function clampDailyAutopilotLimit(raw, fallback = 5) {
-  const num = Number(raw);
-  if (!Number.isFinite(num)) return fallback;
-  return Math.max(1, Math.min(25, Math.round(num)));
-}
-function normalizeAutopilotConfig(raw) {
-  const base = BHARATBAZARO_PARTNERSHIP_PRESET;
-  const rawCategories = Array.isArray(raw?.categories) ? raw.categories.map((c) => String(c ?? "").trim().slice(0, 180)).filter(Boolean).slice(0, 20) : [];
-  const rawUrl = (raw?.platformUrl ?? base.platformUrl).trim();
-  const checkedUrl = validatePublicWebsiteUrl(rawUrl);
-  return {
-    enabled: raw?.enabled !== false,
-    platformName: (raw?.platformName ?? base.platformName).trim().slice(0, 100) || base.platformName,
-    platformUrl: checkedUrl.ok ? checkedUrl.url : base.platformUrl,
-    senderName: (raw?.senderName ?? base.senderName).trim().slice(0, 80) || base.senderName,
-    senderRole: (raw?.senderRole ?? base.senderRole).trim().slice(0, 100) || base.senderRole,
-    geography: (raw?.geography ?? base.geography).trim().slice(0, 80) || "India",
-    valueProposition: (raw?.valueProposition ?? base.valueProposition).trim().slice(0, 500) || base.valueProposition,
-    partnershipOffer: (raw?.partnershipOffer ?? base.partnershipOffer).trim().slice(0, 500) || base.partnershipOffer,
-    bookingLink: (raw?.bookingLink ?? checkedUrl.ok ? raw?.bookingLink ?? base.bookingLink : base.bookingLink).trim().slice(0, 240),
-    dailyLimit: clampDailyAutopilotLimit(raw?.dailyLimit, base.dailyLimit),
-    categories: rawCategories.length > 0 ? rawCategories : [...base.categories],
-    autoSendOnSchedule: raw?.autoSendOnSchedule === true,
-    lastRunDateIso: typeof raw?.lastRunDateIso === "string" ? raw.lastRunDateIso.slice(0, 32) : void 0,
-    dayCursor: typeof raw?.dayCursor === "number" && Number.isFinite(raw.dayCursor) && raw.dayCursor >= 0 ? Math.floor(raw.dayCursor) : 0
-  };
-}
-function pickDailyCategoryQuery(categories, dayIndex) {
-  const clean = categories.map((c) => c.trim()).filter(Boolean);
-  if (clean.length === 0) {
-    return BHARATBAZARO_SELLER_CATEGORIES[0];
-  }
-  const safeIdx = Math.abs(Math.floor(Number.isFinite(dayIndex) ? dayIndex : 0)) % clean.length;
-  return clean[safeIdx];
-}
-function isDeliverableSellerEmail(rawEmail) {
-  const clean = sanitizeEmailAddress(rawEmail);
-  if (!clean) return false;
-  const [local = ""] = clean.split("@");
-  if (BLOCKED_AUTOPILOT_PREFIXES.some((prefix) => local === prefix || local.startsWith(`${prefix}.`) || local.startsWith(`${prefix}-`))) {
-    return false;
-  }
-  return true;
-}
-function filterUnsentSellerCandidates(candidates, alreadyContactedEmails, alreadyContactedDomains, maxCount) {
-  const sentEmails = /* @__PURE__ */ new Set();
-  for (const e of alreadyContactedEmails) {
-    const clean = sanitizeEmailAddress(e);
-    if (clean) sentEmails.add(clean);
-  }
-  const sentDomains = /* @__PURE__ */ new Set();
-  for (const d of alreadyContactedDomains) {
-    const clean = d.trim().toLowerCase().replace(/^www\./, "");
-    if (clean) sentDomains.add(clean);
-  }
-  const seenEmailsInBatch = /* @__PURE__ */ new Set();
-  const seenDomainsInBatch = /* @__PURE__ */ new Set();
-  const eligible = [];
-  const skippedDuplicates = [];
-  const cap = clampDailyAutopilotLimit(maxCount, 5);
-  for (const item of candidates) {
-    const cleanDomain = item.domain.trim().toLowerCase().replace(/^www\./, "");
-    const cleanEmail = item.contactEmail ? sanitizeEmailAddress(item.contactEmail) : "";
-    if (cleanDomain && (sentDomains.has(cleanDomain) || seenDomainsInBatch.has(cleanDomain)) || cleanEmail && (sentEmails.has(cleanEmail) || seenEmailsInBatch.has(cleanEmail))) {
-      skippedDuplicates.push(item);
-      continue;
-    }
-    if (cleanEmail && !isDeliverableSellerEmail(cleanEmail)) {
-      continue;
-    }
-    if (eligible.length < cap) {
-      if (cleanDomain) seenDomainsInBatch.add(cleanDomain);
-      if (cleanEmail) seenEmailsInBatch.add(cleanEmail);
-      eligible.push({
-        ...item,
-        domain: cleanDomain,
-        contactEmail: cleanEmail || item.contactEmail
-      });
-    }
-  }
-  return { eligible, skippedDuplicates };
-}
-function buildFallbackSellerPartnershipEmail(params) {
-  const brand = params.sellerName.trim() || "your brand";
-  const focus = params.productFocus.trim() || "your products";
-  const platform = params.config.platformName.trim() || "BharatBazaro";
-  const url = params.config.platformUrl.trim() || "https://www.bharatbazaro.com";
-  const sender = params.config.senderName.trim() || "Prasad";
-  const role = params.config.senderRole.trim() || `Founder, ${platform}`;
-  const subject = `Feature ${brand} deals & Amazon links on ${platform} (zero upfront cost)`;
-  const body = [
-    `Hi ${brand} Team,`,
-    "",
-    `I came across ${brand} while reviewing fast-growing ${focus} brands selling in ${params.config.geography}, and your products are a great fit for our audience.`,
-    "",
-    `We run ${platform} (${url}), where Indian shoppers actively browse verified deals and top product picks. We would love to feature ${brand} on ${url} at zero upfront cost\u2014sending buyers straight to your Amazon.in or official store listings to drive extra sales for you.`,
-    "",
-    `To get started, could you share:`,
-    `1. Your top 3\u20135 Amazon.in or official store product links you want promoted`,
-    `2. Any live offers or an exclusive coupon code for ${platform} shoppers`,
-    `3. Whether you have an affiliate/commission program or partnerships contact we can coordinate with`,
-    "",
-    `Warm regards,`,
-    sender,
-    role,
-    url,
-    "",
-    `P.S. If brand partnerships aren't a priority right now, just reply "no thanks" and I won't follow up.`
-  ].join("\n");
-  return { subject, body };
-}
-
-// server/salesAutopilotRunner.ts
 var NON_SELLER_DOMAINS = /* @__PURE__ */ new Set([
   "amazon.in",
   "amazon.com",
@@ -8503,7 +8625,33 @@ var NON_SELLER_DOMAINS = /* @__PURE__ */ new Set([
   "forbes.com",
   "economictimes.indiatimes.com",
   "yourstory.com",
-  "inc42.com"
+  "inc42.com",
+  // Global conglomerates that use closed ticket forms instead of public D2C partnership emails
+  "apple.com",
+  "beatsbydre.com",
+  "bose.com",
+  "jbl.com",
+  "jabra.com",
+  "logitech.com",
+  "logitechindia.com",
+  "sony.com",
+  "sony.co.in",
+  "samsung.com",
+  "lg.com",
+  "philips.com",
+  "philips.co.in",
+  "sennheiser.com",
+  "skullcandy.com",
+  "nike.com",
+  "adidas.com",
+  "puma.com",
+  "hp.com",
+  "dell.com",
+  "lenovo.com",
+  "canon.com",
+  "nikon.com",
+  "microsoft.com",
+  "google.com"
 ]);
 var processContactedEmails = /* @__PURE__ */ new Set();
 var processContactedDomains = /* @__PURE__ */ new Set();
@@ -8775,9 +8923,9 @@ async function runDailySellerAutopilotBatch(input) {
       const crawlPromise = (async () => {
         try {
           const crawl = await crawlCompanyBusinessEmails(seller.websiteUrl, {
-            homeTimeoutMs: 2600,
-            subpageTimeoutMs: 1800,
-            maxSubpages: 1,
+            homeTimeoutMs: 3200,
+            subpageTimeoutMs: 2400,
+            maxSubpages: 3,
             stopOnFirstEmail: true
           });
           const deliverable = crawl.emails.find((e) => isDeliverableSellerEmail(e.email));
@@ -8798,7 +8946,7 @@ async function runDailySellerAutopilotBatch(input) {
         }
       })();
       const timeoutPromise = new Promise(
-        (resolve) => setTimeout(() => resolve(fallbackResult), 4500)
+        (resolve) => setTimeout(() => resolve(fallbackResult), 7e3)
       );
       return Promise.race([crawlPromise, timeoutPromise]);
     })
@@ -9146,7 +9294,33 @@ var EXCLUDED_MARKETPLACE_DOMAINS = /* @__PURE__ */ new Set([
   "forbes.com",
   "economictimes.indiatimes.com",
   "yourstory.com",
-  "inc42.com"
+  "inc42.com",
+  // Global conglomerates that use closed ticket forms instead of public D2C partnership emails
+  "apple.com",
+  "beatsbydre.com",
+  "bose.com",
+  "jbl.com",
+  "jabra.com",
+  "logitech.com",
+  "logitechindia.com",
+  "sony.com",
+  "sony.co.in",
+  "samsung.com",
+  "lg.com",
+  "philips.com",
+  "philips.co.in",
+  "sennheiser.com",
+  "skullcandy.com",
+  "nike.com",
+  "adidas.com",
+  "puma.com",
+  "hp.com",
+  "dell.com",
+  "lenovo.com",
+  "canon.com",
+  "nikon.com",
+  "microsoft.com",
+  "google.com"
 ]);
 async function withResearchDeadline(promise, ms, label) {
   let timer;
@@ -9444,9 +9618,9 @@ async function runCompleteSellerResearch(input) {
       const crawlWork = (async () => {
         try {
           const crawl = await crawlCompanyBusinessEmails(company.websiteUrl, {
-            homeTimeoutMs: 2600,
-            subpageTimeoutMs: 1800,
-            maxSubpages: 2,
+            homeTimeoutMs: 3200,
+            subpageTimeoutMs: 2400,
+            maxSubpages: 3,
             stopOnFirstEmail: true
           });
           const mergedCandidates = [
@@ -9468,7 +9642,7 @@ async function runCompleteSellerResearch(input) {
         }
       })();
       const timeoutGuard = new Promise(
-        (resolve) => setTimeout(() => resolve(fallback), 5e3)
+        (resolve) => setTimeout(() => resolve(fallback), 7e3)
       );
       return Promise.race([crawlWork, timeoutGuard]);
     })
@@ -11594,6 +11768,815 @@ function buildDeterministicCompactionSummary(params) {
   return lines.join("\n");
 }
 
+// src/lib/workflowEngine.ts
+var NODE_TYPE_META = {
+  start: {
+    label: "Start Inputs",
+    shortLabel: "START",
+    description: "Entry variables passed into the workflow graph.",
+    accentText: "text-blue-700 dark:text-blue-400",
+    accentDot: "bg-blue-600 dark:bg-blue-400",
+    outputVars: ["(each configured input key)"]
+  },
+  knowledge: {
+    label: "Knowledge Retrieval",
+    shortLabel: "RAG",
+    description: "Hybrid BM25 + semantic top-K search over a Knowledge Base dataset.",
+    accentText: "text-emerald-700 dark:text-emerald-400",
+    accentDot: "bg-emerald-600 dark:bg-emerald-400",
+    outputVars: ["context", "top_match", "match_count", "citations"]
+  },
+  http: {
+    label: "HTTP Fetch",
+    shortLabel: "HTTP",
+    description: "Fetch and extract clean text from a public https:// URL.",
+    accentText: "text-sky-700 dark:text-sky-400",
+    accentDot: "bg-sky-600 dark:bg-sky-400",
+    outputVars: ["body", "title", "url"]
+  },
+  llm: {
+    label: "LLM Reasoning",
+    shortLabel: "LLM",
+    description: "Run a prompt on Local Ollama or Gemini Cloud with variable injection.",
+    accentText: "text-indigo-700 dark:text-indigo-400",
+    accentDot: "bg-indigo-600 dark:bg-indigo-400",
+    outputVars: ["text", "engine"]
+  },
+  ifelse: {
+    label: "IF / ELSE Branch",
+    shortLabel: "BRANCH",
+    description: "Route execution to True or False downstream nodes deterministically.",
+    accentText: "text-amber-700 dark:text-amber-400",
+    accentDot: "bg-amber-600 dark:bg-amber-400",
+    outputVars: ["matched", "branch", "evaluated"]
+  },
+  transform: {
+    label: "Safe Transform",
+    shortLabel: "DATA",
+    description: "Deterministic JSON path, regex, math, or text processing (zero eval).",
+    accentText: "text-violet-700 dark:text-violet-400",
+    accentDot: "bg-violet-600 dark:bg-violet-400",
+    outputVars: ["result", "count"]
+  },
+  template: {
+    label: "Template Builder",
+    shortLabel: "TMPL",
+    description: "Compose structured Markdown, JSON, or email drafts from upstream outputs.",
+    accentText: "text-teal-700 dark:text-teal-400",
+    accentDot: "bg-teal-600 dark:bg-teal-400",
+    outputVars: ["output"]
+  },
+  output: {
+    label: "Final Output",
+    shortLabel: "END",
+    description: "Collects the final deliverable returned by the workflow or API.",
+    accentText: "text-slate-700 dark:text-slate-300",
+    accentDot: "bg-slate-600 dark:bg-slate-400",
+    outputVars: ["answer"]
+  }
+};
+function createWorkflowId(prefix) {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+function lookupPathInPool(ref, pool) {
+  const cleaned = ref.trim();
+  if (!cleaned) return "";
+  const parts = cleaned.split(".").filter(Boolean);
+  if (parts.length >= 2) {
+    const [nodeId, ...rest] = parts;
+    const nodeScope = pool[nodeId];
+    if (nodeScope && typeof nodeScope === "object") {
+      let cursor = nodeScope;
+      for (const segment of rest) {
+        if (cursor && typeof cursor === "object" && segment in cursor) {
+          cursor = cursor[segment];
+        } else {
+          return "";
+        }
+      }
+      return cursor;
+    }
+  }
+  if (pool.start && cleaned in pool.start) {
+    return pool.start[cleaned];
+  }
+  for (const scope of Object.values(pool)) {
+    if (scope && typeof scope === "object" && cleaned in scope) {
+      return scope[cleaned];
+    }
+  }
+  return "";
+}
+function stringifyPoolValue(val) {
+  if (val === null || val === void 0) return "";
+  if (typeof val === "string") return val;
+  if (typeof val === "number" || typeof val === "boolean") return String(val);
+  try {
+    return JSON.stringify(val, null, 2);
+  } catch {
+    return String(val);
+  }
+}
+function resolveWorkflowTemplate(template, pool) {
+  if (!template) return "";
+  const afterDify = template.replace(/\{\{#\s*([a-zA-Z0-9_.-]+)\s*#\}\}/g, (_match, ref) => {
+    return stringifyPoolValue(lookupPathInPool(ref, pool));
+  });
+  return afterDify.replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_match, ref) => {
+    return stringifyPoolValue(lookupPathInPool(ref, pool));
+  });
+}
+function evaluateBranchCondition(params) {
+  const left = (params.left ?? "").trim();
+  const right = (params.right ?? "").trim();
+  const leftLower = left.toLowerCase();
+  const rightLower = right.toLowerCase();
+  switch (params.operator) {
+    case "contains":
+      return rightLower.length > 0 && leftLower.includes(rightLower);
+    case "not_contains":
+      return rightLower.length === 0 || !leftLower.includes(rightLower);
+    case "equals":
+      return leftLower === rightLower;
+    case "not_equals":
+      return leftLower !== rightLower;
+    case "is_empty":
+      return left.length === 0;
+    case "is_not_empty":
+      return left.length > 0;
+    case "gt": {
+      const a = Number(left.replace(/,/g, ""));
+      const b = Number(right.replace(/,/g, ""));
+      return Number.isFinite(a) && Number.isFinite(b) && a > b;
+    }
+    case "lt": {
+      const a = Number(left.replace(/,/g, ""));
+      const b = Number(right.replace(/,/g, ""));
+      return Number.isFinite(a) && Number.isFinite(b) && a < b;
+    }
+    case "regex": {
+      if (!right || right.length > 160) return false;
+      try {
+        const re = new RegExp(right, "i");
+        return re.test(left.slice(0, 8e3));
+      } catch {
+        return false;
+      }
+    }
+    default:
+      return false;
+  }
+}
+function runSafeTransform(params) {
+  const raw = params.input ?? "";
+  const expr = (params.expression ?? "").trim();
+  switch (params.operation) {
+    case "trim": {
+      const cleaned = raw.replace(/\s+/g, " ").trim();
+      return { result: cleaned, count: cleaned.length };
+    }
+    case "uppercase": {
+      const out = raw.toUpperCase();
+      return { result: out, count: out.length };
+    }
+    case "lowercase": {
+      const out = raw.toLowerCase();
+      return { result: out, count: out.length };
+    }
+    case "word_count": {
+      const words = raw.trim().split(/\s+/).filter(Boolean);
+      return { result: String(words.length), count: words.length };
+    }
+    case "split_lines": {
+      const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      return { result: JSON.stringify(lines, null, 2), count: lines.length };
+    }
+    case "bullet_list": {
+      const items = raw.split(/\r?\n|,|;/).map((s) => s.replace(/^[-*•\d.)\s]+/, "").trim()).filter(Boolean);
+      const formatted = items.map((item) => `- ${item}`).join("\n");
+      return { result: formatted, count: items.length };
+    }
+    case "regex_extract": {
+      if (!expr || expr.length > 160) {
+        return { result: "", count: 0 };
+      }
+      try {
+        const re = new RegExp(expr, "gi");
+        const matches = [];
+        const slice = raw.slice(0, 2e4);
+        let m;
+        let safety = 0;
+        while ((m = re.exec(slice)) !== null && safety < 200) {
+          safety++;
+          matches.push(m[1] ?? m[0]);
+          if (m.index === re.lastIndex) re.lastIndex++;
+        }
+        const unique = Array.from(new Set(matches));
+        return { result: unique.join(", "), count: unique.length };
+      } catch {
+        return { result: "Invalid regular expression pattern", count: 0 };
+      }
+    }
+    case "extract_json_path": {
+      try {
+        const parsed = JSON.parse(raw);
+        if (!expr) {
+          return { result: JSON.stringify(parsed, null, 2), count: 1 };
+        }
+        const segments = expr.replace(/^\$\.?/, "").split(".").filter(Boolean);
+        let cursor = parsed;
+        for (const seg of segments) {
+          if (Array.isArray(cursor)) {
+            const idx = Number(seg);
+            cursor = Number.isInteger(idx) ? cursor[idx] : void 0;
+          } else if (cursor && typeof cursor === "object") {
+            cursor = cursor[seg];
+          } else {
+            cursor = void 0;
+            break;
+          }
+        }
+        if (cursor === void 0) return { result: "", count: 0 };
+        const str = typeof cursor === "string" ? cursor : JSON.stringify(cursor);
+        return { result: str, count: Array.isArray(cursor) ? cursor.length : 1 };
+      } catch {
+        return { result: "", count: 0 };
+      }
+    }
+    case "math_eval": {
+      const targetExpr = expr || raw;
+      const evaluated = evaluateExpression(targetExpr);
+      return { result: evaluated.formatted, count: Number.isFinite(evaluated.value) ? 1 : 0 };
+    }
+    default:
+      return { result: raw, count: raw.length };
+  }
+}
+var STOP_WORDS = /* @__PURE__ */ new Set([
+  "to",
+  "of",
+  "in",
+  "on",
+  "at",
+  "by",
+  "as",
+  "is",
+  "it",
+  "or",
+  "be",
+  "an",
+  "we",
+  "do",
+  "if",
+  "my",
+  "so",
+  "up",
+  "no",
+  "us",
+  "the",
+  "and",
+  "for",
+  "with",
+  "that",
+  "this",
+  "from",
+  "your",
+  "have",
+  "will",
+  "are",
+  "was",
+  "were",
+  "can",
+  "how",
+  "what",
+  "when",
+  "where",
+  "why",
+  "into",
+  "about",
+  "our",
+  "their",
+  "they",
+  "you",
+  "not",
+  "but",
+  "all",
+  "any",
+  "has",
+  "had",
+  "its",
+  "per",
+  "via",
+  "use"
+]);
+function tokenizeSearchText(text) {
+  return text.toLowerCase().replace(/[^a-z0-9\s-]/g, " ").split(/\s+/).map((t) => t.replace(/^-+|-+$/g, "")).filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
+}
+function searchKnowledgeDataset(dataset, query, options) {
+  if (!dataset || !query.trim()) {
+    return { matches: [], contextBlock: "", citations: "" };
+  }
+  const topK = Math.min(Math.max(Math.round(options?.topK ?? 3), 1), 12);
+  const minScore = Math.min(Math.max(options?.minScore ?? 0.08, 0), 0.95);
+  const chunks = [];
+  for (const doc of dataset.documents) {
+    for (const chunk of doc.chunks) {
+      if (chunk.enabled && chunk.content.trim()) {
+        chunks.push(chunk);
+      }
+    }
+  }
+  if (chunks.length === 0) {
+    return { matches: [], contextBlock: "", citations: "" };
+  }
+  const queryTokens = tokenizeSearchText(query);
+  const queryLower = query.toLowerCase().trim();
+  if (queryTokens.length === 0) {
+    return { matches: [], contextBlock: "", citations: "" };
+  }
+  const chunkTokensList = chunks.map((c) => tokenizeSearchText(`${c.documentTitle} ${c.content}`));
+  const avgLen = chunkTokensList.reduce((acc, toks) => acc + toks.length, 0) / Math.max(1, chunks.length);
+  const docFreq = /* @__PURE__ */ new Map();
+  for (const toks of chunkTokensList) {
+    const unique = new Set(toks);
+    for (const tok of unique) {
+      docFreq.set(tok, (docFreq.get(tok) ?? 0) + 1);
+    }
+  }
+  const queryBigrams = [];
+  for (let i = 0; i < queryTokens.length - 1; i++) {
+    queryBigrams.push(`${queryTokens[i]} ${queryTokens[i + 1]}`);
+  }
+  const k1 = 1.4;
+  const b = 0.65;
+  const N = chunks.length;
+  const rawScored = [];
+  for (let idx = 0; idx < chunks.length; idx++) {
+    const chunk = chunks[idx];
+    const toks = chunkTokensList[idx];
+    const docLen = Math.max(1, toks.length);
+    const termFreq = /* @__PURE__ */ new Map();
+    for (const t of toks) {
+      termFreq.set(t, (termFreq.get(t) ?? 0) + 1);
+    }
+    let bm25 = 0;
+    const matched = /* @__PURE__ */ new Set();
+    for (const qTok of queryTokens) {
+      let tf = termFreq.get(qTok) ?? 0;
+      let prefixBonus = 0;
+      if (tf === 0 && qTok.length >= 4) {
+        for (const [docTok, count] of termFreq.entries()) {
+          if (docTok.startsWith(qTok.slice(0, 4)) || qTok.startsWith(docTok.slice(0, 4))) {
+            prefixBonus += 0.55 * Math.min(count, 2);
+            matched.add(docTok);
+          }
+        }
+      } else if (tf > 0) {
+        matched.add(qTok);
+      }
+      if (tf > 0 || prefixBonus > 0) {
+        const df = docFreq.get(qTok) ?? 1;
+        const idf = Math.log(1 + (N - df + 0.5) / (df + 0.5));
+        const effectiveTf = tf + prefixBonus;
+        bm25 += idf * (effectiveTf * (k1 + 1) / (effectiveTf + k1 * (1 - b + b * docLen / avgLen)));
+      }
+    }
+    const coverage = matched.size / Math.max(1, new Set(queryTokens).size);
+    const contentLower = `${chunk.documentTitle} ${chunk.content}`.toLowerCase();
+    let phraseBoost = 0;
+    if (queryLower.length >= 4 && contentLower.includes(queryLower)) {
+      phraseBoost += 0.35;
+    }
+    for (const bg of queryBigrams) {
+      if (contentLower.includes(bg)) {
+        phraseBoost += 0.15;
+      }
+    }
+    const combined = bm25 > 0 ? bm25 * 0.65 + coverage * 1.15 + phraseBoost : 0;
+    if (combined > 0) {
+      rawScored.push({
+        chunk,
+        rawScore: combined,
+        matchedTerms: Array.from(matched)
+      });
+    }
+  }
+  if (rawScored.length === 0) {
+    return { matches: [], contextBlock: "", citations: "" };
+  }
+  rawScored.sort((a, bItem) => bItem.rawScore - a.rawScore);
+  const maxRaw = Math.max(rawScored[0].rawScore, 1.4);
+  const matches = rawScored.map((item) => {
+    const normalizedScore = Math.min(0.99, Math.round(item.rawScore / maxRaw * 100) / 100);
+    return {
+      chunkId: item.chunk.id,
+      documentId: item.chunk.documentId,
+      documentTitle: item.chunk.documentTitle,
+      chunkIndex: item.chunk.index + 1,
+      content: item.chunk.content,
+      score: normalizedScore,
+      matchedTerms: item.matchedTerms
+    };
+  }).filter((m) => m.score >= minScore).slice(0, topK);
+  const contextBlock = matches.map(
+    (m, i) => `[${i + 1}] ${m.documentTitle} (Chunk #${m.chunkIndex}, Relevance ${Math.round(m.score * 100)}%)
+${m.content}`
+  ).join("\n\n---\n\n");
+  const citations = matches.map((m, i) => `[${i + 1}] ${m.documentTitle} #${m.chunkIndex} (${Math.round(m.score * 100)}%)`).join(" \xB7 ");
+  return { matches, contextBlock, citations };
+}
+function getTopologicalOrder(nodes, edges) {
+  const nodeMap = /* @__PURE__ */ new Map();
+  const inDegree = /* @__PURE__ */ new Map();
+  const adj = /* @__PURE__ */ new Map();
+  for (const node of nodes) {
+    nodeMap.set(node.id, node);
+    inDegree.set(node.id, 0);
+    adj.set(node.id, []);
+  }
+  for (const edge of edges) {
+    if (!nodeMap.has(edge.source) || !nodeMap.has(edge.target)) continue;
+    adj.get(edge.source).push(edge.target);
+    inDegree.set(edge.target, (inDegree.get(edge.target) ?? 0) + 1);
+  }
+  const queue = nodes.filter((n) => (inDegree.get(n.id) ?? 0) === 0).sort((a, b) => a.x - b.x || a.y - b.y);
+  const order = [];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    order.push(current);
+    const neighbors = adj.get(current.id) ?? [];
+    for (const nextId of neighbors) {
+      const nextDeg = (inDegree.get(nextId) ?? 1) - 1;
+      inDegree.set(nextId, nextDeg);
+      if (nextDeg === 0) {
+        const nextNode = nodeMap.get(nextId);
+        if (nextNode) {
+          queue.push(nextNode);
+          queue.sort((a, b) => a.x - b.x || a.y - b.y);
+        }
+      }
+    }
+  }
+  return {
+    order,
+    hasCycle: order.length !== nodes.length
+  };
+}
+async function executeWorkflowGraph(params) {
+  const startedAtMs = Date.now();
+  const startedAt = new Date(startedAtMs).toISOString();
+  const runId = createWorkflowId("wfrun");
+  const { workflow, inputs } = params;
+  const datasets = params.datasets ?? [];
+  const handlers = params.handlers ?? {};
+  const { order, hasCycle } = getTopologicalOrder(workflow.nodes, workflow.edges);
+  if (hasCycle) {
+    const completedAt2 = (/* @__PURE__ */ new Date()).toISOString();
+    return {
+      runId,
+      workflowId: workflow.id,
+      workflowName: workflow.name,
+      status: "failed",
+      startedAt,
+      completedAt: completedAt2,
+      totalDurationMs: Date.now() - startedAtMs,
+      inputs,
+      finalOutput: "Workflow graph contains a cycle. Remove circular edges before running.",
+      nodeTraces: [],
+      variablePool: {},
+      engineSummary: "Validation Error"
+    };
+  }
+  const incomingByNode = /* @__PURE__ */ new Map();
+  const outgoingByNode = /* @__PURE__ */ new Map();
+  for (const n of workflow.nodes) {
+    incomingByNode.set(n.id, []);
+    outgoingByNode.set(n.id, []);
+  }
+  for (const e of workflow.edges) {
+    incomingByNode.get(e.target)?.push(e);
+    outgoingByNode.get(e.source)?.push(e);
+  }
+  const activeEdgeIds = /* @__PURE__ */ new Set();
+  const variablePool = {};
+  const nodeTraces = [];
+  const enginesUsed = /* @__PURE__ */ new Set();
+  let finalOutput = "";
+  let failed = false;
+  for (const node of order) {
+    const incoming = incomingByNode.get(node.id) ?? [];
+    if (incoming.length > 0 && !incoming.some((e) => activeEdgeIds.has(e.id))) {
+      const skippedTrace = {
+        nodeId: node.id,
+        nodeType: node.type,
+        title: node.title,
+        status: "skipped",
+        startedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        durationMs: 0,
+        summary: "Skipped (inactive conditional branch)"
+      };
+      nodeTraces.push(skippedTrace);
+      handlers.onNodeProgress?.(skippedTrace);
+      continue;
+    }
+    const nodeStartMs = Date.now();
+    const nodeStartedAt = new Date(nodeStartMs).toISOString();
+    handlers.onNodeProgress?.({
+      nodeId: node.id,
+      nodeType: node.type,
+      title: node.title,
+      status: "running",
+      startedAt: nodeStartedAt,
+      durationMs: 0,
+      summary: "Executing\u2026"
+    });
+    try {
+      let outputs = {};
+      let resolvedInputs = {};
+      let summary = "";
+      let engineUsed;
+      let activeHandle = "all";
+      if (node.type === "start") {
+        const fields = node.config.inputs ?? [];
+        const startValues = { ...inputs };
+        for (const f of fields) {
+          if (startValues[f.key] === void 0 || startValues[f.key] === "") {
+            startValues[f.key] = f.defaultValue ?? "";
+          }
+        }
+        resolvedInputs = startValues;
+        outputs = startValues;
+        variablePool.start = startValues;
+        summary = `${Object.keys(startValues).length} input variable${Object.keys(startValues).length === 1 ? "" : "s"} loaded`;
+      } else if (node.type === "knowledge") {
+        const query = resolveWorkflowTemplate(node.config.queryTemplate ?? "", variablePool);
+        const dataset = datasets.find((d) => d.id === node.config.datasetId) ?? datasets[0];
+        const rag = searchKnowledgeDataset(dataset, query, {
+          topK: node.config.topK ?? 3,
+          minScore: node.config.minScore ?? 0.08
+        });
+        resolvedInputs = {
+          dataset: dataset?.name ?? "None",
+          query,
+          topK: node.config.topK ?? 3
+        };
+        outputs = {
+          context: rag.contextBlock || "No matching knowledge chunks found.",
+          top_match: rag.matches[0]?.content ?? "",
+          match_count: rag.matches.length,
+          citations: rag.citations || "No citations",
+          matches: rag.matches
+        };
+        engineUsed = "Hybrid BM25 RAG";
+        enginesUsed.add(engineUsed);
+        summary = `Retrieved ${rag.matches.length} chunk${rag.matches.length === 1 ? "" : "s"} from ${dataset?.name ?? "Knowledge Base"}`;
+      } else if (node.type === "http") {
+        const url = resolveWorkflowTemplate(node.config.urlTemplate ?? "", variablePool).trim();
+        const maxChars = Math.min(Math.max(node.config.maxChars ?? 3e3, 300), 12e3);
+        resolvedInputs = { url, method: "GET", maxChars };
+        if (!url) {
+          throw new Error("HTTP Fetch node requires a resolved https:// URL.");
+        }
+        if (!handlers.fetchUrlStep) {
+          throw new Error("HTTP Fetch runtime handler is not connected.");
+        }
+        const fetched = await handlers.fetchUrlStep({ node, url, maxChars });
+        outputs = {
+          url: fetched.url,
+          title: fetched.title,
+          body: fetched.text.slice(0, maxChars),
+          status: fetched.status ?? 200
+        };
+        engineUsed = "SSRF-Safe Web Fetch";
+        enginesUsed.add(engineUsed);
+        summary = `Fetched ${fetched.title || fetched.url} (${String(outputs.body).length} chars)`;
+      } else if (node.type === "llm") {
+        const systemPrompt = resolveWorkflowTemplate(node.config.systemPrompt ?? "", variablePool);
+        const userPrompt = resolveWorkflowTemplate(node.config.userPrompt ?? "", variablePool);
+        const temperature = node.config.temperature ?? 0.35;
+        const maxTokens = node.config.maxTokens ?? 900;
+        const engineOverride = node.config.engineOverride ?? "auto";
+        resolvedInputs = { systemPrompt, userPrompt, temperature, maxTokens, engineOverride };
+        if (!userPrompt.trim()) {
+          throw new Error("LLM node user prompt resolved to empty text.");
+        }
+        if (!handlers.runLlmStep) {
+          throw new Error("LLM runtime handler is not connected.");
+        }
+        const llmRes = await handlers.runLlmStep({
+          node,
+          systemPrompt,
+          userPrompt,
+          temperature,
+          maxTokens,
+          engineOverride
+        });
+        outputs = {
+          text: llmRes.text,
+          engine: llmRes.engineLabel,
+          prompt_tokens: llmRes.promptTokens ?? 0,
+          output_tokens: llmRes.outputTokens ?? 0
+        };
+        engineUsed = llmRes.engineLabel;
+        enginesUsed.add(engineUsed);
+        summary = `${llmRes.engineLabel} \xB7 ${llmRes.text.length} chars`;
+      } else if (node.type === "ifelse") {
+        const left = resolveWorkflowTemplate(node.config.leftTemplate ?? "", variablePool);
+        const operator = node.config.operator ?? "contains";
+        const right = resolveWorkflowTemplate(node.config.rightValue ?? "", variablePool);
+        const matched = evaluateBranchCondition({ left, operator, right });
+        activeHandle = matched ? "true" : "false";
+        resolvedInputs = { left, operator, right };
+        outputs = {
+          matched,
+          branch: activeHandle,
+          evaluated: `${left.slice(0, 60)} ${operator} ${right.slice(0, 40)}`
+        };
+        engineUsed = "Deterministic Branch";
+        summary = `Routed to ${matched ? "TRUE" : "FALSE"} branch`;
+      } else if (node.type === "transform") {
+        const operation = node.config.operation ?? "trim";
+        const input = resolveWorkflowTemplate(node.config.inputTemplate ?? "", variablePool);
+        const expression = resolveWorkflowTemplate(node.config.expression ?? "", variablePool);
+        resolvedInputs = { operation, input: input.slice(0, 400), expression };
+        const transformed = runSafeTransform({ operation, input, expression });
+        outputs = {
+          result: transformed.result,
+          count: transformed.count
+        };
+        engineUsed = "Deterministic Transform";
+        summary = `${operation} \u2192 ${transformed.result.slice(0, 72)}${transformed.result.length > 72 ? "\u2026" : ""}`;
+      } else if (node.type === "template") {
+        const rendered = resolveWorkflowTemplate(node.config.templateBody ?? "", variablePool);
+        resolvedInputs = { templateLength: (node.config.templateBody ?? "").length };
+        outputs = { output: rendered };
+        engineUsed = "Template Engine";
+        summary = `Rendered ${rendered.length} chars`;
+      } else if (node.type === "output") {
+        const rendered = resolveWorkflowTemplate(node.config.outputTemplate ?? "", variablePool);
+        resolvedInputs = { label: node.config.outputLabel ?? "Final Answer" };
+        outputs = { answer: rendered };
+        finalOutput = rendered;
+        summary = `Delivered ${rendered.length} chars`;
+      }
+      variablePool[node.id] = outputs;
+      const outgoing = outgoingByNode.get(node.id) ?? [];
+      for (const edge of outgoing) {
+        if (activeHandle === "all") {
+          activeEdgeIds.add(edge.id);
+        } else {
+          const handle = edge.sourceHandle ?? "true";
+          if (handle === activeHandle) {
+            activeEdgeIds.add(edge.id);
+          }
+        }
+      }
+      const trace = {
+        nodeId: node.id,
+        nodeType: node.type,
+        title: node.title,
+        status: "completed",
+        startedAt: nodeStartedAt,
+        durationMs: Date.now() - nodeStartMs,
+        inputs: resolvedInputs,
+        outputs,
+        summary,
+        engineUsed
+      };
+      nodeTraces.push(trace);
+      handlers.onNodeProgress?.(trace);
+    } catch (err) {
+      failed = true;
+      const errMsg = err instanceof Error ? err.message : "Node execution failed.";
+      const errTrace = {
+        nodeId: node.id,
+        nodeType: node.type,
+        title: node.title,
+        status: "error",
+        startedAt: nodeStartedAt,
+        durationMs: Date.now() - nodeStartMs,
+        error: errMsg,
+        summary: errMsg
+      };
+      nodeTraces.push(errTrace);
+      handlers.onNodeProgress?.(errTrace);
+      finalOutput = `Workflow stopped at "${node.title}": ${errMsg}`;
+      break;
+    }
+  }
+  if (!failed && !finalOutput && nodeTraces.length > 0) {
+    const lastCompleted = [...nodeTraces].reverse().find((t) => t.status === "completed");
+    if (lastCompleted?.outputs) {
+      finalOutput = stringifyPoolValue(
+        lastCompleted.outputs.answer ?? lastCompleted.outputs.output ?? lastCompleted.outputs.text ?? lastCompleted.outputs.result ?? lastCompleted.outputs.context ?? lastCompleted.outputs
+      );
+    }
+  }
+  const completedAt = (/* @__PURE__ */ new Date()).toISOString();
+  return {
+    runId,
+    workflowId: workflow.id,
+    workflowName: workflow.name,
+    status: failed ? "failed" : "completed",
+    startedAt,
+    completedAt,
+    totalDurationMs: Date.now() - startedAtMs,
+    inputs,
+    finalOutput,
+    nodeTraces,
+    variablePool,
+    engineSummary: enginesUsed.size > 0 ? Array.from(enginesUsed).join(" + ") : "Deterministic Engine"
+  };
+}
+var VALID_NODE_TYPES = /* @__PURE__ */ new Set([
+  "start",
+  "knowledge",
+  "http",
+  "llm",
+  "ifelse",
+  "transform",
+  "template",
+  "output"
+]);
+function parseWorkflowDsl(rawJson) {
+  try {
+    const parsed = JSON.parse(rawJson);
+    const candidate = parsed && typeof parsed === "object" && parsed.workflow && typeof parsed.workflow === "object" ? parsed.workflow : parsed;
+    if (!candidate || typeof candidate !== "object") {
+      return { ok: false, error: "DSL must be a valid JSON object." };
+    }
+    const name = typeof candidate.name === "string" && candidate.name.trim() ? candidate.name.trim().slice(0, 120) : "Imported Workflow";
+    const description = typeof candidate.description === "string" ? candidate.description.trim().slice(0, 320) : "";
+    if (!Array.isArray(candidate.nodes) || candidate.nodes.length === 0) {
+      return { ok: false, error: "DSL workflow must contain at least one node." };
+    }
+    if (candidate.nodes.length > 40) {
+      return { ok: false, error: "DSL workflow exceeds maximum limit of 40 nodes." };
+    }
+    const sanitizedNodes = [];
+    const seenIds = /* @__PURE__ */ new Set();
+    for (const rawNode of candidate.nodes) {
+      if (!rawNode || typeof rawNode !== "object") continue;
+      const n = rawNode;
+      const id = typeof n.id === "string" ? n.id.trim().slice(0, 48) : "";
+      const type = n.type;
+      if (!id || seenIds.has(id) || !VALID_NODE_TYPES.has(type)) {
+        return { ok: false, error: `Invalid or duplicate node definition ("${id || "unknown"}").` };
+      }
+      seenIds.add(id);
+      sanitizedNodes.push({
+        id,
+        type,
+        title: typeof n.title === "string" && n.title.trim() ? n.title.trim().slice(0, 80) : NODE_TYPE_META[type].label,
+        subtitle: typeof n.subtitle === "string" ? n.subtitle.trim().slice(0, 100) : void 0,
+        x: typeof n.x === "number" && Number.isFinite(n.x) ? Math.round(n.x) : 80,
+        y: typeof n.y === "number" && Number.isFinite(n.y) ? Math.round(n.y) : 120,
+        config: n.config && typeof n.config === "object" ? n.config : {}
+      });
+    }
+    const rawEdges = Array.isArray(candidate.edges) ? candidate.edges : [];
+    const sanitizedEdges = [];
+    for (const rawEdge of rawEdges) {
+      if (!rawEdge || typeof rawEdge !== "object") continue;
+      const e = rawEdge;
+      const source = typeof e.source === "string" ? e.source.trim() : "";
+      const target = typeof e.target === "string" ? e.target.trim() : "";
+      if (!seenIds.has(source) || !seenIds.has(target) || source === target) continue;
+      const handle = e.sourceHandle === "true" || e.sourceHandle === "false" ? e.sourceHandle : "default";
+      sanitizedEdges.push({
+        id: typeof e.id === "string" && e.id.trim() ? e.id.trim().slice(0, 64) : `edge_${source}_${target}_${handle}`,
+        source,
+        target,
+        sourceHandle: handle
+      });
+    }
+    const { hasCycle } = getTopologicalOrder(sanitizedNodes, sanitizedEdges);
+    if (hasCycle) {
+      return { ok: false, error: "Imported workflow graph contains a cycle." };
+    }
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    return {
+      ok: true,
+      workflow: {
+        id: createWorkflowId("wf"),
+        name,
+        description,
+        category: "custom",
+        version: "1.0.0",
+        nodes: sanitizedNodes,
+        edges: sanitizedEdges,
+        createdAt: now,
+        updatedAt: now
+      }
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? `Invalid JSON: ${err.message}` : "Invalid DSL JSON."
+    };
+  }
+}
+
 // server/app.ts
 function beginNdjsonStream(req, res) {
   let closed = false;
@@ -12903,6 +13886,131 @@ ${transcript}`
       }
       const extracted = await extractPublicWebpage(body.url);
       res.json(extracted);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+  const runCloudWorkflowLlmStep = async (params) => {
+    assertWithinBudget();
+    const ai = getGeminiClient();
+    const startedAt = Date.now();
+    const response = await ai.models.generateContent({
+      model: PRIMARY_FREE_MODEL,
+      contents: params.userPrompt.trim().slice(0, 18e3),
+      config: {
+        systemInstruction: params.systemPrompt?.trim().slice(0, 4e3) || void 0,
+        temperature: typeof params.temperature === "number" && Number.isFinite(params.temperature) ? Math.min(Math.max(params.temperature, 0), 1.5) : 0.35,
+        maxOutputTokens: typeof params.maxTokens === "number" && Number.isFinite(params.maxTokens) ? Math.min(Math.max(Math.round(params.maxTokens), 64), 2048) : 900
+      }
+    });
+    const text = (response.text ?? "").trim();
+    const usage = extractUsageMetadata(response);
+    const promptTokens = usage.promptTokens > 0 ? usage.promptTokens : estimateTextTokens(`${params.systemPrompt ?? ""}
+${params.userPrompt}`);
+    const outputTokens = usage.outputTokens > 0 ? usage.outputTokens : estimateTextTokens(text);
+    recordGeminiUsage({ model: PRIMARY_FREE_MODEL, promptTokens, outputTokens });
+    return {
+      text: text || "(Model returned an empty response.)",
+      promptTokens,
+      outputTokens,
+      durationMs: Date.now() - startedAt,
+      engineLabel: `Gemini Cloud \xB7 ${PRIMARY_FREE_MODEL}`
+    };
+  };
+  app2.post("/api/workflows/llm-step", async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const userPrompt = typeof body.userPrompt === "string" ? body.userPrompt.trim() : "";
+      if (!userPrompt) {
+        res.status(400).json({ error: "userPrompt is required for LLM step execution." });
+        return;
+      }
+      const out = await runCloudWorkflowLlmStep({
+        systemPrompt: typeof body.systemPrompt === "string" ? body.systemPrompt : void 0,
+        userPrompt,
+        temperature: typeof body.temperature === "number" ? body.temperature : void 0,
+        maxTokens: typeof body.maxTokens === "number" ? body.maxTokens : void 0
+      });
+      res.json(out);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+  app2.post("/api/workflows/fetch-url", async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const rawUrl = typeof body.url === "string" ? body.url.trim() : "";
+      if (!rawUrl) {
+        res.status(400).json({ error: "Provide a public https:// URL." });
+        return;
+      }
+      const checked = validatePublicWebsiteUrl(rawUrl);
+      if (!checked.ok) {
+        res.status(400).json({ error: checked.error || "Invalid or blocked URL." });
+        return;
+      }
+      const extracted = await extractPublicWebpage(checked.url);
+      const maxChars = typeof body.maxChars === "number" && Number.isFinite(body.maxChars) ? Math.min(Math.max(Math.round(body.maxChars), 300), 16e3) : 6e3;
+      const combinedText = [
+        extracted.title ? `Title: ${extracted.title}` : "",
+        extracted.description ? `Summary: ${extracted.description}` : "",
+        extracted.textContent || ""
+      ].filter(Boolean).join("\n\n").slice(0, maxChars);
+      res.json({
+        url: extracted.url,
+        title: extracted.title || extracted.url,
+        text: combinedText,
+        status: extracted.statusCode ?? 200
+      });
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+  app2.post("/api/workflows/run", async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      if (!body.workflow || typeof body.workflow !== "object") {
+        res.status(400).json({ error: "Provide a valid workflow definition object." });
+        return;
+      }
+      const validated = parseWorkflowDsl(JSON.stringify({ workflow: body.workflow }));
+      if (!validated.ok) {
+        res.status(400).json({ error: validated.error });
+        return;
+      }
+      const workflow = validated.workflow;
+      const inputs = {};
+      if (body.inputs && typeof body.inputs === "object") {
+        for (const [k, v] of Object.entries(body.inputs)) {
+          inputs[String(k).slice(0, 64)] = String(v ?? "").slice(0, 8e3);
+        }
+      }
+      const datasets = Array.isArray(body.datasets) ? body.datasets.slice(0, 5) : [];
+      const trace = await executeWorkflowGraph({
+        workflow,
+        inputs,
+        datasets,
+        handlers: {
+          runLlmStep: async ({ systemPrompt, userPrompt, temperature, maxTokens }) => runCloudWorkflowLlmStep({ systemPrompt, userPrompt, temperature, maxTokens }),
+          fetchUrlStep: async ({ url, maxChars }) => {
+            const checked = validatePublicWebsiteUrl(url);
+            if (!checked.ok) {
+              throw new Error(checked.error || "Blocked or invalid URL");
+            }
+            const extracted = await extractPublicWebpage(checked.url);
+            return {
+              url: extracted.url,
+              title: extracted.title || extracted.url,
+              text: [extracted.title, extracted.description, extracted.textContent].filter(Boolean).join("\n\n").slice(0, maxChars),
+              status: extracted.statusCode ?? 200
+            };
+          }
+        }
+      });
+      res.json({ ok: trace.status === "completed", trace });
     } catch (err) {
       const formatted = formatAgentApiError(err);
       res.status(formatted.status).json({ error: formatted.message });

@@ -97,6 +97,12 @@ import {
   verifyCapabilityToken,
 } from './cryptoSecurity.ts';
 import { KNOWN_SECRET_PROVIDERS } from '../src/lib/secretsCatalog.ts';
+import {
+  executeWorkflowGraph,
+  parseWorkflowDsl,
+  type KnowledgeDataset,
+  type WorkflowDefinition,
+} from '../src/lib/workflowEngine.ts';
 import type { AgentLiveEvent } from '../src/lib/liveActivity.ts';
 import type {
   AgentRunRequest,
@@ -1882,6 +1888,180 @@ export function createApiApp(): express.Express {
       }
       const extracted = await extractPublicWebpage(body.url);
       res.json(extracted);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Dify-Inspired Workflow Studio: Single Cloud LLM Node / Prompt IDE Runner
+  const runCloudWorkflowLlmStep = async (params: {
+    systemPrompt?: string;
+    userPrompt: string;
+    temperature?: number;
+    maxTokens?: number;
+  }) => {
+    assertWithinBudget();
+    const ai = getGeminiClient();
+    const startedAt = Date.now();
+    const response = await ai.models.generateContent({
+      model: PRIMARY_FREE_MODEL,
+      contents: params.userPrompt.trim().slice(0, 18_000),
+      config: {
+        systemInstruction: params.systemPrompt?.trim().slice(0, 4_000) || undefined,
+        temperature:
+          typeof params.temperature === 'number' && Number.isFinite(params.temperature)
+            ? Math.min(Math.max(params.temperature, 0), 1.5)
+            : 0.35,
+        maxOutputTokens:
+          typeof params.maxTokens === 'number' && Number.isFinite(params.maxTokens)
+            ? Math.min(Math.max(Math.round(params.maxTokens), 64), 2048)
+            : 900,
+      },
+    });
+    const text = (response.text ?? '').trim();
+    const usage = extractUsageMetadata(response);
+    const promptTokens =
+      usage.promptTokens > 0
+        ? usage.promptTokens
+        : estimateTextTokens(`${params.systemPrompt ?? ''}\n${params.userPrompt}`);
+    const outputTokens =
+      usage.outputTokens > 0 ? usage.outputTokens : estimateTextTokens(text);
+    recordGeminiUsage({ model: PRIMARY_FREE_MODEL, promptTokens, outputTokens });
+
+    return {
+      text: text || '(Model returned an empty response.)',
+      promptTokens,
+      outputTokens,
+      durationMs: Date.now() - startedAt,
+      engineLabel: `Gemini Cloud · ${PRIMARY_FREE_MODEL}`,
+    };
+  };
+
+  app.post('/api/workflows/llm-step', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        systemPrompt?: unknown;
+        userPrompt?: unknown;
+        temperature?: unknown;
+        maxTokens?: unknown;
+      };
+      const userPrompt = typeof body.userPrompt === 'string' ? body.userPrompt.trim() : '';
+      if (!userPrompt) {
+        res.status(400).json({ error: 'userPrompt is required for LLM step execution.' });
+        return;
+      }
+      const out = await runCloudWorkflowLlmStep({
+        systemPrompt: typeof body.systemPrompt === 'string' ? body.systemPrompt : undefined,
+        userPrompt,
+        temperature: typeof body.temperature === 'number' ? body.temperature : undefined,
+        maxTokens: typeof body.maxTokens === 'number' ? body.maxTokens : undefined,
+      });
+      res.json(out);
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Dify-Inspired Workflow Studio: SSRF-Safe Public URL Fetcher (HTTP node + Knowledge Base URL import)
+  app.post('/api/workflows/fetch-url', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as { url?: unknown; maxChars?: unknown };
+      const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+      if (!rawUrl) {
+        res.status(400).json({ error: 'Provide a public https:// URL.' });
+        return;
+      }
+      const checked = validatePublicWebsiteUrl(rawUrl);
+      if (!checked.ok) {
+        res.status(400).json({ error: checked.error || 'Invalid or blocked URL.' });
+        return;
+      }
+      const extracted = await extractPublicWebpage(checked.url);
+      const maxChars =
+        typeof body.maxChars === 'number' && Number.isFinite(body.maxChars)
+          ? Math.min(Math.max(Math.round(body.maxChars), 300), 16_000)
+          : 6000;
+      const combinedText = [
+        extracted.title ? `Title: ${extracted.title}` : '',
+        extracted.description ? `Summary: ${extracted.description}` : '',
+        extracted.textContent || '',
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+        .slice(0, maxChars);
+
+      res.json({
+        url: extracted.url,
+        title: extracted.title || extracted.url,
+        text: combinedText,
+        status: extracted.statusCode ?? 200,
+      });
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Dify-Inspired Workflow Studio: Headless BaaS REST API Endpoint (`POST /api/workflows/run`)
+  app.post('/api/workflows/run', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        workflow?: unknown;
+        inputs?: unknown;
+        datasets?: unknown;
+      };
+      if (!body.workflow || typeof body.workflow !== 'object') {
+        res.status(400).json({ error: 'Provide a valid workflow definition object.' });
+        return;
+      }
+
+      const validated = parseWorkflowDsl(JSON.stringify({ workflow: body.workflow }));
+      if (!validated.ok) {
+        res.status(400).json({ error: validated.error });
+        return;
+      }
+      const workflow: WorkflowDefinition = validated.workflow;
+
+      const inputs: Record<string, string> = {};
+      if (body.inputs && typeof body.inputs === 'object') {
+        for (const [k, v] of Object.entries(body.inputs as Record<string, unknown>)) {
+          inputs[String(k).slice(0, 64)] = String(v ?? '').slice(0, 8000);
+        }
+      }
+
+      const datasets = Array.isArray(body.datasets)
+        ? (body.datasets.slice(0, 5) as KnowledgeDataset[])
+        : [];
+
+      const trace = await executeWorkflowGraph({
+        workflow,
+        inputs,
+        datasets,
+        handlers: {
+          runLlmStep: async ({ systemPrompt, userPrompt, temperature, maxTokens }) =>
+            runCloudWorkflowLlmStep({ systemPrompt, userPrompt, temperature, maxTokens }),
+          fetchUrlStep: async ({ url, maxChars }) => {
+            const checked = validatePublicWebsiteUrl(url);
+            if (!checked.ok) {
+              throw new Error(checked.error || 'Blocked or invalid URL');
+            }
+            const extracted = await extractPublicWebpage(checked.url);
+            return {
+              url: extracted.url,
+              title: extracted.title || extracted.url,
+              text: [extracted.title, extracted.description, extracted.textContent]
+                .filter(Boolean)
+                .join('\n\n')
+                .slice(0, maxChars),
+              status: extracted.statusCode ?? 200,
+            };
+          },
+        },
+      });
+
+      res.json({ ok: trace.status === 'completed', trace });
     } catch (err) {
       const formatted = formatAgentApiError(err);
       res.status(formatted.status).json({ error: formatted.message });
