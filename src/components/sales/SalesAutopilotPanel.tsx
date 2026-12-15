@@ -34,7 +34,10 @@ import {
   type AutopilotSellerResult,
   type SalesAutopilotConfig,
 } from '../../lib/salesAutopilotEngine';
+import type { AutonomousCycleResult } from '../../lib/autonomousSalesLoopEngine';
+import type { GmailMessageSummary } from '../../lib/googleWorkspace';
 import type { LlmRuntimeConfig, SalesLead, SalesOfferProfile } from '../../lib/types';
+import { AutonomousSalesLoopPanel } from './AutonomousSalesLoopPanel';
 
 const AUTOPILOT_CONFIG_KEY = 'kova_sales_autopilot_config_v1';
 const AUTOPILOT_HISTORY_KEY = 'kova_sales_autopilot_history_v1';
@@ -70,7 +73,11 @@ interface SalesAutopilotPanelProps {
     to: string;
     subject: string;
     body: string;
+    inReplyTo?: string;
   }) => Promise<{ ok: boolean; id?: string; error?: string }>;
+  onFetchRecentGmailMessages?: () => Promise<GmailMessageSummary[]>;
+  onOpenCustomMailModal?: () => void;
+  onApplyAutonomousCycleToCrm?: (cycle: AutonomousCycleResult) => void;
   onApplyBharatBazaroOffer: (nextOffer: SalesOfferProfile) => void;
   onImportAutopilotResults: (results: AutopilotSellerResult[], dryRun: boolean) => void;
   onNotify: (notice: { ok: boolean; text: string }) => void;
@@ -159,10 +166,14 @@ export function SalesAutopilotPanel({
   gmailConnected,
   isOwnerAccount = false,
   onSendViaGmail,
+  onFetchRecentGmailMessages,
+  onOpenCustomMailModal,
+  onApplyAutonomousCycleToCrm,
   onApplyBharatBazaroOffer,
   onImportAutopilotResults,
   onNotify,
 }: SalesAutopilotPanelProps) {
+  const [subView, setSubView] = useState<'autonomous_loop' | 'discovery_batch'>('autonomous_loop');
   const [config, setConfig] = useState<SalesAutopilotConfig>(() =>
     loadStoredConfig(isOwnerAccount),
   );
@@ -807,6 +818,59 @@ export function SalesAutopilotPanel({
 
   return (
     <div className="max-w-5xl space-y-5">
+      {/* Mode Switcher: Full Autonomous Loop (Brevo/Zoho Send+Receive+Reply) vs Daily Discovery Batch */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Autopilot Mode"
+          className="inline-flex rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === 'autonomous_loop'}
+            onClick={() => setSubView('autonomous_loop')}
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+              subView === 'autonomous_loop'
+                ? 'bg-[#1D4ED8] text-white'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+            }`}
+          >
+            Autonomous Loop (Brevo / Zoho / D2C Replies)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === 'discovery_batch'}
+            onClick={() => setSubView('discovery_batch')}
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+              subView === 'discovery_batch'
+                ? 'bg-[#1D4ED8] text-white'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+            }`}
+          >
+            Daily Discovery &amp; Outbound Batch
+          </button>
+        </div>
+        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+          Research -&gt; Send -&gt; Receive Replies -&gt; Extract D2C Deals -&gt; Auto-Reply
+        </span>
+      </div>
+
+      {subView === 'autonomous_loop' ? (
+        <AutonomousSalesLoopPanel
+          offer={offer}
+          existingLeads={existingLeads}
+          gmailConnected={gmailConnected}
+          userEmail={userEmail}
+          onFetchRecentGmailMessages={onFetchRecentGmailMessages}
+          onSendViaGmail={onSendViaGmail}
+          onOpenCustomMailModal={onOpenCustomMailModal}
+          onApplyAutonomousCycleToCrm={(cycle) => onApplyAutonomousCycleToCrm?.(cycle)}
+          onNotify={onNotify}
+        />
+      ) : (
+        <>
       {/* Header & KPI Summary */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
@@ -1486,6 +1550,8 @@ export function SalesAutopilotPanel({
             ))}
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

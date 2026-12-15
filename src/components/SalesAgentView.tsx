@@ -70,6 +70,7 @@ import { SalesOfferPanel } from './sales/SalesOfferPanel';
 import { SalesReplyInboxPanel } from './sales/SalesReplyInboxPanel';
 import { SalesVoiceDeskPanel } from './sales/SalesVoiceDeskPanel';
 import { SalesAutopilotPanel } from './sales/SalesAutopilotPanel';
+import type { AutonomousCycleResult } from '../lib/autonomousSalesLoopEngine';
 import { SalesResearchLabPanel } from './sales/SalesResearchLabPanel';
 import { SalesCrmCrewPanel } from './sales/SalesCrmCrewPanel';
 import { SalesChannelsOpsPanel } from './sales/SalesChannelsOpsPanel';
@@ -2507,12 +2508,13 @@ export function SalesAgentView({
               isOwnerAccount={Boolean(mailStatus?.callerAuthorized)}
               onSendViaGmail={
                 googleAccessToken
-                  ? async ({ to, subject, body }) => {
+                  ? async ({ to, subject, body, inReplyTo }) => {
                       try {
                         const sent = await sendGmailMessage(googleAccessToken, {
                           to,
                           subject,
                           body,
+                          inReplyTo,
                         });
                         return { ok: true, id: sent.id };
                       } catch (err) {
@@ -2524,6 +2526,156 @@ export function SalesAgentView({
                     }
                   : undefined
               }
+              onFetchRecentGmailMessages={
+                googleAccessToken
+                  ? async () => fetchGmailMessages(googleAccessToken, 'newer_than:14d', 20)
+                  : undefined
+              }
+              onOpenCustomMailModal={() => setCustomDomainModalOpen(true)}
+              onApplyAutonomousCycleToCrm={(cycle: AutonomousCycleResult) => {
+                const nowIso = new Date().toISOString();
+                setLeads((prev) => {
+                  const next = [...prev];
+
+                  for (const reply of cycle.processedReplies) {
+                    const emailLower = reply.fromEmail.toLowerCase();
+                    const idx = next.findIndex(
+                      (l) =>
+                        l.id === reply.matchedLeadId ||
+                        l.contactEmail?.toLowerCase() === emailLower,
+                    );
+
+                    const assetLines: string[] = [];
+                    if (reply.classification.assets.productUrls.length > 0) {
+                      assetLines.push(`Products: ${reply.classification.assets.productUrls.join(', ')}`);
+                    }
+                    if (reply.classification.assets.couponCodes.length > 0) {
+                      assetLines.push(`Coupon: ${reply.classification.assets.couponCodes.join(', ')}`);
+                    }
+                    if (reply.classification.assets.commissionRates.length > 0) {
+                      assetLines.push(`Commission: ${reply.classification.assets.commissionRates.join(', ')}`);
+                    }
+                    const assetNote = assetLines.length > 0 ? `[D2C Assets] ${assetLines.join(' | ')}` : '';
+
+                    const inboundEntry: SalesEmailLogEntry = {
+                      id: `auto_in_${reply.messageId}`,
+                      direction: 'inbound',
+                      from: reply.fromDisplay || reply.fromEmail,
+                      to: mailStatus?.fromAddress || userEmail || 'inbox',
+                      subject: reply.subject,
+                      body: reply.snippet,
+                      snippet: reply.snippet,
+                      timestamp: reply.receivedAt || nowIso,
+                    };
+
+                    const outboundEntry: SalesEmailLogEntry | null =
+                      reply.sentMessageId && reply.replyBody
+                        ? {
+                            id: `auto_out_${reply.messageId}`,
+                            direction: 'outbound',
+                            from: mailStatus?.fromAddress || userEmail || offer.senderName || 'Sales Agent',
+                            to: reply.fromEmail,
+                            subject: reply.replySubject || `Re: ${reply.subject}`,
+                            body: reply.replyBody,
+                            snippet: reply.replyBody.slice(0, 140),
+                            timestamp: nowIso,
+                            rfcMessageId: reply.sentMessageId,
+                          }
+                        : null;
+
+                    const replyAnalysis = {
+                      intent: reply.classification.crmIntent,
+                      confidence: reply.classification.confidence,
+                      dealTemperature: reply.classification.dealTemperature,
+                      summary: reply.classification.summary,
+                      buyerNeeds: assetLines,
+                      recommendedStage: reply.classification.recommendedStage,
+                      nextBestAction: reply.classification.nextBestAction,
+                      suggestedSubject: reply.replySubject || `Re: ${reply.subject}`,
+                      suggestedReplyBody: reply.replyBody || '',
+                      analyzedAt: nowIso,
+                    };
+
+                    if (idx >= 0) {
+                      const curr = next[idx];
+                      const existingHistory = curr.emailHistory ?? [];
+                      const dedupedHistory = [
+                        ...(outboundEntry ? [outboundEntry] : []),
+                        ...(existingHistory.some((h) => h.id === inboundEntry.id) ? [] : [inboundEntry]),
+                        ...existingHistory,
+                      ].slice(0, 40);
+
+                      next[idx] = {
+                        ...curr,
+                        stage: reply.classification.recommendedStage,
+                        latestReplyAnalysis: replyAnalysis,
+                        hasUnreadReply: !reply.sentMessageId && !reply.classification.shouldSuppress && reply.classification.intent !== 'out_of_office',
+                        notes: assetNote
+                          ? curr.notes.includes(assetNote)
+                            ? curr.notes
+                            : [curr.notes, assetNote].filter(Boolean).join('\n')
+                          : curr.notes,
+                        emailHistory: dedupedHistory,
+                        updatedAt: nowIso,
+                      };
+                    } else {
+                      const domain = emailLower.split('@')[1] ?? '';
+                      const websiteUrl =
+                        domain && !['gmail.com', 'yahoo.com', 'outlook.com'].includes(domain)
+                          ? `https://${domain}`
+                          : 'https://example.com';
+                      const createdLead: SalesLead = {
+                        id: `lead_auto_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                        companyName: reply.companyName,
+                        websiteUrl,
+                        industry: 'Inbound D2C / B2B Reply',
+                        location: offer.geography || 'Global',
+                        stage: reply.classification.recommendedStage,
+                        fitScore: reply.classification.dealTemperature === 'hot' ? 94 : 78,
+                        contactEmail: reply.fromEmail,
+                        buyingSignalSummary: reply.classification.summary,
+                        notes: assetNote || `Captured via Autonomous Sales Loop (${reply.classification.intent}).`,
+                        outreachSequence: [],
+                        emailHistory: [
+                          ...(outboundEntry ? [outboundEntry] : []),
+                          inboundEntry,
+                        ],
+                        latestReplyAnalysis: replyAnalysis,
+                        hasUnreadReply: !reply.sentMessageId && !reply.classification.shouldSuppress && reply.classification.intent !== 'out_of_office',
+                        sources: [],
+                        createdAt: nowIso,
+                        updatedAt: nowIso,
+                      };
+                      next.unshift(createdLead);
+                    }
+                  }
+
+                  // Add referred contacts automatically as new leads
+                  for (const ref of cycle.importedReferrals) {
+                    const refEmailLower = ref.email.toLowerCase();
+                    if (next.some((l) => l.contactEmail?.toLowerCase() === refEmailLower)) continue;
+                    const refDomain = refEmailLower.split('@')[1] ?? '';
+                    next.unshift({
+                      id: `lead_ref_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                      companyName: ref.referredByCompany,
+                      websiteUrl: refDomain ? `https://${refDomain}` : 'https://example.com',
+                      industry: 'Warm Internal Referral',
+                      location: offer.geography || 'Global',
+                      stage: 'new',
+                      fitScore: 90,
+                      contactEmail: ref.email,
+                      buyingSignalSummary: `Referred directly by ${ref.referredByCompany} teammate.`,
+                      notes: `Warm referral contact extracted from reply by ${ref.referredByCompany}.`,
+                      outreachSequence: [],
+                      sources: [],
+                      createdAt: nowIso,
+                      updatedAt: nowIso,
+                    });
+                  }
+
+                  return next;
+                });
+              }}
               onApplyBharatBazaroOffer={(nextOffer) => setOffer(nextOffer)}
               onNotify={(notice) => setStatusNotice(notice)}
               onImportAutopilotResults={(results: AutopilotSellerResult[]) => {

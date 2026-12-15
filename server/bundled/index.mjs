@@ -1473,6 +1473,16 @@ function sanitizeEmailAddress(raw) {
   }
   return trimmed;
 }
+function extractSenderEmail(rawHeader) {
+  const raw = (rawHeader ?? "").trim();
+  if (!raw) return "";
+  const angleMatch = raw.match(/<([^<>@\s]+@[^<>@\s]+)>/);
+  if (angleMatch) {
+    return sanitizeEmailAddress(angleMatch[1]);
+  }
+  const tokenMatch = raw.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,24}/);
+  return tokenMatch ? sanitizeEmailAddress(tokenMatch[0]) : "";
+}
 function scoreBusinessEmail(email, sourceType, targetDomain) {
   const [local = "", domain = ""] = email.split("@");
   let score = 0;
@@ -8241,6 +8251,691 @@ function isDomainAllowedForSenderOverride(params) {
   return allowedSet.has(reqDomain);
 }
 
+// src/lib/autonomousSalesLoopEngine.ts
+var AUTONOMOUS_MAIL_STACK_PRESETS = [
+  {
+    id: "brevo_zoho_hybrid",
+    name: "Brevo API + Zoho Mail Inbox",
+    tag: "Recommended Best",
+    recommended: true,
+    outboundChannel: "Brevo REST API (300/day free, clean DKIM)",
+    inboundChannel: "Zoho Mail IMAP + Brevo Inbound Webhook",
+    dailyCapacity: "300 outbound/day + unlimited replies",
+    monthlyCost: "$0\u2013$1/mo (Zoho Lite for IMAP)",
+    bestFor: "Best production stack for D2C & B2B outreach: high inbox deliverability via Brevo + reliable custom-domain inbox & instant reply sync via Zoho.",
+    smtpHost: "smtp-relay.brevo.com",
+    smtpPort: 587,
+    imapHost: "imappro.zoho.in",
+    imapPort: 993,
+    envSnippet: [
+      "# Recommended Hybrid: Brevo API (Send) + Zoho Mail IMAP (Receive)",
+      "BREVO_API_KEY=xkeysib-your-brevo-key",
+      "SMTP_FROM=partnerships@yourdomain.com",
+      "IMAP_HOST=imappro.zoho.in   # or imappro.zoho.com for Global",
+      "IMAP_PORT=993",
+      "IMAP_USER=partnerships@yourdomain.com",
+      "IMAP_PASS=your-zoho-app-password",
+      "BREVO_INBOUND_SECRET=your-long-random-webhook-secret"
+    ].join("\n")
+  },
+  {
+    id: "zoho_india",
+    name: "Zoho Mail India (.in) All-in-One",
+    tag: "SMTP + IMAP",
+    outboundChannel: "Zoho SMTP (smtppro.zoho.in:465)",
+    inboundChannel: "Zoho IMAP (imappro.zoho.in:993)",
+    dailyCapacity: "50\u2013150 warm emails/day",
+    monthlyCost: "\u20B959/user/mo (Zoho Mail Lite)",
+    bestFor: "Simplest single-vendor setup for Indian founders & D2C outreach with native Sent folder history and 2-way threading.",
+    smtpHost: "smtppro.zoho.in",
+    smtpPort: 465,
+    imapHost: "imappro.zoho.in",
+    imapPort: 993,
+    envSnippet: [
+      "# Zoho Mail India (.in) \u2014 Full 2-Way SMTP + IMAP",
+      "SMTP_HOST=smtppro.zoho.in",
+      "SMTP_PORT=465",
+      "SMTP_USER=partnerships@yourdomain.com",
+      "SMTP_PASS=your-zoho-app-password",
+      "SMTP_FROM=partnerships@yourdomain.com",
+      "IMAP_HOST=imappro.zoho.in",
+      "IMAP_PORT=993",
+      "IMAP_USER=partnerships@yourdomain.com",
+      "IMAP_PASS=your-zoho-app-password"
+    ].join("\n")
+  },
+  {
+    id: "zoho_global",
+    name: "Zoho Mail Global (.com) All-in-One",
+    tag: "SMTP + IMAP",
+    outboundChannel: "Zoho SMTP (smtppro.zoho.com:465)",
+    inboundChannel: "Zoho IMAP (imappro.zoho.com:993)",
+    dailyCapacity: "50\u2013150 warm emails/day",
+    monthlyCost: "$1/user/mo (Zoho Mail Lite)",
+    bestFor: "Global US/EU businesses using Zoho.com mailboxes for 2-way autonomous send & receive.",
+    smtpHost: "smtppro.zoho.com",
+    smtpPort: 465,
+    imapHost: "imappro.zoho.com",
+    imapPort: 993,
+    envSnippet: [
+      "# Zoho Mail Global (.com) \u2014 Full 2-Way SMTP + IMAP",
+      "SMTP_HOST=smtppro.zoho.com",
+      "SMTP_PORT=465",
+      "SMTP_USER=sales@yourdomain.com",
+      "SMTP_PASS=your-zoho-app-password",
+      "SMTP_FROM=sales@yourdomain.com",
+      "IMAP_HOST=imappro.zoho.com",
+      "IMAP_PORT=993",
+      "IMAP_USER=sales@yourdomain.com",
+      "IMAP_PASS=your-zoho-app-password"
+    ].join("\n")
+  },
+  {
+    id: "brevo_webhook",
+    name: "Brevo API + Real-Time Inbound Webhook",
+    tag: "Zero Polling",
+    outboundChannel: "Brevo REST API (300/day free)",
+    inboundChannel: "Brevo Inbound Parse -> /api/sales/mail/inbound/brevo",
+    dailyCapacity: "300 outbound/day + real-time push replies",
+    monthlyCost: "$0/mo (Brevo Free Tier)",
+    bestFor: "Instant reply processing without IMAP polling: replies hit your Agent Kova webhook within seconds.",
+    smtpHost: "smtp-relay.brevo.com",
+    smtpPort: 587,
+    envSnippet: [
+      "# Brevo API + Real-Time Inbound Parsing Webhook ($0/mo)",
+      "BREVO_API_KEY=xkeysib-your-brevo-key",
+      "SMTP_FROM=partnerships@yourdomain.com",
+      "BREVO_INBOUND_SECRET=your-long-random-webhook-secret"
+    ].join("\n")
+  },
+  {
+    id: "gmail_oauth",
+    name: "Gmail / Google Workspace OAuth",
+    tag: "1-Click Public",
+    outboundChannel: "Gmail API (via Google Sign-In)",
+    inboundChannel: "Gmail Inbox Thread Sync",
+    dailyCapacity: "100\u2013500 emails/day",
+    monthlyCost: "$0/mo (your existing Gmail)",
+    bestFor: "Fastest zero-DNS setup for public Agent Kova users who want to test autonomous send + receive immediately.",
+    envSnippet: '# No server env vars needed \u2014 click "Connect Gmail" in the top bar.'
+  }
+];
+var DEFAULT_AUTONOMOUS_CYCLE_CONFIG = {
+  mode: "auto_draft",
+  autoExtractD2CAssets: true,
+  autoSuppressOptOuts: true,
+  autoImportReferrals: true,
+  enableAutoFollowUps: true,
+  firstFollowUpDelayDays: 3,
+  secondFollowUpDelayDays: 7,
+  maxFollowUpsPerLead: 2,
+  maxRepliesPerCycle: 15,
+  maxFollowUpsPerCycle: 10,
+  bookingLink: "",
+  platformName: "",
+  platformUrl: "",
+  senderName: "",
+  senderRole: "",
+  valueProposition: "",
+  alertWebhookUrl: ""
+};
+var PRIVATE_IPV4_PATTERNS = [
+  /^0\./,
+  /^10\./,
+  /^127\./,
+  /^169\.254\./,
+  /^172\.(1[6-9]|2\d|3[0-1])\./,
+  /^192\.168\./,
+  /^100\.(6[4-9]|[7-9]\d|1[0-1]\d|12[0-7])\./
+];
+function validateSafeMailHost(rawHost) {
+  const trimmed = (rawHost ?? "").trim().toLowerCase();
+  if (!trimmed || trimmed.length > 253) {
+    return { ok: false, error: "Enter a valid public mail server hostname (e.g. smtppro.zoho.in)." };
+  }
+  if (/[\s/\\:@?#]/.test(trimmed)) {
+    return { ok: false, error: "Mail hostname must not contain spaces, schemes, ports, or paths." };
+  }
+  if (trimmed === "localhost" || trimmed.endsWith(".localhost") || trimmed === "::1" || trimmed.startsWith("[") || trimmed.includes(":")) {
+    return { ok: false, error: "Localhost and raw IPv6 literals are not allowed for mail hosts." };
+  }
+  if (/^\d+(?:\.\d+){3}$/.test(trimmed)) {
+    return { ok: false, error: "Raw IP addresses are not allowed. Use your provider\u2019s public mail hostname." };
+  }
+  for (const pattern of PRIVATE_IPV4_PATTERNS) {
+    if (pattern.test(trimmed)) {
+      return { ok: false, error: "Private network addresses are not allowed for mail hosts." };
+    }
+  }
+  const publicDomain = extractValidPublicDomain(trimmed);
+  if (!publicDomain || publicDomain !== trimmed) {
+    return {
+      ok: false,
+      error: `Invalid or internal mail hostname "${trimmed}". Use a public domain like smtppro.zoho.com or imappro.zoho.in.`
+    };
+  }
+  return { ok: true, host: publicDomain };
+}
+function isPrivateIpAddress(ip) {
+  const clean = ip.trim().toLowerCase();
+  if (!clean) return true;
+  if (clean === "::1" || clean === "::" || clean.startsWith("fe80:") || clean.startsWith("fc") || clean.startsWith("fd")) {
+    return true;
+  }
+  const normalizedV4 = clean.startsWith("::ffff:") ? clean.slice(7) : clean;
+  return PRIVATE_IPV4_PATTERNS.some((rx) => rx.test(normalizedV4));
+}
+function uniqueStrings(items, max = 8) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const item of items) {
+    const clean = item.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+var SKIP_URL_HOST_PATTERNS = [
+  /unsubscribe/i,
+  /mailto:/i,
+  /w3\.org/i,
+  /fonts\.googleapis/i,
+  /linkedin\.com\/in\//i,
+  /facebook\.com/i,
+  /instagram\.com/i,
+  /twitter\.com/i,
+  /x\.com/i,
+  /cal\.com/i,
+  /calendly\.com/i
+];
+function extractD2CDealAssets(params) {
+  const text = params.bodyText ?? "";
+  const senderLower = sanitizeEmailAddress(params.senderEmail)?.toLowerCase() ?? "";
+  const ownLower = sanitizeEmailAddress(params.ownEmail)?.toLowerCase() ?? "";
+  const rawUrls = text.match(/https?:\/\/[^\s<>()"'`,;]+/gi) ?? [];
+  const productUrls = uniqueStrings(
+    rawUrls.map((u) => u.replace(/[.)!,;]+$/, "")).filter((u) => !SKIP_URL_HOST_PATTERNS.some((rx) => rx.test(u))),
+    6
+  );
+  const couponMatches = [];
+  const couponPatterns = [
+    /(?:coupon|promo|discount|voucher|offer|referral)\s*(?:code)?\s*(?:is|:|=|-|—)?\s*["'`]?([A-Z0-9][A-Z0-9_-]{3,20})["'`]?/gi,
+    /\bcode\s*(?:is|:|=)\s*["'`]?([A-Z0-9][A-Z0-9_-]{3,20})["'`]?/gi,
+    /\buse\s+["'`]([A-Z0-9][A-Z0-9_-]{3,20})["'`]\s+(?:for|at|to\s+get)/gi
+  ];
+  const couponStopWords = /* @__PURE__ */ new Set(["HERE", "THIS", "THAT", "WITH", "FROM", "YOUR", "CODE", "OFFER", "LINK", "HTTPS", "HTTP", "NONE", "FREE"]);
+  for (const rx of couponPatterns) {
+    let match;
+    while ((match = rx.exec(text)) !== null) {
+      const candidate = (match[1] ?? "").trim().toUpperCase();
+      if (candidate.length >= 4 && candidate.length <= 20 && !couponStopWords.has(candidate) && (/[0-9]/.test(candidate) || candidate.length >= 6)) {
+        couponMatches.push(candidate);
+      }
+    }
+  }
+  const couponCodes = uniqueStrings(couponMatches, 4);
+  const commissionMatches = [];
+  const commPatterns = [
+    /(\d{1,2}(?:\.\d{1,2})?\s*%\s*(?:commission|affiliate|rev\s*share|revenue\s*share|margin|payout|kickback|cut|flat\s*off|discount))/gi,
+    /((?:commission|affiliate|payout|margin)\s*(?:of|is|:|at|around)?\s*\d{1,2}(?:\.\d{1,2})?\s*%)/gi
+  ];
+  for (const rx of commPatterns) {
+    let match;
+    while ((match = rx.exec(text)) !== null) {
+      if (match[1]) commissionMatches.push(match[1].replace(/\s+/g, " ").trim());
+    }
+  }
+  const commissionRates = uniqueStrings(commissionMatches, 3);
+  const rawEmails = text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) ?? [];
+  const referralEmails = uniqueStrings(
+    rawEmails.map((e) => sanitizeEmailAddress(e) ?? "").filter((e) => {
+      if (!e) return false;
+      const lower = e.toLowerCase();
+      if (lower === senderLower || lower === ownLower) return false;
+      if (/^(noreply|no-reply|mailer-daemon|postmaster|bounce)@/i.test(lower)) return false;
+      return true;
+    }),
+    4
+  );
+  const timeMatches = text.match(
+    /\b(?:tomorrow|today|monday|tuesday|wednesday|thursday|friday|saturday|this week|next week)\s+(?:at\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm|ist|est|pst|gmt|utc)?/gi
+  ) ?? [];
+  const proposedMeetingTimes = uniqueStrings(timeMatches, 3);
+  return {
+    productUrls,
+    couponCodes,
+    commissionRates,
+    referralEmails,
+    proposedMeetingTimes
+  };
+}
+function classifyInboundSalesReply(params) {
+  const fromLower = (params.from ?? "").toLowerCase();
+  const subjectLower = (params.subject ?? "").toLowerCase();
+  const body = params.bodyText ?? "";
+  const combined = `${params.subject ?? ""}
+${body}`.toLowerCase();
+  const senderEmail = extractSenderEmail(params.from) ?? "";
+  const assets = extractD2CDealAssets({
+    bodyText: body,
+    senderEmail,
+    ownEmail: params.ownEmail
+  });
+  if (/mailer-daemon|postmaster@|mail delivery subsystem/i.test(fromLower) || /undeliverable|delivery status notification|address not found|mailbox unavailable|550 5\.1\.1/i.test(
+    combined
+  )) {
+    return {
+      intent: "bounce",
+      crmIntent: "not_interested",
+      confidence: 98,
+      dealTemperature: "cold",
+      recommendedStage: "lost",
+      shouldSuppress: true,
+      shouldPauseFollowUps: true,
+      summary: "Email bounced or address was rejected by the recipient mail server.",
+      nextBestAction: "Suppress invalid email address and switch to an alternate verified contact.",
+      assets
+    };
+  }
+  if (/out of office|automatic reply|auto-reply|on vacation|away from my desk|currently out of the office|limited access to email/i.test(
+    `${subjectLower} ${combined}`
+  )) {
+    return {
+      intent: "out_of_office",
+      crmIntent: "out_of_office",
+      confidence: 95,
+      dealTemperature: "cold",
+      recommendedStage: "followup",
+      shouldSuppress: false,
+      shouldPauseFollowUps: true,
+      summary: "Automated Out-of-Office reply detected.",
+      nextBestAction: "Pause automated follow-ups for 7 days until the prospect returns.",
+      assets
+    };
+  }
+  if (/\b(unsubscribe|remove me|take me off|do not contact|don't contact|stop emailing|not interested|no thanks|no thank you|pass for now|not a fit|not looking|please remove)\b/i.test(
+    combined
+  )) {
+    return {
+      intent: "not_interested_optout",
+      crmIntent: "not_interested",
+      confidence: 94,
+      dealTemperature: "cold",
+      recommendedStage: "lost",
+      shouldSuppress: true,
+      shouldPauseFollowUps: true,
+      summary: "Prospect declined or requested opt-out.",
+      nextBestAction: "Permanently suppress email and stop all follow-ups immediately.",
+      assets
+    };
+  }
+  if (assets.referralEmails.length > 0 && /\b(reach out to|contact|looping in|cc'd|ccing|forward(?:ed|ing)?|right person|handles partnerships|marketing manager|head of|connect with)\b/i.test(
+    combined
+  )) {
+    return {
+      intent: "referral_forwarded",
+      crmIntent: "referral",
+      confidence: 91,
+      dealTemperature: "warm",
+      recommendedStage: "replied",
+      shouldSuppress: false,
+      shouldPauseFollowUps: true,
+      summary: `Prospect referred you to ${assets.referralEmails[0]}.`,
+      nextBestAction: `Add ${assets.referralEmails[0]} to CRM and send a warm referred outreach pitch.`,
+      assets
+    };
+  }
+  const hasD2CAssets = assets.productUrls.length > 0 || assets.couponCodes.length > 0 || assets.commissionRates.length > 0;
+  const hasPartnerSignals = /\b(amazon|flipkart|shopify|catalog|catalogue|bestseller|product link|affiliate|coupon|promo code|commission|list our|feature our|onboard|go ahead|happy to partner|love to partner|send the listing|interested in partnering)\b/i.test(
+    combined
+  );
+  if (hasD2CAssets && hasPartnerSignals) {
+    return {
+      intent: "interested_d2c_partner",
+      crmIntent: "hot_deal",
+      confidence: 95,
+      dealTemperature: "hot",
+      recommendedStage: "won",
+      shouldSuppress: false,
+      shouldPauseFollowUps: true,
+      summary: `Hot D2C partner reply with ${assets.productUrls.length} link(s), ${assets.couponCodes.length} coupon code(s), and ${assets.commissionRates.length} commission detail(s).`,
+      nextBestAction: "Confirm receipt of their product links/coupon, publish listing, and reply with live preview & next steps.",
+      assets
+    };
+  }
+  if (/\b(jump on a call|quick call|book a call|schedule a call|schedule a demo|book a demo|let's talk|lets talk|can we meet|available (?:tomorrow|this week|monday|tuesday|wednesday|thursday|friday)|send (?:me )?your calendar|calendar link|zoom|google meet)\b/i.test(
+    combined
+  ) || assets.proposedMeetingTimes.length > 0) {
+    return {
+      intent: "meeting_requested",
+      crmIntent: "hot_deal",
+      confidence: 92,
+      dealTemperature: "hot",
+      recommendedStage: "meeting",
+      shouldSuppress: false,
+      shouldPauseFollowUps: true,
+      summary: "Prospect requested a call or demo.",
+      nextBestAction: "Reply immediately with your booking link and confirm a convenient time slot.",
+      assets
+    };
+  }
+  if (/\b(sounds great|interested|let's do it|lets do it|count us in|we'd love to|would love to|happy to explore|yes please|send (?:over )?details to get started|ready to proceed|sign us up)\b/i.test(
+    combined
+  )) {
+    return {
+      intent: hasPartnerSignals ? "interested_d2c_partner" : "interested_buyer",
+      crmIntent: "hot_deal",
+      confidence: 89,
+      dealTemperature: "hot",
+      recommendedStage: "replied",
+      shouldSuppress: false,
+      shouldPauseFollowUps: true,
+      summary: "Strong positive interest detected in prospect reply.",
+      nextBestAction: "Send concise onboarding checklist (or booking link) while momentum is high.",
+      assets
+    };
+  }
+  return {
+    intent: "needs_info",
+    crmIntent: "question",
+    confidence: 80,
+    dealTemperature: "warm",
+    recommendedStage: "replied",
+    shouldSuppress: false,
+    shouldPauseFollowUps: true,
+    summary: "Prospect replied asking for more details, pricing, traffic, or onboarding terms.",
+    nextBestAction: "Answer their question clearly in 3-4 lines with a clear next step.",
+    assets
+  };
+}
+function buildAutonomousFollowUpReply(params) {
+  const { classification, config } = params;
+  if (classification.intent === "not_interested_optout" || classification.intent === "bounce" || classification.intent === "out_of_office") {
+    return { shouldReply: false, subject: "", body: "" };
+  }
+  const subject = /^re:/i.test(params.originalSubject.trim()) ? params.originalSubject.trim() : `Re: ${params.originalSubject.trim() || `Partnership with ${params.companyName}`}`;
+  const greeting = params.contactName?.trim() ? `Hi ${params.contactName.trim().split(/\s+/)[0]},` : `Hi ${params.companyName} team,`;
+  const brand = config.platformName.trim() || "our team";
+  const siteLine = config.platformUrl.trim() ? ` (${config.platformUrl.trim()})` : "";
+  const bookingLine = config.bookingLink.trim() ? `If you prefer a quick 10-minute call, grab any slot here: ${config.bookingLink.trim()}` : "Happy to jump on a quick 10-minute call whenever convenient.";
+  const signature = [
+    "Best,",
+    config.senderName.trim() || "Partnerships Team",
+    config.senderRole.trim() || brand
+  ].filter(Boolean).join("\n");
+  if (classification.intent === "interested_d2c_partner") {
+    const assetBullets = [];
+    if (classification.assets.productUrls.length > 0) {
+      assetBullets.push(`\u2022 Product link(s) received: ${classification.assets.productUrls.slice(0, 3).join(", ")}`);
+    }
+    if (classification.assets.couponCodes.length > 0) {
+      assetBullets.push(`\u2022 Exclusive promo code noted: ${classification.assets.couponCodes.join(", ")}`);
+    }
+    if (classification.assets.commissionRates.length > 0) {
+      assetBullets.push(`\u2022 Partner terms noted: ${classification.assets.commissionRates.join(", ")}`);
+    }
+    const missingChecklist = assetBullets.length > 0 ? "We are queuing your hero SKU(s) for listing now and will send over your live preview URL once published." : "To get you featured fast, just reply with your top 2-3 product URLs (store or Amazon/Flipkart) plus any optional shopper coupon code.";
+    const body2 = [
+      greeting,
+      "",
+      `Thanks so much for getting back to us \u2014 excited to feature ${params.companyName} on ${brand}${siteLine}!`,
+      ...assetBullets.length > 0 ? ["", ...assetBullets] : [],
+      "",
+      missingChecklist,
+      bookingLine,
+      "",
+      signature
+    ].join("\n");
+    return { shouldReply: true, subject, body: body2 };
+  }
+  if (classification.intent === "meeting_requested") {
+    const timeNote = classification.assets.proposedMeetingTimes.length > 0 ? `Thanks for suggesting ${classification.assets.proposedMeetingTimes[0]} \u2014 that works great on our end.` : "Would love to connect for a quick 10-minute walkthrough.";
+    const body2 = [
+      greeting,
+      "",
+      timeNote,
+      bookingLine,
+      "",
+      `Looking forward to showing you how ${brand}${siteLine} can drive measurable results for ${params.companyName}.`,
+      "",
+      signature
+    ].join("\n");
+    return { shouldReply: true, subject, body: body2 };
+  }
+  if (classification.intent === "referral_forwarded") {
+    const referred = classification.assets.referralEmails[0] ?? "your colleague";
+    const body2 = [
+      greeting,
+      "",
+      `Thanks for pointing me in the right direction! I'll reach out to ${referred} directly and mention you connected us.`,
+      "",
+      signature
+    ].join("\n");
+    return { shouldReply: true, subject, body: body2 };
+  }
+  if (classification.intent === "interested_buyer") {
+    const body2 = [
+      greeting,
+      "",
+      `Glad to hear this resonates with ${params.companyName}!`,
+      "",
+      config.valueProposition.trim() ? `Quick recap: ${config.valueProposition.trim()}` : `We keep onboarding zero-friction so ${params.companyName} can see results in week one.`,
+      "",
+      bookingLine,
+      "",
+      signature
+    ].join("\n");
+    return { shouldReply: true, subject, body: body2 };
+  }
+  const body = [
+    greeting,
+    "",
+    `Thanks for the quick reply! Here is how ${brand}${siteLine} works for ${params.companyName}:`,
+    `\u2022 ${config.valueProposition.trim() || "Zero upfront listing fee \u2014 we drive qualified buyers directly to your product pages and track performance transparently."}`,
+    "\u2022 Setup takes under 5 minutes: share your top product links (and any optional coupon code) and we handle the rest.",
+    "",
+    bookingLine,
+    "",
+    signature
+  ].join("\n");
+  return { shouldReply: true, subject, body };
+}
+function selectLeadsDueForFollowUp(params) {
+  const now = params.nowMs ?? Date.now();
+  const maxFollowUps = Math.min(Math.max(0, params.config.maxFollowUpsPerLead), 3);
+  if (maxFollowUps === 0) return [];
+  const results = [];
+  for (const lead of params.leads) {
+    if (results.length >= params.config.maxFollowUpsPerCycle) break;
+    if (lead.stage !== "contacted" && lead.stage !== "followup") continue;
+    const email = sanitizeEmailAddress(lead.contactEmail)?.toLowerCase();
+    if (!email || params.suppressedEmails.has(email)) continue;
+    const history = lead.emailHistory ?? [];
+    const hasInbound = history.some((m) => m.direction === "inbound");
+    if (hasInbound) continue;
+    const outbounds = history.filter((m) => m.direction === "outbound").sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+    if (outbounds.length === 0) continue;
+    const followUpsSentSoFar = Math.max(0, outbounds.length - 1);
+    if (followUpsSentSoFar >= maxFollowUps) continue;
+    const lastOutbound = outbounds[0];
+    const lastMs = new Date(lastOutbound.timestamp).getTime();
+    if (!Number.isFinite(lastMs)) continue;
+    const daysSinceLastOutbound = Math.floor((now - lastMs) / (1e3 * 60 * 60 * 24));
+    const requiredDelay = followUpsSentSoFar === 0 ? Math.max(1, params.config.firstFollowUpDelayDays) : Math.max(2, params.config.secondFollowUpDelayDays);
+    if (daysSinceLastOutbound < requiredDelay) continue;
+    results.push({
+      lead,
+      contactEmail: email,
+      touchNumber: followUpsSentSoFar + 1,
+      daysSinceLastOutbound,
+      lastSubject: lastOutbound.subject || `Quick idea for ${lead.companyName}`
+    });
+  }
+  return results;
+}
+function buildScheduledFollowUpEmail(params) {
+  const { due, config } = params;
+  const brand = config.platformName.trim() || "our team";
+  const site = config.platformUrl.trim() ? ` (${config.platformUrl.trim()})` : "";
+  const subject = /^re:/i.test(due.lastSubject) ? due.lastSubject : `Re: ${due.lastSubject}`;
+  const greeting = due.lead.contactName?.trim() ? `Hi ${due.lead.contactName.trim().split(/\s+/)[0]},` : `Hi ${due.lead.companyName} team,`;
+  const signature = [
+    config.senderName.trim() || "Partnerships Team",
+    config.senderRole.trim() || brand
+  ].filter(Boolean).join(" \xB7 ");
+  if (due.touchNumber === 1) {
+    return {
+      subject,
+      body: [
+        greeting,
+        "",
+        `Quick bump in case my note earlier this week got buried \u2014 would love to feature ${due.lead.companyName} on ${brand}${site}.`,
+        "",
+        config.valueProposition.trim() ? config.valueProposition.trim() : "Zero upfront cost, takes 2 minutes \u2014 just reply with your top product link (or the right person on your team to loop in).",
+        "",
+        `Best,
+${signature}`
+      ].join("\n")
+    };
+  }
+  return {
+    subject,
+    body: [
+      greeting,
+      "",
+      `Last quick check-in so I don't clutter your inbox \u2014 if partnering with ${brand}${site} isn't a priority this quarter, no worries at all.`,
+      "",
+      config.bookingLink.trim() ? `If it is worth a 5-minute look, reply here or grab a quick slot: ${config.bookingLink.trim()}` : "If you ever want to test it out later, just reply anytime and I will set everything up for you.",
+      "",
+      `Best,
+${signature}`
+    ].join("\n")
+  };
+}
+function normalizeBrevoInboundWebhookPayload(payload) {
+  if (!payload || typeof payload !== "object") return [];
+  const obj = payload;
+  const rawItems = Array.isArray(obj.items) ? obj.items : [obj];
+  const out = [];
+  for (const item of rawItems.slice(0, 25)) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item;
+    const fromObj = rec.From && typeof rec.From === "object" ? rec.From : null;
+    const fromAddr = typeof fromObj?.Address === "string" && fromObj.Address.trim() || typeof rec.from === "string" && rec.from.trim() || "";
+    const fromName = typeof fromObj?.Name === "string" ? fromObj.Name.trim() : "";
+    const fromStr = fromName && fromAddr ? `${fromName} <${fromAddr}>` : fromAddr;
+    if (!fromStr) continue;
+    const toArr = Array.isArray(rec.To) ? rec.To : [];
+    const firstTo = toArr[0] && typeof toArr[0] === "object" ? toArr[0] : null;
+    const toStr = typeof firstTo?.Address === "string" && firstTo.Address.trim() || typeof rec.to === "string" && rec.to.trim() || "";
+    const subject = typeof rec.Subject === "string" && rec.Subject.trim() || typeof rec.subject === "string" && rec.subject.trim() || "(No subject)";
+    const rawBody = typeof rec.ExtractedMarkdownMessage === "string" && rec.ExtractedMarkdownMessage.trim() || typeof rec.RawTextBody === "string" && rec.RawTextBody.trim() || typeof rec.bodyText === "string" && rec.bodyText.trim() || "";
+    const cleanBody = rawBody.replace(/\0/g, "").trim().slice(0, 4e3);
+    const messageId = typeof rec.MessageId === "string" && rec.MessageId.trim() || typeof rec.Uuid === "string" && rec.Uuid.trim() || `brevo_in_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const inReplyTo = typeof rec.InReplyTo === "string" && rec.InReplyTo.trim() ? rec.InReplyTo.trim() : void 0;
+    const sentAt = typeof rec.SentAtDate === "string" && rec.SentAtDate.trim() || (/* @__PURE__ */ new Date()).toISOString();
+    out.push({
+      id: `brevo_${messageId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 36)}`,
+      threadId: inReplyTo || messageId,
+      subject,
+      from: fromStr,
+      to: toStr,
+      date: sentAt,
+      snippet: cleanBody.replace(/\s+/g, " ").slice(0, 180),
+      bodyText: cleanBody,
+      unread: true,
+      rfcMessageId: messageId
+    });
+  }
+  return out;
+}
+function buildSimulatedInboundReplies(offer) {
+  const brand = offer?.productName?.trim() && !/^your product/i.test(offer.productName.trim()) ? offer.productName.trim() : "BharatBazaro";
+  const now = Date.now();
+  return [
+    {
+      id: `sim_d2c_hot_${now}`,
+      threadId: `sim_thread_1_${now}`,
+      subject: `Re: Featuring AuraSkin Botanicals on ${brand}`,
+      from: "Meera Nair <partnerships@auraskin.in>",
+      to: "partnerships@yourdomain.com",
+      date: new Date(now - 1e3 * 60 * 18).toISOString(),
+      snippet: "Hi! We would love to partner. Here are our top 2 hero SKUs, 12% affiliate commission, and exclusive coupon code SAVE20...",
+      bodyText: [
+        "Hi team,",
+        "",
+        `Thanks for reaching out \u2014 we would love to partner with ${brand} and feature our bestsellers!`,
+        "",
+        "Here are our top 2 hero product links:",
+        "1. https://auraskin.in/products/vitamin-c-glow-serum",
+        "2. https://www.amazon.in/dp/B0AURASKIN99",
+        "",
+        "You can share exclusive coupon code: BHARAT20 for 20% off, and we offer 12% commission on every tracked order.",
+        "Please go ahead and list us, and send the live link once ready!",
+        "",
+        "Best,",
+        "Meera Nair, Growth Lead @ AuraSkin Botanicals"
+      ].join("\n"),
+      unread: true,
+      rfcMessageId: `<sim-d2c-1-${now}@auraskin.in>`
+    },
+    {
+      id: `sim_meeting_${now}`,
+      threadId: `sim_thread_2_${now}`,
+      subject: `Re: Quick partnership idea for VoltEdge Audio`,
+      from: "Rohan Kulkarni <rohan@voltedge.co>",
+      to: "partnerships@yourdomain.com",
+      date: new Date(now - 1e3 * 60 * 42).toISOString(),
+      snippet: "Looks interesting for our Q2 launch. Can we jump on a quick call tomorrow at 4pm IST? Please send your calendar link.",
+      bodyText: [
+        "Hi,",
+        "",
+        "This looks very relevant for our Q2 earbuds launch. What is your monthly buyer traffic and can we jump on a quick call tomorrow at 4pm IST? Please send your calendar link.",
+        "",
+        "Thanks,",
+        "Rohan"
+      ].join("\n"),
+      unread: true,
+      rfcMessageId: `<sim-meet-2-${now}@voltedge.co>`
+    },
+    {
+      id: `sim_referral_${now}`,
+      threadId: `sim_thread_3_${now}`,
+      subject: `Re: Partnering with PureBrew Coffee`,
+      from: "Vikram Rao <vikram@purebrew.in>",
+      to: "partnerships@yourdomain.com",
+      date: new Date(now - 1e3 * 60 * 75).toISOString(),
+      snippet: "I handle retail operations \u2014 please reach out to ananya.sharma@purebrew.in who handles partnerships and D2C growth.",
+      bodyText: [
+        "Hi,",
+        "",
+        "I handle offline retail \u2014 please reach out to ananya.sharma@purebrew.in who handles partnerships and affiliate channels for PureBrew.",
+        "",
+        "Cheers,",
+        "Vikram"
+      ].join("\n"),
+      unread: true,
+      rfcMessageId: `<sim-ref-3-${now}@purebrew.in>`
+    },
+    {
+      id: `sim_optout_${now}`,
+      threadId: `sim_thread_4_${now}`,
+      subject: `Re: Partnership inquiry for LegacyMart`,
+      from: "ops@legacymart.example",
+      to: "partnerships@yourdomain.com",
+      date: new Date(now - 1e3 * 60 * 110).toISOString(),
+      snippet: "No thanks, we are not interested at the moment. Please remove me from your list.",
+      bodyText: "No thanks, not interested right now. Please unsubscribe and remove me from your outreach list.",
+      unread: true,
+      rfcMessageId: `<sim-opt-4-${now}@legacymart.example>`
+    }
+  ];
+}
+
 // src/lib/salesMailEngine.ts
 function sanitizeHeaderValue(value, maxLength = 240) {
   return value.replace(/[\r\n\0]+/g, " ").replace(/\s+/g, " ").trim().slice(0, maxLength);
@@ -8296,6 +8991,22 @@ function extractPlainTextFromRawEmail(rawSource) {
 }
 
 // server/salesMailer.ts
+async function assertSafeMailHostResolved(rawHost) {
+  const checked = validateSafeMailHost(rawHost);
+  if (!checked.ok) {
+    throw new Error(checked.error);
+  }
+  const records = await dns4.lookup(checked.host, { all: true }).catch(() => null);
+  if (!records || records.length === 0) {
+    throw new Error(`Could not resolve DNS for mail host "${checked.host}". Check the hostname spelling.`);
+  }
+  for (const rec of records) {
+    if (isPrivateIpAddress(rec.address)) {
+      throw new Error(`Mail host "${checked.host}" resolves to a private or loopback network address and is blocked.`);
+    }
+  }
+  return checked.host;
+}
 function readMailEnv() {
   const smtpHost = (process.env.SMTP_HOST ?? "").trim();
   const smtpPort = parseSafePort(process.env.SMTP_PORT, 587);
@@ -8393,22 +9104,34 @@ async function sendSalesServerEmail(input) {
   if (!validated.ok) {
     throw new Error(validated.error);
   }
+  const hasCustom = Boolean(
+    input.customTransport && (input.customTransport.brevoApiKey?.trim() || input.customTransport.resendApiKey?.trim() || input.customTransport.smtpHost?.trim() && input.customTransport.smtpUser?.trim() && input.customTransport.smtpPass?.trim())
+  );
   const env = readMailEnv();
-  const requestedFrom = sanitizeEmailAddress(input.fromAddress);
-  const effectiveFrom = requestedFrom && isDomainAllowedForSenderOverride({
+  const effectiveSmtpHost = hasCustom ? (input.customTransport?.smtpHost ?? "").trim() : env.smtpHost;
+  const effectiveSmtpPort = hasCustom ? parseSafePort(String(input.customTransport?.smtpPort ?? 465), 465) : env.smtpPort;
+  const effectiveSmtpUser = hasCustom ? (input.customTransport?.smtpUser ?? "").trim() : env.smtpUser;
+  const effectiveSmtpPass = hasCustom ? (input.customTransport?.smtpPass ?? "").trim() : env.smtpPass;
+  const effectiveBrevoKey = hasCustom ? (input.customTransport?.brevoApiKey ?? "").trim() : env.brevoApiKey;
+  const effectiveResendKey = hasCustom ? (input.customTransport?.resendApiKey ?? "").trim() : env.resendApiKey;
+  const requestedFrom = sanitizeEmailAddress(
+    input.customTransport?.fromAddress || input.fromAddress
+  );
+  const effectiveFrom = hasCustom ? requestedFrom || sanitizeEmailAddress(effectiveSmtpUser) || "" : requestedFrom && isDomainAllowedForSenderOverride({
     requestedFromEmail: requestedFrom,
     defaultFromEmail: env.smtpFrom,
     allowedDomainsEnv: env.allowedSenderDomainsEnv
   }) ? requestedFrom : env.smtpFrom;
   const cleanReplyTo = sanitizeEmailAddress(input.replyTo) || void 0;
-  if (env.smtpHost && env.smtpUser && env.smtpPass && effectiveFrom) {
+  if (effectiveSmtpHost && effectiveSmtpUser && effectiveSmtpPass && effectiveFrom) {
+    const safeHost = hasCustom ? await assertSafeMailHostResolved(effectiveSmtpHost) : effectiveSmtpHost;
     const transporter = nodemailer.createTransport({
-      host: env.smtpHost,
-      port: env.smtpPort,
-      secure: env.smtpPort === 465,
+      host: safeHost,
+      port: effectiveSmtpPort,
+      secure: effectiveSmtpPort === 465,
       auth: {
-        user: env.smtpUser,
-        pass: env.smtpPass
+        user: effectiveSmtpUser,
+        pass: effectiveSmtpPass
       },
       connectionTimeout: 12e3,
       greetingTimeout: 1e4
@@ -8424,15 +9147,15 @@ async function sendSalesServerEmail(input) {
     });
     return {
       id: String(info.messageId || `smtp_${Date.now()}`),
-      provider: `SMTP (${env.smtpHost})`,
+      provider: `SMTP (${safeHost})`,
       from: effectiveFrom
     };
   }
-  if (env.brevoApiKey && effectiveFrom) {
+  if (effectiveBrevoKey && effectiveFrom) {
     const response = await fetch("https://api.brevo.com/v3/smtp/email", {
       method: "POST",
       headers: {
-        "api-key": env.brevoApiKey,
+        "api-key": effectiveBrevoKey,
         "Content-Type": "application/json",
         Accept: "application/json"
       },
@@ -8454,7 +9177,7 @@ async function sendSalesServerEmail(input) {
       const isBrevoIpBlock = /unrecogni[sz]ed\s+ip\s+address|authori[sz]ed_ips/i.test(
         data.message ?? ""
       );
-      if (!(isBrevoIpBlock && env.resendApiKey)) {
+      if (!(isBrevoIpBlock && effectiveResendKey)) {
         throw new Error(formattedErr);
       }
     } else {
@@ -8465,11 +9188,11 @@ async function sendSalesServerEmail(input) {
       };
     }
   }
-  if (env.resendApiKey && effectiveFrom) {
+  if (effectiveResendKey && effectiveFrom) {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${env.resendApiKey}`,
+        Authorization: `Bearer ${effectiveResendKey}`,
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
@@ -8579,20 +9302,28 @@ async function checkCustomDomainMailDns(input) {
     issues
   };
 }
-async function syncSalesImapReplies(maxMessages = 25) {
+async function syncSalesImapReplies(maxMessages = 25, customTransport) {
   const env = readMailEnv();
-  if (!env.imapHost || !env.imapUser || !env.imapPass) {
+  const hasCustomImap = Boolean(
+    customTransport?.imapHost?.trim() && customTransport?.imapUser?.trim() && customTransport?.imapPass?.trim()
+  );
+  const imapHost = hasCustomImap ? (customTransport?.imapHost ?? "").trim() : env.imapHost;
+  const imapPort = hasCustomImap ? parseSafePort(String(customTransport?.imapPort ?? 993), 993) : env.imapPort;
+  const imapUser = hasCustomImap ? (customTransport?.imapUser ?? "").trim() : env.imapUser;
+  const imapPass = hasCustomImap ? (customTransport?.imapPass ?? "").trim() : env.imapPass;
+  if (!imapHost || !imapUser || !imapPass) {
     throw new Error(
-      "IMAP inbox sync is not configured. Add IMAP_HOST, IMAP_PORT (993), IMAP_USER, and IMAP_PASS in Settings > Secrets to read replies without Google OAuth."
+      "IMAP inbox sync is not configured. Add IMAP_HOST, IMAP_PORT (993), IMAP_USER, and IMAP_PASS in Settings > Secrets (or enter your Zoho IMAP credentials in the Mail Connector) to read replies."
     );
   }
+  const safeImapHost = hasCustomImap ? await assertSafeMailHostResolved(imapHost) : imapHost;
   const client = new ImapFlow({
-    host: env.imapHost,
-    port: env.imapPort,
-    secure: env.imapPort === 993,
+    host: safeImapHost,
+    port: imapPort,
+    secure: imapPort === 993,
     auth: {
-      user: env.imapUser,
-      pass: env.imapPass
+      user: imapUser,
+      pass: imapPass
     },
     logger: false
   });
@@ -8614,7 +9345,7 @@ async function syncSalesImapReplies(maxMessages = 25) {
           const fromEntry = msg.envelope?.from?.[0];
           const toEntry = msg.envelope?.to?.[0];
           const fromStr = fromEntry ? fromEntry.name ? `${fromEntry.name} <${fromEntry.address ?? ""}>` : fromEntry.address ?? "" : "";
-          const toStr = toEntry?.address ?? env.imapUser;
+          const toStr = toEntry?.address ?? imapUser;
           const rawText = msg.source ? extractPlainTextFromRawEmail(msg.source.toString("utf8")) : "";
           const snippet = rawText.replace(/\s+/g, " ").slice(0, 180);
           messages.push({
@@ -8641,7 +9372,560 @@ async function syncSalesImapReplies(maxMessages = 25) {
   messages.reverse();
   return {
     messages,
-    mailbox: env.imapUser
+    mailbox: imapUser
+  };
+}
+async function testSalesMailConnection(params) {
+  const checkedAt = (/* @__PURE__ */ new Date()).toISOString();
+  const env = readMailEnv();
+  const custom = params.customTransport;
+  const useEnv = Boolean(params.useServerEnv);
+  const brevoApiKey = (custom?.brevoApiKey ?? (useEnv ? env.brevoApiKey : "")).trim();
+  const resendApiKey = (custom?.resendApiKey ?? (useEnv ? env.resendApiKey : "")).trim();
+  const smtpHost = (custom?.smtpHost ?? (useEnv ? env.smtpHost : "")).trim();
+  const smtpPort = custom?.smtpHost ? parseSafePort(String(custom.smtpPort ?? 465), 465) : env.smtpPort;
+  const smtpUser = (custom?.smtpUser ?? (useEnv ? env.smtpUser : "")).trim();
+  const smtpPass = (custom?.smtpPass ?? (useEnv ? env.smtpPass : "")).trim();
+  const imapHost = (custom?.imapHost ?? (useEnv ? env.imapHost : "")).trim();
+  const imapPort = custom?.imapHost ? parseSafePort(String(custom.imapPort ?? 993), 993) : env.imapPort;
+  const imapUser = (custom?.imapUser ?? (useEnv ? env.imapUser : "")).trim();
+  const imapPass = (custom?.imapPass ?? (useEnv ? env.imapPass : "")).trim();
+  let outbound = {
+    tested: false,
+    ok: false,
+    provider: "None",
+    detail: "No outbound credentials provided to test."
+  };
+  let inbound = {
+    tested: false,
+    ok: false,
+    provider: "None",
+    detail: "No IMAP inbox credentials provided to test."
+  };
+  if (smtpHost) {
+    await assertSafeMailHostResolved(smtpHost);
+  }
+  if (imapHost) {
+    await assertSafeMailHostResolved(imapHost);
+  }
+  if (brevoApiKey) {
+    outbound = { tested: true, ok: false, provider: "Brevo API", detail: "" };
+    try {
+      const res = await fetch("https://api.brevo.com/v3/account", {
+        headers: { "api-key": brevoApiKey, Accept: "application/json" }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        outbound.detail = formatBrevoApiError(data.message, res.status);
+      } else {
+        outbound.ok = true;
+        outbound.detail = `Connected to Brevo account${data.email ? ` (${data.email})` : ""}. Ready for up to 300 free sends/day.`;
+      }
+    } catch (err) {
+      outbound.detail = err instanceof Error ? err.message : "Unable to reach Brevo API.";
+    }
+  } else if (resendApiKey) {
+    outbound = { tested: true, ok: false, provider: "Resend API", detail: "" };
+    try {
+      const res = await fetch("https://api.resend.com/domains", {
+        headers: { Authorization: `Bearer ${resendApiKey}` }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        outbound.detail = data.message || `Resend verification failed (HTTP ${res.status}).`;
+      } else {
+        const verified = (data.data ?? []).filter((d) => d.status === "verified").length;
+        outbound.ok = true;
+        outbound.detail = `Connected to Resend API (${verified} verified domain${verified === 1 ? "" : "s"}).`;
+      }
+    } catch (err) {
+      outbound.detail = err instanceof Error ? err.message : "Unable to reach Resend API.";
+    }
+  } else if (smtpHost && smtpUser && smtpPass) {
+    outbound = { tested: true, ok: false, provider: `SMTP (${smtpHost})`, detail: "" };
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpPort === 465,
+        auth: { user: smtpUser, pass: smtpPass },
+        connectionTimeout: 1e4,
+        greetingTimeout: 8e3
+      });
+      await transporter.verify();
+      outbound.ok = true;
+      outbound.detail = `SMTP handshake & login succeeded on ${smtpHost}:${smtpPort}.`;
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : "SMTP login failed.";
+      outbound.detail = /zoho/i.test(smtpHost) && /535|auth/i.test(raw) ? "Zoho SMTP rejected login. Generate a Zoho App Password (accounts.zoho.in/.com -> Security -> App Passwords) and ensure Zoho Mail Lite/Workplace is active." : raw;
+    }
+  }
+  if (imapHost && imapUser && imapPass) {
+    inbound = { tested: true, ok: false, provider: `IMAP (${imapHost})`, detail: "" };
+    const client = new ImapFlow({
+      host: imapHost,
+      port: imapPort,
+      secure: imapPort === 993,
+      auth: { user: imapUser, pass: imapPass },
+      logger: false,
+      connectionTimeout: 1e4,
+      greetingTimeout: 8e3
+    });
+    try {
+      await client.connect();
+      const lock = await client.getMailboxLock("INBOX");
+      try {
+        const exists = typeof client.mailbox === "object" && client.mailbox ? client.mailbox.exists : 0;
+        inbound.ok = true;
+        inbound.inboxCount = exists;
+        inbound.detail = `IMAP TLS login succeeded on ${imapHost}:${imapPort} (${exists} messages in INBOX).`;
+      } finally {
+        lock.release();
+      }
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : "IMAP login failed.";
+      inbound.detail = /zoho/i.test(imapHost) && /auth|invalid|disabled/i.test(raw) ? "Zoho IMAP login failed. Enable IMAP Access in Zoho Mail Settings -> Mail Accounts and use an App Password." : raw;
+    } finally {
+      await client.logout().catch(() => {
+      });
+    }
+  }
+  const anyTested = outbound.tested || inbound.tested;
+  const allTestedOk = anyTested && (!outbound.tested || outbound.ok) && (!inbound.tested || inbound.ok);
+  return {
+    ok: allTestedOk,
+    checkedAt,
+    outbound,
+    inbound
+  };
+}
+
+// server/autonomousSalesRunner.ts
+var MAX_BREVO_INBOUND_QUEUE = 100;
+var brevoInboundQueue = [];
+var seenBrevoMessageIds = /* @__PURE__ */ new Set();
+function recordBrevoInboundMessages(payload) {
+  const parsed = normalizeBrevoInboundWebhookPayload(payload);
+  const added = [];
+  for (const msg of parsed) {
+    if (seenBrevoMessageIds.has(msg.id)) continue;
+    seenBrevoMessageIds.add(msg.id);
+    brevoInboundQueue.unshift(msg);
+    added.push(msg);
+  }
+  while (brevoInboundQueue.length > MAX_BREVO_INBOUND_QUEUE) {
+    const removed = brevoInboundQueue.pop();
+    if (removed) seenBrevoMessageIds.delete(removed.id);
+  }
+  return {
+    accepted: added.length,
+    messages: added,
+    queueSize: brevoInboundQueue.length
+  };
+}
+function getBrevoInboundQueueSnapshot() {
+  return [...brevoInboundQueue];
+}
+function drainBrevoInboundQueue() {
+  const drained = brevoInboundQueue.splice(0, brevoInboundQueue.length);
+  return drained;
+}
+function getAutonomousLoopStatus() {
+  const mail = getSalesMailStatus();
+  const brevoWebhookSecretConfigured = Boolean((process.env.BREVO_INBOUND_SECRET ?? "").trim());
+  const autoReplyEnvEnabled = (process.env.AUTONOMOUS_AUTO_REPLY ?? "").trim().toLowerCase() === "true";
+  return {
+    mailConfigured: mail.configured,
+    mailProvider: mail.provider,
+    mailProviderLabel: mail.providerLabel,
+    fromAddress: mail.fromAddress,
+    imapConfigured: mail.imapConfigured,
+    imapHostLabel: mail.imapHostLabel,
+    brevoWebhookSecretConfigured,
+    brevoInboundQueuedCount: brevoInboundQueue.length,
+    autoReplyEnvEnabled,
+    recommendedStack: "Brevo API (300/day free send) + Zoho Mail IMAP (custom-domain receive)"
+  };
+}
+function deriveCompanyNameFromEmail(email, fromDisplay) {
+  const namePart = fromDisplay.split("<")[0]?.replace(/["']/g, "").trim();
+  const domain = email.split("@")[1]?.toLowerCase() ?? "";
+  const root = domain.split(".")[0] ?? "";
+  if (root && !["gmail", "yahoo", "outlook", "hotmail", "icloud", "protonmail", "zoho"].includes(root)) {
+    return root.charAt(0).toUpperCase() + root.slice(1);
+  }
+  return namePart || email || "Inbound Prospect";
+}
+function matchReplyToLead(leads, senderEmail) {
+  const cleanEmail = senderEmail.toLowerCase();
+  const exact = leads.find((l) => l.contactEmail?.toLowerCase() === cleanEmail);
+  if (exact) return exact;
+  const domain = cleanEmail.split("@")[1] ?? "";
+  if (!domain || ["gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "icloud.com"].includes(domain)) {
+    return void 0;
+  }
+  return leads.find((l) => {
+    try {
+      const host = new URL(l.websiteUrl).hostname.toLowerCase().replace(/^www\./, "");
+      return host === domain || host.endsWith(`.${domain}`);
+    } catch {
+      return false;
+    }
+  });
+}
+async function fireHotDealWebhook(params) {
+  try {
+    const parsed = new URL(params.webhookUrl);
+    if (parsed.protocol !== "https:") {
+      return { ok: false, error: "Alert webhook URL must use HTTPS." };
+    }
+    await assertSafeMailHostResolved(parsed.hostname);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5e3);
+    try {
+      const res = await fetch(parsed.toString(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          event: "agentkova.sales.hot_reply",
+          cycleId: params.cycleId,
+          timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+          count: params.hotReplies.length,
+          deals: params.hotReplies.map((r) => ({
+            company: r.companyName,
+            from: r.fromEmail,
+            intent: r.classification.intent,
+            summary: r.classification.summary,
+            assets: r.classification.assets,
+            actionTaken: r.actionTaken
+          }))
+        })
+      });
+      return res.ok ? { ok: true } : { ok: false, error: `Webhook returned HTTP ${res.status}.` };
+    } finally {
+      clearTimeout(timeout);
+    }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Alert webhook failed." };
+  }
+}
+async function runAutonomousSalesCycle(input) {
+  const startedAt = (/* @__PURE__ */ new Date()).toISOString();
+  const cycleId = `auto_cycle_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const simulationMode = Boolean(input.simulationMode);
+  const warnings = [];
+  const config = {
+    ...DEFAULT_AUTONOMOUS_CYCLE_CONFIG,
+    ...input.config ?? {},
+    mode: input.config?.mode === "full_autopilot" ? "full_autopilot" : "auto_draft",
+    firstFollowUpDelayDays: Math.min(
+      Math.max(1, Number(input.config?.firstFollowUpDelayDays ?? 3)),
+      30
+    ),
+    secondFollowUpDelayDays: Math.min(
+      Math.max(2, Number(input.config?.secondFollowUpDelayDays ?? 7)),
+      45
+    ),
+    maxFollowUpsPerLead: Math.min(Math.max(0, Number(input.config?.maxFollowUpsPerLead ?? 2)), 3),
+    maxRepliesPerCycle: Math.min(Math.max(1, Number(input.config?.maxRepliesPerCycle ?? 15)), 25),
+    maxFollowUpsPerCycle: Math.min(
+      Math.max(0, Number(input.config?.maxFollowUpsPerCycle ?? 10)),
+      20
+    )
+  };
+  const leads = Array.isArray(input.leads) ? input.leads : [];
+  const suppressedSet = new Set(
+    (input.suppressedEmails ?? []).map((e) => sanitizeEmailAddress(e)?.toLowerCase() ?? "").filter(Boolean)
+  );
+  const alreadyProcessed = new Set(
+    (input.processedMessageIds ?? []).filter((id) => typeof id === "string")
+  );
+  const hasCustomOutbound = Boolean(
+    input.customTransport && (input.customTransport.brevoApiKey?.trim() || input.customTransport.resendApiKey?.trim() || input.customTransport.smtpHost?.trim() && input.customTransport.smtpUser?.trim() && input.customTransport.smtpPass?.trim())
+  );
+  const hasCustomImap = Boolean(
+    input.customTransport?.imapHost?.trim() && input.customTransport?.imapUser?.trim() && input.customTransport?.imapPass?.trim()
+  );
+  const serverMailStatus = getSalesMailStatus();
+  const canSendLive = !simulationMode && config.mode === "full_autopilot" && (hasCustomOutbound || Boolean(input.allowServerLiveSend) && serverMailStatus.configured);
+  if (!simulationMode && config.mode === "full_autopilot" && !canSendLive) {
+    warnings.push(
+      "Full Autopilot live sending requires either your own BYOM Brevo/Zoho credentials or an authorized server mail provider. Prepared ready-to-send drafts instead."
+    );
+  }
+  let inboxMessages = [];
+  let inboxSource = "simulation";
+  if (simulationMode) {
+    inboxMessages = buildSimulatedInboundReplies({
+      productName: config.platformName || "Your Brand"
+    });
+    inboxSource = "simulation";
+  } else {
+    const sourcesUsed = [];
+    if (hasCustomImap || input.allowServerLiveSend && serverMailStatus.imapConfigured) {
+      try {
+        const imapRes = await syncSalesImapReplies(
+          config.maxRepliesPerCycle,
+          hasCustomImap ? input.customTransport : void 0
+        );
+        inboxMessages.push(...imapRes.messages);
+        sourcesUsed.push("imap");
+      } catch (err) {
+        warnings.push(
+          `IMAP sync skipped: ${err instanceof Error ? err.message : "Unable to connect to IMAP server."}`
+        );
+      }
+    }
+    const brevoMsgs = config.mode === "full_autopilot" ? drainBrevoInboundQueue() : getBrevoInboundQueueSnapshot();
+    if (brevoMsgs.length > 0) {
+      inboxMessages.push(...brevoMsgs);
+      sourcesUsed.push("brevo_webhook");
+    }
+    if (Array.isArray(input.gmailMessages) && input.gmailMessages.length > 0) {
+      inboxMessages.push(...input.gmailMessages.slice(0, config.maxRepliesPerCycle));
+      sourcesUsed.push("gmail");
+    }
+    if (sourcesUsed.length > 1) {
+      inboxSource = "hybrid";
+    } else if (sourcesUsed[0] === "imap") {
+      inboxSource = "zoho_imap";
+    } else if (sourcesUsed[0] === "brevo_webhook") {
+      inboxSource = "brevo_webhook";
+    } else if (sourcesUsed[0] === "gmail") {
+      inboxSource = "gmail";
+    } else {
+      inboxSource = "zoho_imap";
+      warnings.push(
+        'No live inbox messages found. Connect Zoho IMAP, Brevo Inbound Webhook, or Gmail \u2014 or click "Simulate Full D2C Loop" to test end-to-end.'
+      );
+    }
+  }
+  const ownEmailLower = (input.customTransport?.fromAddress || serverMailStatus.fromAddress || "").trim().toLowerCase();
+  const dedupedInbox = [];
+  const localSeen = /* @__PURE__ */ new Set();
+  for (const msg of inboxMessages) {
+    if (!msg || !msg.id) continue;
+    if (alreadyProcessed.has(msg.id) || localSeen.has(msg.id)) continue;
+    const sender = extractSenderEmail(msg.from)?.toLowerCase() ?? "";
+    if (!sender) continue;
+    if (ownEmailLower && sender === ownEmailLower) continue;
+    localSeen.add(msg.id);
+    dedupedInbox.push(msg);
+    if (dedupedInbox.length >= config.maxRepliesPerCycle) break;
+  }
+  const processedReplies = [];
+  const newlySuppressed = [];
+  const importedReferrals = [];
+  const repliedEmailsThisCycle = /* @__PURE__ */ new Set();
+  for (const msg of dedupedInbox) {
+    const senderEmail = extractSenderEmail(msg.from)?.toLowerCase() ?? "";
+    if (!senderEmail) continue;
+    repliedEmailsThisCycle.add(senderEmail);
+    const matchedLead = matchReplyToLead(leads, senderEmail);
+    const companyName = matchedLead?.companyName || deriveCompanyNameFromEmail(senderEmail, msg.from);
+    const classification = classifyInboundSalesReply({
+      from: msg.from,
+      subject: msg.subject,
+      bodyText: msg.bodyText || msg.snippet || "",
+      ownEmail: ownEmailLower
+    });
+    if (classification.shouldSuppress && config.autoSuppressOptOuts) {
+      suppressedSet.add(senderEmail);
+      newlySuppressed.push(senderEmail);
+    }
+    if (classification.intent === "referral_forwarded" && config.autoImportReferrals && classification.assets.referralEmails.length > 0) {
+      for (const refEmail of classification.assets.referralEmails) {
+        importedReferrals.push({
+          email: refEmail,
+          referredByCompany: companyName,
+          sourceMessageId: msg.id
+        });
+      }
+    }
+    const replyPlan = buildAutonomousFollowUpReply({
+      companyName,
+      contactName: matchedLead?.contactName,
+      originalSubject: msg.subject,
+      classification,
+      config
+    });
+    let actionTaken = "draft_reply_ready";
+    let sentMessageId;
+    let sentProvider;
+    let deliveryError;
+    if (classification.shouldSuppress) {
+      actionTaken = "suppress_no_reply";
+    } else if (classification.intent === "out_of_office") {
+      actionTaken = "pause_followups";
+    } else if (replyPlan.shouldReply) {
+      if (canSendLive) {
+        try {
+          const sent = await sendSalesServerEmail({
+            to: senderEmail,
+            subject: replyPlan.subject,
+            body: replyPlan.body,
+            inReplyTo: msg.rfcMessageId,
+            senderName: config.senderName || config.platformName || void 0,
+            customTransport: hasCustomOutbound ? input.customTransport : void 0
+          });
+          sentMessageId = sent.id;
+          sentProvider = sent.provider;
+          actionTaken = classification.intent === "referral_forwarded" ? "import_referral_and_reply" : "auto_reply_sent";
+        } catch (err) {
+          deliveryError = err instanceof Error ? err.message : "Auto-reply send failed.";
+          actionTaken = "draft_reply_ready";
+        }
+      } else {
+        actionTaken = classification.intent === "referral_forwarded" ? "import_referral_and_reply" : "draft_reply_ready";
+      }
+    }
+    processedReplies.push({
+      id: `proc_${msg.id}`,
+      messageId: msg.id,
+      fromEmail: senderEmail,
+      fromDisplay: msg.from,
+      subject: msg.subject,
+      receivedAt: msg.date,
+      snippet: msg.snippet || (msg.bodyText || "").slice(0, 160),
+      matchedLeadId: matchedLead?.id,
+      companyName,
+      classification,
+      actionTaken,
+      replySubject: replyPlan.shouldReply ? replyPlan.subject : void 0,
+      replyBody: replyPlan.shouldReply ? replyPlan.body : void 0,
+      sentMessageId,
+      sentProvider,
+      deliveryError
+    });
+  }
+  const followUps = [];
+  if (config.enableAutoFollowUps) {
+    const effectiveLeadsForSweep = simulationMode && selectLeadsDueForFollowUp({
+      leads,
+      suppressedEmails: suppressedSet,
+      config
+    }).length === 0 ? [
+      {
+        id: "sim_followup_lead_1",
+        companyName: "Kora Home Essentials",
+        websiteUrl: "https://korahome.in",
+        industry: "Home & Kitchen D2C",
+        location: "Bengaluru, India",
+        stage: "contacted",
+        fitScore: 88,
+        contactName: "Nikhil Verma",
+        contactEmail: "founders@korahome.in",
+        buyingSignalSummary: "Active Amazon & D2C catalog with 40+ SKUs",
+        notes: "Simulated silent lead contacted 4 days ago.",
+        outreachSequence: [],
+        emailHistory: [
+          {
+            id: "sim_out_1",
+            direction: "outbound",
+            from: ownEmailLower || "partnerships@yourdomain.com",
+            to: "founders@korahome.in",
+            subject: `Featuring Kora Home Essentials on ${config.platformName || "our platform"}`,
+            body: "Initial outreach pitch sent 4 days ago.",
+            snippet: "Initial outreach pitch sent 4 days ago.",
+            timestamp: new Date(Date.now() - 4 * 864e5).toISOString()
+          }
+        ],
+        sources: [],
+        createdAt: new Date(Date.now() - 5 * 864e5).toISOString(),
+        updatedAt: new Date(Date.now() - 4 * 864e5).toISOString()
+      }
+    ] : leads;
+    const suppressedAndReplied = /* @__PURE__ */ new Set([
+      ...suppressedSet,
+      ...repliedEmailsThisCycle
+    ]);
+    const dueLeads = selectLeadsDueForFollowUp({
+      leads: effectiveLeadsForSweep,
+      suppressedEmails: suppressedAndReplied,
+      config
+    });
+    for (const due of dueLeads) {
+      const draft = buildScheduledFollowUpEmail({ due, config });
+      let status = "draft_ready";
+      let messageId;
+      let provider;
+      let error;
+      if (canSendLive) {
+        try {
+          const sent = await sendSalesServerEmail({
+            to: due.contactEmail,
+            subject: draft.subject,
+            body: draft.body,
+            senderName: config.senderName || config.platformName || void 0,
+            customTransport: hasCustomOutbound ? input.customTransport : void 0
+          });
+          status = "sent";
+          messageId = sent.id;
+          provider = sent.provider;
+        } catch (err) {
+          status = "failed";
+          error = err instanceof Error ? err.message : "Follow-up send failed.";
+        }
+      }
+      followUps.push({
+        id: `fu_${due.lead.id}_t${due.touchNumber}_${Date.now()}`,
+        leadId: due.lead.id,
+        companyName: due.lead.companyName,
+        contactEmail: due.contactEmail,
+        touchNumber: due.touchNumber,
+        daysSinceLastOutbound: due.daysSinceLastOutbound,
+        subject: draft.subject,
+        body: draft.body,
+        status,
+        messageId,
+        provider,
+        error
+      });
+    }
+  }
+  const hotReplies = processedReplies.filter((r) => r.classification.dealTemperature === "hot");
+  if (!simulationMode && config.alertWebhookUrl?.trim() && hotReplies.length > 0) {
+    const hookRes = await fireHotDealWebhook({
+      webhookUrl: config.alertWebhookUrl.trim(),
+      cycleId,
+      hotReplies
+    });
+    if (!hookRes.ok && hookRes.error) {
+      warnings.push(`Hot-deal alert webhook failed: ${hookRes.error}`);
+    }
+  }
+  const d2cAssetsExtractedCount = processedReplies.reduce(
+    (sum, r) => sum + r.classification.assets.productUrls.length + r.classification.assets.couponCodes.length + r.classification.assets.commissionRates.length,
+    0
+  );
+  return {
+    id: cycleId,
+    startedAt,
+    completedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    mode: config.mode,
+    simulationMode,
+    inboxSource,
+    scannedInboxCount: dedupedInbox.length,
+    processedReplies,
+    followUps,
+    suppressedEmails: Array.from(new Set(newlySuppressed)),
+    importedReferrals,
+    summary: {
+      hotDealsCount: hotReplies.length,
+      d2cAssetsExtractedCount,
+      repliesSentCount: processedReplies.filter(
+        (r) => r.actionTaken === "auto_reply_sent" || r.actionTaken === "import_referral_and_reply" && Boolean(r.sentMessageId)
+      ).length,
+      repliesDraftedCount: processedReplies.filter(
+        (r) => (r.actionTaken === "draft_reply_ready" || r.actionTaken === "import_referral_and_reply" && !r.sentMessageId) && Boolean(r.replyBody)
+      ).length,
+      followUpsSentCount: followUps.filter((f) => f.status === "sent").length,
+      followUpsDraftedCount: followUps.filter((f) => f.status === "draft_ready").length,
+      optOutsSuppressedCount: newlySuppressed.length,
+      referralsImportedCount: importedReferrals.length
+    },
+    warnings
   };
 }
 
@@ -14673,19 +15957,195 @@ ${transcript}`
     }
   });
   app2.post("/api/sales/mail/sync-replies", async (req, res) => {
-    if (!await enforceSalesOutboundAccess(req, res)) return;
     try {
       const body = req.body ?? {};
+      const rawCustom = body.customTransport && typeof body.customTransport === "object" ? body.customTransport : void 0;
+      const hasCustomImap = Boolean(
+        rawCustom?.imapHost?.trim() && rawCustom?.imapUser?.trim() && rawCustom?.imapPass?.trim()
+      );
+      if (!hasCustomImap && !await enforceSalesOutboundAccess(req, res)) return;
       const maxMessages = typeof body.maxMessages === "number" ? body.maxMessages : 25;
-      const result = await syncSalesImapReplies(maxMessages);
+      const result = await syncSalesImapReplies(maxMessages, hasCustomImap ? rawCustom : void 0);
       res.json(result);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unable to sync IMAP replies.";
-      const status = /not configured/i.test(message) ? 400 : formatAgentApiError(err).status;
+      const status = /not configured|invalid|private|blocked|not allowed/i.test(message) ? 400 : formatAgentApiError(err).status;
       console.error("[Sales Mail IMAP Sync Error]", message);
       res.status(status).json({ error: message });
     }
   });
+  app2.post("/api/sales/mail/test-connection", async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const useServerEnv = body.useServerEnv === true;
+      const rawCustom = body.customTransport && typeof body.customTransport === "object" ? body.customTransport : void 0;
+      if (useServerEnv && !await enforceSalesOutboundAccess(req, res)) return;
+      if (!useServerEnv && !rawCustom) {
+        res.status(400).json({
+          error: "Provide mail credentials to test or enable server environment testing."
+        });
+        return;
+      }
+      const result = await testSalesMailConnection({
+        useServerEnv,
+        customTransport: rawCustom
+      });
+      res.json(result);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Unable to test mail connection.";
+      const isClientErr = /valid public|not allowed|private|blocked|resolve dns|invalid|spaces/i.test(
+        message
+      );
+      res.status(isClientErr ? 400 : 500).json({ error: message });
+    }
+  });
+  app2.post("/api/sales/mail/inbound/brevo", async (req, res) => {
+    const secret = (process.env.BREVO_INBOUND_SECRET ?? "").trim();
+    if (!secret) {
+      res.status(503).json({
+        error: "Brevo inbound webhook is not configured yet. Add BREVO_INBOUND_SECRET in Vercel / Settings > Secrets."
+      });
+      return;
+    }
+    const headerToken = typeof req.headers["x-brevo-inbound-secret"] === "string" ? req.headers["x-brevo-inbound-secret"].trim() : "";
+    const queryToken = typeof req.query.token === "string" ? req.query.token.trim() : "";
+    const bearerToken = extractBearerToken(req.headers.authorization) ?? "";
+    const provided = headerToken || queryToken || bearerToken;
+    let authorized = false;
+    if (provided) {
+      const a = Buffer.from(provided, "utf8");
+      const b = Buffer.from(secret, "utf8");
+      if (a.length === b.length && crypto4.timingSafeEqual(a, b)) {
+        authorized = true;
+      }
+    }
+    if (!authorized) {
+      res.status(401).json({ error: "Invalid Brevo inbound webhook secret." });
+      return;
+    }
+    try {
+      const recorded = recordBrevoInboundMessages(req.body);
+      let autoCycleSummary;
+      if (recorded.accepted > 0 && (process.env.AUTONOMOUS_AUTO_REPLY ?? "").trim().toLowerCase() === "true") {
+        const envConfig = buildEnvAutopilotConfig();
+        const cycle = await runAutonomousSalesCycle({
+          config: {
+            mode: "full_autopilot",
+            platformName: envConfig.platformName,
+            platformUrl: envConfig.platformUrl,
+            senderName: envConfig.senderName,
+            senderRole: envConfig.senderRole,
+            bookingLink: envConfig.bookingLink,
+            valueProposition: envConfig.valueProposition,
+            enableAutoFollowUps: false
+          },
+          allowServerLiveSend: true
+        });
+        autoCycleSummary = cycle.summary;
+      }
+      res.json({
+        ok: true,
+        accepted: recorded.accepted,
+        queueSize: recorded.queueSize,
+        autoCycleSummary
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Unable to process Brevo inbound payload.";
+      console.error("[Brevo Inbound Webhook Error]", message);
+      res.status(500).json({ error: message });
+    }
+  });
+  app2.get("/api/sales/autonomous/status", async (req, res) => {
+    const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    if (!access.allowed) {
+      res.json({
+        mailConfigured: false,
+        mailProvider: "none",
+        mailProviderLabel: "Not configured (connect Gmail or your own Brevo/Zoho credentials)",
+        fromAddress: null,
+        imapConfigured: false,
+        imapHostLabel: null,
+        brevoWebhookSecretConfigured: false,
+        brevoInboundQueuedCount: 0,
+        autoReplyEnvEnabled: false,
+        recommendedStack: "Brevo API (300/day free send) + Zoho Mail IMAP (custom-domain receive)",
+        callerAuthorized: false
+      });
+      return;
+    }
+    res.json({
+      ...getAutonomousLoopStatus(),
+      callerAuthorized: true
+    });
+  });
+  app2.post("/api/sales/autonomous/cycle", async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const simulationMode = body.simulationMode === true;
+      const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+      const rawCustom = body.customTransport && typeof body.customTransport === "object" ? body.customTransport : void 0;
+      const cycle = await runAutonomousSalesCycle({
+        config: body.config && typeof body.config === "object" ? body.config : void 0,
+        leads: Array.isArray(body.leads) ? body.leads : [],
+        suppressedEmails: Array.isArray(body.suppressedEmails) ? body.suppressedEmails.filter((x) => typeof x === "string") : [],
+        processedMessageIds: Array.isArray(body.processedMessageIds) ? body.processedMessageIds.filter((x) => typeof x === "string") : [],
+        gmailMessages: Array.isArray(body.gmailMessages) ? body.gmailMessages : [],
+        simulationMode,
+        allowServerLiveSend: access.allowed,
+        customTransport: rawCustom
+      });
+      res.json({ ok: true, cycle });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Autonomous sales cycle failed.";
+      const isClientErr = /valid public|not allowed|private|blocked|invalid/i.test(message);
+      console.error("[Autonomous Sales Cycle Error]", message);
+      res.status(isClientErr ? 400 : 500).json({ error: message });
+    }
+  });
+  const handleAutonomousCron = async (req, res) => {
+    const bearer = extractBearerToken(req.headers.authorization);
+    const cronSecret = (process.env.CRON_SECRET ?? "").trim();
+    let authorizedByCronSecret = false;
+    if (cronSecret && bearer) {
+      const a = Buffer.from(bearer, "utf8");
+      const b = Buffer.from(cronSecret, "utf8");
+      if (a.length === b.length && crypto4.timingSafeEqual(a, b)) {
+        authorizedByCronSecret = true;
+      }
+    }
+    if (!authorizedByCronSecret) {
+      const access = await checkSalesOutboundAccess(bearer);
+      if (!access.allowed) {
+        res.status(401).json({
+          error: "Unauthorized autonomous cron trigger. Set CRON_SECRET or authenticate as an approved owner."
+        });
+        return;
+      }
+    }
+    try {
+      const envConfig = buildEnvAutopilotConfig();
+      const autoReply = req.query.mode === "full_autopilot" || (process.env.AUTONOMOUS_AUTO_REPLY ?? "").trim().toLowerCase() === "true";
+      const cycle = await runAutonomousSalesCycle({
+        config: {
+          mode: autoReply ? "full_autopilot" : "auto_draft",
+          platformName: envConfig.platformName,
+          platformUrl: envConfig.platformUrl,
+          senderName: envConfig.senderName,
+          senderRole: envConfig.senderRole,
+          bookingLink: envConfig.bookingLink,
+          valueProposition: envConfig.valueProposition
+        },
+        allowServerLiveSend: true
+      });
+      res.json({ ok: true, cycle });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Autonomous cron failed.";
+      console.error("[Autonomous Sales Cron Error]", message);
+      res.status(500).json({ error: message });
+    }
+  };
+  app2.get("/api/sales/autonomous/cron", handleAutonomousCron);
+  app2.post("/api/sales/autonomous/cron", handleAutonomousCron);
   app2.get("/api/sales/autopilot/status", async (req, res) => {
     const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
     if (!access.allowed) {
@@ -14781,7 +16241,23 @@ ${transcript}`
         config: envConfig,
         dryRun
       });
-      res.json({ ok: true, skipped: false, run });
+      let autonomousCycle;
+      const autoStatus = getAutonomousLoopStatus();
+      if (!dryRun && (autoStatus.imapConfigured || autoStatus.brevoInboundQueuedCount > 0)) {
+        autonomousCycle = await runAutonomousSalesCycle({
+          config: {
+            mode: autoStatus.autoReplyEnvEnabled ? "full_autopilot" : "auto_draft",
+            platformName: envConfig.platformName,
+            platformUrl: envConfig.platformUrl,
+            senderName: envConfig.senderName,
+            senderRole: envConfig.senderRole,
+            bookingLink: envConfig.bookingLink,
+            valueProposition: envConfig.valueProposition
+          },
+          allowServerLiveSend: true
+        });
+      }
+      res.json({ ok: true, skipped: false, run, autonomousCycle });
     } catch (err) {
       const message = err instanceof Error ? err.message : "Scheduled autopilot run failed.";
       const status = /no outbound email provider/i.test(message) ? 400 : formatAgentApiError(err).status;

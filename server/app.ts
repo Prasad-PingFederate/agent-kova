@@ -35,7 +35,14 @@ import {
   getSalesMailStatus,
   sendSalesServerEmail,
   syncSalesImapReplies,
+  testSalesMailConnection,
+  type CustomMailTransportOverride,
 } from './salesMailer.ts';
+import {
+  getAutonomousLoopStatus,
+  recordBrevoInboundMessages,
+  runAutonomousSalesCycle,
+} from './autonomousSalesRunner.ts';
 import {
   buildEnvAutopilotConfig,
   getAutopilotCronStatus,
@@ -1597,19 +1604,243 @@ export function createApiApp(): express.Express {
   });
 
   app.post('/api/sales/mail/sync-replies', async (req, res) => {
-    if (!(await enforceSalesOutboundAccess(req, res))) return;
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
+      const rawCustom =
+        body.customTransport && typeof body.customTransport === 'object'
+          ? (body.customTransport as CustomMailTransportOverride)
+          : undefined;
+      const hasCustomImap = Boolean(
+        rawCustom?.imapHost?.trim() && rawCustom?.imapUser?.trim() && rawCustom?.imapPass?.trim(),
+      );
+      if (!hasCustomImap && !(await enforceSalesOutboundAccess(req, res))) return;
       const maxMessages = typeof body.maxMessages === 'number' ? body.maxMessages : 25;
-      const result = await syncSalesImapReplies(maxMessages);
+      const result = await syncSalesImapReplies(maxMessages, hasCustomImap ? rawCustom : undefined);
       res.json(result);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to sync IMAP replies.';
-      const status = /not configured/i.test(message) ? 400 : formatAgentApiError(err).status;
+      const status = /not configured|invalid|private|blocked|not allowed/i.test(message)
+        ? 400
+        : formatAgentApiError(err).status;
       console.error('[Sales Mail IMAP Sync Error]', message);
       res.status(status).json({ error: message });
     }
   });
+
+  // Live Mail Connection Tester (Brevo API, Resend API, Zoho .in/.com/.eu SMTP & IMAP, or Custom SMTP/IMAP)
+  app.post('/api/sales/mail/test-connection', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const useServerEnv = body.useServerEnv === true;
+      const rawCustom =
+        body.customTransport && typeof body.customTransport === 'object'
+          ? (body.customTransport as CustomMailTransportOverride)
+          : undefined;
+
+      if (useServerEnv && !(await enforceSalesOutboundAccess(req, res))) return;
+      if (!useServerEnv && !rawCustom) {
+        res.status(400).json({
+          error: 'Provide mail credentials to test or enable server environment testing.',
+        });
+        return;
+      }
+
+      const result = await testSalesMailConnection({
+        useServerEnv,
+        customTransport: rawCustom,
+      });
+      res.json(result);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to test mail connection.';
+      const isClientErr = /valid public|not allowed|private|blocked|resolve dns|invalid|spaces/i.test(
+        message,
+      );
+      res.status(isClientErr ? 400 : 500).json({ error: message });
+    }
+  });
+
+  // Real-Time Brevo Inbound Parsing Webhook (pushes incoming replies to Agent Kova instantly)
+  app.post('/api/sales/mail/inbound/brevo', async (req, res) => {
+    const secret = (process.env.BREVO_INBOUND_SECRET ?? '').trim();
+    if (!secret) {
+      res.status(503).json({
+        error:
+          'Brevo inbound webhook is not configured yet. Add BREVO_INBOUND_SECRET in Vercel / Settings > Secrets.',
+      });
+      return;
+    }
+
+    const headerToken =
+      typeof req.headers['x-brevo-inbound-secret'] === 'string'
+        ? req.headers['x-brevo-inbound-secret'].trim()
+        : '';
+    const queryToken = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+    const bearerToken = extractBearerToken(req.headers.authorization) ?? '';
+    const provided = headerToken || queryToken || bearerToken;
+
+    let authorized = false;
+    if (provided) {
+      const a = Buffer.from(provided, 'utf8');
+      const b = Buffer.from(secret, 'utf8');
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+        authorized = true;
+      }
+    }
+
+    if (!authorized) {
+      res.status(401).json({ error: 'Invalid Brevo inbound webhook secret.' });
+      return;
+    }
+
+    try {
+      const recorded = recordBrevoInboundMessages(req.body);
+      let autoCycleSummary: Record<string, unknown> | undefined;
+      if (
+        recorded.accepted > 0 &&
+        (process.env.AUTONOMOUS_AUTO_REPLY ?? '').trim().toLowerCase() === 'true'
+      ) {
+        const envConfig = buildEnvAutopilotConfig();
+        const cycle = await runAutonomousSalesCycle({
+          config: {
+            mode: 'full_autopilot',
+            platformName: envConfig.platformName,
+            platformUrl: envConfig.platformUrl,
+            senderName: envConfig.senderName,
+            senderRole: envConfig.senderRole,
+            bookingLink: envConfig.bookingLink,
+            valueProposition: envConfig.valueProposition,
+            enableAutoFollowUps: false,
+          },
+          allowServerLiveSend: true,
+        });
+        autoCycleSummary = cycle.summary;
+      }
+      res.json({
+        ok: true,
+        accepted: recorded.accepted,
+        queueSize: recorded.queueSize,
+        autoCycleSummary,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to process Brevo inbound payload.';
+      console.error('[Brevo Inbound Webhook Error]', message);
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // Autonomous Closed-Loop Sales Agent (Receive Replies -> Extract D2C Deals -> Suppress Opt-Outs -> Auto-Reply & Follow-Up)
+  app.get('/api/sales/autonomous/status', async (req, res) => {
+    const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+    if (!access.allowed) {
+      res.json({
+        mailConfigured: false,
+        mailProvider: 'none',
+        mailProviderLabel: 'Not configured (connect Gmail or your own Brevo/Zoho credentials)',
+        fromAddress: null,
+        imapConfigured: false,
+        imapHostLabel: null,
+        brevoWebhookSecretConfigured: false,
+        brevoInboundQueuedCount: 0,
+        autoReplyEnvEnabled: false,
+        recommendedStack: 'Brevo API (300/day free send) + Zoho Mail IMAP (custom-domain receive)',
+        callerAuthorized: false,
+      });
+      return;
+    }
+    res.json({
+      ...getAutonomousLoopStatus(),
+      callerAuthorized: true,
+    });
+  });
+
+  app.post('/api/sales/autonomous/cycle', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const simulationMode = body.simulationMode === true;
+      const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+      const rawCustom =
+        body.customTransport && typeof body.customTransport === 'object'
+          ? (body.customTransport as CustomMailTransportOverride)
+          : undefined;
+
+      const cycle = await runAutonomousSalesCycle({
+        config:
+          body.config && typeof body.config === 'object'
+            ? (body.config as Record<string, unknown>)
+            : undefined,
+        leads: Array.isArray(body.leads) ? (body.leads as never[]) : [],
+        suppressedEmails: Array.isArray(body.suppressedEmails)
+          ? body.suppressedEmails.filter((x): x is string => typeof x === 'string')
+          : [],
+        processedMessageIds: Array.isArray(body.processedMessageIds)
+          ? body.processedMessageIds.filter((x): x is string => typeof x === 'string')
+          : [],
+        gmailMessages: Array.isArray(body.gmailMessages) ? (body.gmailMessages as never[]) : [],
+        simulationMode,
+        allowServerLiveSend: access.allowed,
+        customTransport: rawCustom,
+      });
+
+      res.json({ ok: true, cycle });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Autonomous sales cycle failed.';
+      const isClientErr = /valid public|not allowed|private|blocked|invalid/i.test(message);
+      console.error('[Autonomous Sales Cycle Error]', message);
+      res.status(isClientErr ? 400 : 500).json({ error: message });
+    }
+  });
+
+  const handleAutonomousCron = async (req: express.Request, res: express.Response) => {
+    const bearer = extractBearerToken(req.headers.authorization);
+    const cronSecret = (process.env.CRON_SECRET ?? '').trim();
+
+    let authorizedByCronSecret = false;
+    if (cronSecret && bearer) {
+      const a = Buffer.from(bearer, 'utf8');
+      const b = Buffer.from(cronSecret, 'utf8');
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+        authorizedByCronSecret = true;
+      }
+    }
+
+    if (!authorizedByCronSecret) {
+      const access = await checkSalesOutboundAccess(bearer);
+      if (!access.allowed) {
+        res.status(401).json({
+          error:
+            'Unauthorized autonomous cron trigger. Set CRON_SECRET or authenticate as an approved owner.',
+        });
+        return;
+      }
+    }
+
+    try {
+      const envConfig = buildEnvAutopilotConfig();
+      const autoReply =
+        req.query.mode === 'full_autopilot' ||
+        (process.env.AUTONOMOUS_AUTO_REPLY ?? '').trim().toLowerCase() === 'true';
+      const cycle = await runAutonomousSalesCycle({
+        config: {
+          mode: autoReply ? 'full_autopilot' : 'auto_draft',
+          platformName: envConfig.platformName,
+          platformUrl: envConfig.platformUrl,
+          senderName: envConfig.senderName,
+          senderRole: envConfig.senderRole,
+          bookingLink: envConfig.bookingLink,
+          valueProposition: envConfig.valueProposition,
+        },
+        allowServerLiveSend: true,
+      });
+      res.json({ ok: true, cycle });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Autonomous cron failed.';
+      console.error('[Autonomous Sales Cron Error]', message);
+      res.status(500).json({ error: message });
+    }
+  };
+
+  app.get('/api/sales/autonomous/cron', handleAutonomousCron);
+  app.post('/api/sales/autonomous/cron', handleAutonomousCron);
 
   // Daily Seller Partnership Autopilot (Cross-industry seller outreach + Vercel Cron)
   app.get('/api/sales/autopilot/status', async (req, res) => {
@@ -1731,7 +1962,23 @@ export function createApiApp(): express.Express {
         config: envConfig,
         dryRun,
       });
-      res.json({ ok: true, skipped: false, run });
+      let autonomousCycle: Awaited<ReturnType<typeof runAutonomousSalesCycle>> | undefined;
+      const autoStatus = getAutonomousLoopStatus();
+      if (!dryRun && (autoStatus.imapConfigured || autoStatus.brevoInboundQueuedCount > 0)) {
+        autonomousCycle = await runAutonomousSalesCycle({
+          config: {
+            mode: autoStatus.autoReplyEnvEnabled ? 'full_autopilot' : 'auto_draft',
+            platformName: envConfig.platformName,
+            platformUrl: envConfig.platformUrl,
+            senderName: envConfig.senderName,
+            senderRole: envConfig.senderRole,
+            bookingLink: envConfig.bookingLink,
+            valueProposition: envConfig.valueProposition,
+          },
+          allowServerLiveSend: true,
+        });
+      }
+      res.json({ ok: true, skipped: false, run, autonomousCycle });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Scheduled autopilot run failed.';
       const status = /no outbound email provider/i.test(message)
