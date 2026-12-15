@@ -341,23 +341,28 @@ export function buildOmnichannelMessage(params: {
   bookingLink?: string;
   memoryHint?: string;
 }): string {
-  const sender = params.offer.senderName?.trim() || 'Prasad';
+  const sender = params.offer.senderName?.trim() || 'Sales Team';
   const rawProd = params.offer.productName?.trim() || '';
   const company =
-    rawProd && !/^your product or service$/i.test(rawProd) ? rawProd : 'BharatBazaro.com';
+    rawProd && !/^your product or service$/i.test(rawProd) ? rawProd : 'our team';
+  const rawValueProp = params.offer.valueProposition?.trim() || '';
+  const valueSnippet =
+    rawValueProp && !/^concise 1-sentence value/i.test(rawValueProp)
+      ? rawValueProp.slice(0, 140)
+      : `help teams like ${params.lead.companyName} grow faster with a tailored approach`;
   const contact = params.lead.contactName?.trim() || `${params.lead.companyName} team`;
   const bookLine = params.bookingLink?.trim()
     ? `Happy to jump on a quick 15-min call here: ${params.bookingLink.trim()}`
-    : 'Would you like me to share our feature slot details?';
+    : 'Open to a quick 10-min chat this week?';
   const memLine = params.memoryHint?.trim() ? ` (${params.memoryHint.trim()})` : '';
 
   switch (params.channel) {
     case 'whatsapp':
-      return `Hi ${contact}, this is ${sender} from ${company}. We're curating a verified deals & buying guide featuring ${params.lead.companyName}${memLine} with zero upfront fees—shoppers click straight to your official/Amazon store. ${bookLine}`;
+      return `Hi ${contact}, this is ${sender} from ${company}. We work with ${params.lead.companyName}'s space${memLine} — ${valueSnippet}. ${bookLine}`;
     case 'linkedin':
-      return `Hi ${contact} — love what ${params.lead.companyName} is building. I run ${company} and we're putting together a featured comparison guide in your category${memLine}. Zero upfront cost; we drive high-intent buyers directly to your listings. Open to sharing your top 3 hero products?`;
+      return `Hi ${contact} — love what ${params.lead.companyName} is building. I'm with ${company}${memLine}: ${valueSnippet}. Open to connecting or sharing a quick tailored idea?`;
     case 'sms':
-      return `Hi ${contact}, ${sender} (${company}). Interested in free featured placement for ${params.lead.companyName} in our upcoming buyer guide? ${params.bookingLink?.trim() || 'Reply YES for details.'}`.slice(
+      return `Hi ${contact}, ${sender} (${company}). Quick idea for ${params.lead.companyName}: ${valueSnippet.slice(0, 110)}. ${params.bookingLink?.trim() || 'Reply YES for details.'}`.slice(
         0,
         300,
       );
@@ -673,9 +678,9 @@ export function createDefaultSalesOsStore(): SalesOsStore {
       {
         id: 'mem_seed_1',
         leadId: 'global',
-        companyName: 'BharatBazaro Playbook',
+        companyName: 'Global Sales Playbook',
         kind: 'preference',
-        fact: 'Indian D2C audio & charger brands reply 3x faster when offered free featured buyer-guide placement with zero upfront fee.',
+        fact: 'Short 90–120 word emails referencing a specific company page or product receive 3x higher replies than generic pitches.',
         source: 'manual',
         salience: 9,
         createdAt: now,
@@ -683,9 +688,9 @@ export function createDefaultSalesOsStore(): SalesOsStore {
       {
         id: 'mem_seed_2',
         leadId: 'global',
-        companyName: 'BharatBazaro Playbook',
+        companyName: 'Global Sales Playbook',
         kind: 'objection',
-        fact: 'If a brand asks about site traffic, highlight targeted Indian buyer intent + direct Amazon.in/D2C checkout links and Telegram deal alerts.',
+        fact: 'When prospects ask for proof, share one concrete customer outcome and offer a zero-commitment 15-minute intro or sample audit.',
         source: 'manual',
         salience: 8,
         createdAt: now,
@@ -694,10 +699,10 @@ export function createDefaultSalesOsStore(): SalesOsStore {
     firecrawlCache: {},
     crewRuns: [],
     calConfig: {
-      baseBookingUrl: 'https://cal.com/bharatbazaro/15min',
-      meetingTitle: '15-Min Brand Partnership Intro',
+      baseBookingUrl: 'https://cal.com/your-team/15min',
+      meetingTitle: '15-Min Discovery Intro',
       durationMinutes: 15,
-      timezone: 'Asia/Kolkata',
+      timezone: 'UTC',
     },
     meetings: [],
     webhooks: [
@@ -717,7 +722,7 @@ export function createDefaultSalesOsStore(): SalesOsStore {
       },
     ],
     lagoConfig: {
-      clientName: 'BharatBazaro / AI SDR Agency Client',
+      clientName: 'My Sales Workspace',
       baseRetainerInr: 4999,
       currency: 'INR',
       rates: [
@@ -729,9 +734,9 @@ export function createDefaultSalesOsStore(): SalesOsStore {
       ],
     },
     lagoEvents: [
-      { id: 'ev_seed_1', code: 'leads_enriched', quantity: 28, label: 'Initial India D2C batch', timestamp: now },
+      { id: 'ev_seed_1', code: 'leads_enriched', quantity: 28, label: 'Initial lead research batch', timestamp: now },
       { id: 'ev_seed_2', code: 'emails_sent', quantity: 12, label: 'Verified outreach sent', timestamp: now },
-      { id: 'ev_seed_3', code: 'meetings_booked', quantity: 1, label: 'Partner intro booked', timestamp: now },
+      { id: 'ev_seed_3', code: 'meetings_booked', quantity: 1, label: 'Discovery intro booked', timestamp: now },
     ],
   };
 }

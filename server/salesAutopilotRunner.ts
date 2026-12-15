@@ -233,11 +233,12 @@ async function discoverSellersViaGoogleSearch(params: {
   const excludeList = params.excludeDomains.slice(0, 35).join(', ');
 
   const prompt = [
-    `Find ${requestCount} REAL, mid-level and fast-growing product brands / online sellers matching: "${params.categoryQuery}" in ${params.config.geography}.`,
-    'PRIORITIZE approachable mid-size Indian D2C & Amazon.in/Flipkart brands (where founders or marketing teams actually reply to deal partnerships) — AVOID giant global conglomerates like Samsung, Sony, Apple, LG, Philips, or Nike.',
+    `Find ${requestCount} REAL, mid-market and fast-growing target companies / brands matching: "${params.categoryQuery}" in ${params.config.geography}.`,
+    `OUR OFFER (${params.config.platformName}): ${params.config.partnershipOffer}`,
+    `PRIORITIZE approachable, growing companies in ${params.config.geography} where founders, sales leaders, or partnership managers actually reply — AVOID giant global conglomerates like Samsung, Sony, Apple, Microsoft, or Nike unless explicitly requested.`,
     excludeList ? `DO NOT include any of these already-contacted domains: ${excludeList}` : '',
     'CRITICAL RULES:',
-    '1. Return each brand’s OFFICIAL company website URL (NOT amazon.in, flipkart.com, instagram.com, linkedin.com, or news articles).',
+    '1. Return each company’s OFFICIAL website URL (NOT marketplaces like amazon.*, flipkart.com, social profiles like instagram.com, linkedin.com, or news articles).',
     '2. Include "contactEmail" ONLY if a real public business email (partnerships@, sales@, marketing@, hello@, contact@, support@, info@) is visibly published in search results; otherwise leave "".',
     '3. NEVER invent fake company names, fake domains, or guessed emails.',
     '',
@@ -245,12 +246,12 @@ async function discoverSellersViaGoogleSearch(params: {
     '{',
     '  "sellers": [',
     '    {',
-    '      "companyName": "Brand Name",',
-    '      "websiteUrl": "https://officialbrand.in",',
-    '      "category": "Audio / Electronics",',
-    '      "marketplaceSignal": "Sells wireless earbuds & power banks on Amazon.in and official D2C store",',
-    '      "contactEmail": "partnerships@officialbrand.in or empty string",',
-    '      "contactPageUrl": "https://officialbrand.in/pages/contact"',
+    '      "companyName": "Company Name",',
+    '      "websiteUrl": "https://officialcompany.com",',
+    '      "category": "Segment / Industry",',
+    '      "marketplaceSignal": "Clear active business or growth signal matching the search query",',
+    '      "contactEmail": "partnerships@officialcompany.com or empty string",',
+    '      "contactPageUrl": "https://officialcompany.com/contact"',
     '    }',
     '  ]',
     '}',
@@ -264,7 +265,7 @@ async function discoverSellersViaGoogleSearch(params: {
       contents: prompt,
       config: {
         systemInstruction:
-          'You are a partnership scout discovering real, verifiable product brands and Amazon/D2C sellers via live Google Search. Return ONLY strict valid JSON.',
+          'You are a B2B & brand outreach scout discovering real, verifiable target companies matching the user\'s product, market, and geography via live Google Search. Return ONLY strict valid JSON.',
         thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         tools: [{ googleSearch: {} }],
       },
@@ -348,23 +349,24 @@ async function draftSellerPartnershipEmailsBatch(params: {
       .join('\n');
 
     const prompt = [
-      'Write short, warm, high-reply-rate B2B partnership outreach emails from a deals/discovery platform founder to each seller brand below.',
-      `OUR PLATFORM: ${params.config.platformName} (${params.config.platformUrl})`,
-      `OUR VALUE PROP: ${params.config.valueProposition}`,
-      `PARTNERSHIP OFFER: ${params.config.partnershipOffer}`,
-      `SENDER: ${params.config.senderName} (${params.config.senderRole})`,
+      `Write short, warm, high-reply-rate B2B outreach emails from ${params.config.senderName} (${params.config.senderRole}) at ${params.config.platformName}${params.config.platformUrl ? ` (${params.config.platformUrl})` : ''} to each target company below.`,
+      `OUR VALUE PROPOSITION: ${params.config.valueProposition}`,
+      `OUR OFFER / CALL TO ACTION: ${params.config.partnershipOffer}`,
+      params.config.bookingLink ? `BOOKING / REFERENCE LINK: ${params.config.bookingLink}` : '',
       '',
-      'TARGET SELLER BRANDS:',
+      'TARGET COMPANIES:',
       sellerListText,
       '',
       'RULES:',
-      '- Keep each body crisp (95-140 words max), warm, founder-to-brand, and zero spammy hype.',
-      '- Mention each brand name and product category naturally.',
-      `- Explain clearly what they get: free featured placement on ${params.config.platformUrl} sending high-intent shoppers straight to their Amazon.in or official store listings with zero upfront fee.`,
-      '- Clearly ask for 3 simple things to start collaborating: (1) their top 3-5 Amazon.in or official store product links, (2) any active deals or an exclusive promo code for our shoppers, and (3) their affiliate/commission program or partnerships contact so both sides benefit on every sale.',
-      '- Include a polite 1-line opt-out P.S. ("If partnerships aren’t a priority right now, just reply no thanks and I won’t follow up.").',
+      '- Keep each body crisp (90–135 words max), warm, direct, and zero spammy hype.',
+      '- Mention each company name and its focus/category naturally.',
+      '- Pitch STRICTLY our value proposition and offer above — NEVER mention unrelated marketplaces or platforms unless they appear in our offer.',
+      '- End with one clear, low-friction next step (replying to connect or booking a brief call).',
+      '- Include a polite 1-line opt-out P.S. ("If this isn’t a priority right now, just reply no thanks and I won’t follow up.").',
       '- Return ONLY strict JSON: { "drafts": [ { "domain": "...", "subject": "...", "body": "..." } ] }',
-    ].join('\n');
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     const response = await withDeadline(
       ai.models.generateContent({

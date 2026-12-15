@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
+  CalendarClock,
   Check,
   CheckCircle2,
   Copy,
@@ -31,19 +32,37 @@ import {
   type IndianD2CBrandTarget,
   type SiteConversionAuditReport,
 } from '../../lib/bharatBazaroEngine.ts';
+import {
+  formatCurrencyPrice,
+  type GrowthAutomationProfile,
+  type GrowthDailyRunRecord,
+} from '../../lib/growthAutomationEngine.ts';
 import { buildWhatsAppDeepLink } from '../../lib/salesOsEngine.ts';
 import type { SalesLead } from '../../lib/types.ts';
+import { DailyGrowthAutopilotTab } from './DailyGrowthAutopilotTab.tsx';
 
 interface BharatBazaroGrowthPanelProps {
   store: BharatBazaroGrowthStore;
+  profile: GrowthAutomationProfile;
+  runs: GrowthDailyRunRecord[];
+  userId?: string;
+  userEmail?: string;
+  isOwnerAccount?: boolean;
+  runningDaily: boolean;
+  savingProfile: boolean;
   existingLeads: SalesLead[];
   senderName: string;
   onUpdateStore: (updater: (prev: BharatBazaroGrowthStore) => BharatBazaroGrowthStore) => void;
+  onChangeProfile: (updater: (prev: GrowthAutomationProfile) => GrowthAutomationProfile) => void;
+  onSaveProfile: (nextProfile?: GrowthAutomationProfile) => Promise<void>;
+  onRunDailyNow: () => Promise<void>;
+  onDeleteRun: (runId: string) => void;
+  onOpenCustomMailModal?: () => void;
   onImportD2CLeads: (newLeads: SalesLead[]) => number;
   onNotify: (notice: { ok: boolean; text: string }) => void;
 }
 
-type GrowthSubTab = 'audit' | 'deals' | 'reels' | 'd2c';
+type GrowthSubTab = 'autopilot' | 'audit' | 'deals' | 'reels' | 'd2c';
 
 const CATEGORY_LABELS: Record<ImpulseCategory, string> = {
   chargers_cables: 'Chargers & Cables',
@@ -55,13 +74,25 @@ const CATEGORY_LABELS: Record<ImpulseCategory, string> = {
 
 export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = ({
   store,
+  profile,
+  runs,
+  userId,
+  userEmail,
+  isOwnerAccount = false,
+  runningDaily,
+  savingProfile,
   existingLeads,
   senderName,
   onUpdateStore,
+  onChangeProfile,
+  onSaveProfile,
+  onRunDailyNow,
+  onDeleteRun,
+  onOpenCustomMailModal,
   onImportD2CLeads,
   onNotify,
 }) => {
-  const [subTab, setSubTab] = useState<GrowthSubTab>('audit');
+  const [subTab, setSubTab] = useState<GrowthSubTab>('autopilot');
   const [auditing, setAuditing] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -280,7 +311,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
 
   const handleImportTargets = (targets: IndianD2CBrandTarget[]) => {
     const built = targets.map((t) =>
-      buildD2CSalesLeadFromTarget(t, store.config, senderName || 'Prasad'),
+      buildD2CSalesLeadFromTarget(t, store.config, senderName || profile.brandName || 'Team'),
     );
     const addedCount = onImportD2CLeads(built);
     onUpdateStore((prev) => ({
@@ -300,29 +331,45 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
   };
 
   const subTabs: Array<{ id: GrowthSubTab; label: string; icon: React.ReactNode }> = [
+    {
+      id: 'autopilot',
+      label: `Daily Autopilot (${runs.length})`,
+      icon: <CalendarClock className="w-3.5 h-3.5" />,
+    },
     { id: 'audit', label: 'Site Audit & Fix Kit', icon: <Globe className="w-3.5 h-3.5" /> },
     {
       id: 'deals',
-      label: `Impulse Deals (${store.deals.length})`,
+      label: `Daily Offers (${store.deals.length})`,
       icon: <ShoppingBag className="w-3.5 h-3.5" />,
     },
     { id: 'reels', label: 'Reels / Shorts Script', icon: <Film className="w-3.5 h-3.5" /> },
     {
       id: 'd2c',
-      label: `Indian D2C Brands (${INDIAN_D2C_IMPULSE_BRANDS.length})`,
+      label: `D2C Partner Brands (${INDIAN_D2C_IMPULSE_BRANDS.length})`,
       icon: <Building2 className="w-3.5 h-3.5" />,
     },
   ];
 
   return (
     <div className="space-y-4 max-w-5xl">
-      {/* Daily First-Sales Execution Strip */}
+      {/* Daily Growth Execution Strip */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1 min-w-0">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            BharatBazaro First-Sales Sprint · {store.sprint.dateKey}
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+            {profile.brandName} · Daily Sales Growth Engine · {store.sprint.dateKey}
           </h2>
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
+            <span>
+              Niche:{' '}
+              <strong className="text-slate-900 dark:text-slate-100 font-sans">
+                {profile.niche.length > 42 ? `${profile.niche.slice(0, 42).trim()}…` : profile.niche}
+              </strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              Cap: <strong className="text-slate-900 dark:text-slate-100">{formatCurrencyPrice(profile.maxPrice, profile.currency)}</strong>
+            </span>
+            <span aria-hidden="true">·</span>
             <span>
               WhatsApp: <strong className="text-slate-900 dark:text-slate-100">{store.sprint.whatsappBlastsSent}/5</strong>
             </span>
@@ -333,10 +380,6 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
             <span aria-hidden="true">·</span>
             <span>
               Reels: <strong className="text-slate-900 dark:text-slate-100">{store.sprint.reelsScripted}/1</strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              D2C: <strong className="text-slate-900 dark:text-slate-100">{store.sprint.d2cBrandsPitched}/5</strong>
             </span>
           </div>
         </div>
@@ -359,7 +402,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
       {/* Sub-navigation Tabs */}
       <div
         role="tablist"
-        aria-label="BharatBazaro growth modules"
+        aria-label="Growth and daily automation modules"
         className="flex items-center gap-1 pb-2.5 border-b border-slate-200 dark:border-slate-800 overflow-x-auto"
       >
         {subTabs.map((t) => {
@@ -383,6 +426,24 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
           );
         })}
       </div>
+
+      {/* TAB 0: Multi-User Daily Autopilot (All agentkova.com Users) */}
+      {subTab === 'autopilot' && (
+        <DailyGrowthAutopilotTab
+          profile={profile}
+          runs={runs}
+          userId={userId}
+          userEmail={userEmail}
+          isOwnerAccount={isOwnerAccount}
+          runningDaily={runningDaily}
+          savingProfile={savingProfile}
+          onChangeProfile={onChangeProfile}
+          onSaveProfile={onSaveProfile}
+          onRunDailyNow={onRunDailyNow}
+          onDeleteRun={onDeleteRun}
+          onOpenCustomMailModal={onOpenCustomMailModal}
+        />
+      )}
 
       {/* TAB 1: Live Site Conversion Audit & Copy-Paste Fix Kit */}
       {subTab === 'audit' && (
@@ -566,7 +627,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                     Fix 1: Ready-to-Paste SEO &lt;head&gt; Tags
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Replaces the broken &quot;Today&quot; meta description on bharatbazaro.com
+                    Replaces missing or truncated meta description on {store.config.siteUrl || profile.siteUrl || 'your website'}
                   </p>
                 </div>
                 <button
@@ -597,10 +658,10 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    Fix 2: Sub-₹999 Impulse Homepage Deal Grid HTML
+                    Fix 2: High-Converting Homepage Offer Grid HTML
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Replaces empty grid &amp; ₹4,029 safe with {Math.min(6, store.deals.length)} tracked sub-₹999 deals
+                    Populates your homepage with {Math.min(6, store.deals.length)} ready-to-buy offers under {formatCurrencyPrice(profile.maxPrice, profile.currency)}
                   </p>
                 </div>
                 <button
@@ -757,11 +818,11 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                         {deal.title}
                       </span>
                       <span className="font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
-                        ₹{deal.priceInr.toLocaleString('en-IN')}
+                        {formatCurrencyPrice(deal.priceInr, profile.currency)}
                       </span>
                       {deal.mrpInr > deal.priceInr && (
                         <span className="font-mono tabular-nums text-[11px] text-slate-400 line-through">
-                          ₹{deal.mrpInr.toLocaleString('en-IN')}
+                          {formatCurrencyPrice(deal.mrpInr, profile.currency)}
                         </span>
                       )}
                       {deal.discountPct > 0 && (

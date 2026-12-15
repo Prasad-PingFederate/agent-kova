@@ -58,6 +58,32 @@ export interface AutopilotRunRecord {
   results: AutopilotSellerResult[];
 }
 
+export const UNIVERSAL_TARGET_CATEGORIES: string[] = [
+  'Fast-growing B2B SaaS and software companies hiring sales or operations teams',
+  'Growing e-commerce and D2C consumer brands actively investing in customer acquisition',
+  'Independent digital marketing, SEO, and performance agencies serving SMB clients',
+  'Mid-market service providers, clinics, and regional businesses modernizing operations',
+  'Creator-led consumer brands and subscription businesses looking for growth partners',
+];
+
+export const UNIVERSAL_AUTOPILOT_DEFAULTS: SalesAutopilotConfig = {
+  enabled: true,
+  platformName: 'Your Company',
+  platformUrl: '',
+  senderName: 'Sales Team',
+  senderRole: 'Growth & Partnerships',
+  geography: 'Global',
+  valueProposition:
+    'We help growing businesses acquire qualified customers and streamline operations with measurable ROI.',
+  partnershipOffer:
+    'We would love to share a tailored idea on how our solution can help your team grow faster with zero upfront commitment.',
+  bookingLink: '',
+  dailyLimit: 5,
+  categories: [...UNIVERSAL_TARGET_CATEGORIES],
+  autoSendOnSchedule: false,
+  dayCursor: 0,
+};
+
 export const BHARATBAZARO_SELLER_CATEGORIES: string[] = [
   'Mid-level Indian D2C audio, earbuds & gadget brands selling on Amazon India',
   'Mid-level Indian home & kitchen appliance brands selling on Amazon.in and Flipkart',
@@ -124,7 +150,7 @@ export function clampDailyAutopilotLimit(raw: unknown, fallback = 5): number {
 export function normalizeAutopilotConfig(
   raw: Partial<SalesAutopilotConfig> | null | undefined,
 ): SalesAutopilotConfig {
-  const base = BHARATBAZARO_PARTNERSHIP_PRESET;
+  const base = UNIVERSAL_AUTOPILOT_DEFAULTS;
   const rawCategories = Array.isArray(raw?.categories)
     ? raw.categories
         .map((c) => String(c ?? '').trim().slice(0, 180))
@@ -133,20 +159,24 @@ export function normalizeAutopilotConfig(
     : [];
 
   const rawUrl = (raw?.platformUrl ?? base.platformUrl).trim();
-  const checkedUrl = validatePublicWebsiteUrl(rawUrl);
+  const checkedUrl = rawUrl ? validatePublicWebsiteUrl(rawUrl) : { ok: false as const, url: '' };
+  const rawBooking = (raw?.bookingLink ?? '').trim();
+  const checkedBooking = rawBooking
+    ? validatePublicWebsiteUrl(rawBooking)
+    : { ok: false as const, url: '' };
 
   return {
     enabled: raw?.enabled !== false,
     platformName: (raw?.platformName ?? base.platformName).trim().slice(0, 100) || base.platformName,
-    platformUrl: checkedUrl.ok ? checkedUrl.url : base.platformUrl,
+    platformUrl: checkedUrl.ok ? checkedUrl.url : '',
     senderName: (raw?.senderName ?? base.senderName).trim().slice(0, 80) || base.senderName,
     senderRole: (raw?.senderRole ?? base.senderRole).trim().slice(0, 100) || base.senderRole,
-    geography: (raw?.geography ?? base.geography).trim().slice(0, 80) || 'India',
+    geography: (raw?.geography ?? base.geography).trim().slice(0, 80) || base.geography,
     valueProposition:
       (raw?.valueProposition ?? base.valueProposition).trim().slice(0, 500) || base.valueProposition,
     partnershipOffer:
       (raw?.partnershipOffer ?? base.partnershipOffer).trim().slice(0, 500) || base.partnershipOffer,
-    bookingLink: (raw?.bookingLink ?? checkedUrl.ok ? (raw?.bookingLink ?? base.bookingLink) : base.bookingLink)
+    bookingLink: (checkedBooking.ok ? checkedBooking.url : checkedUrl.ok ? checkedUrl.url : '')
       .trim()
       .slice(0, 240),
     dailyLimit: clampDailyAutopilotLimit(raw?.dailyLimit, base.dailyLimit),
@@ -163,7 +193,7 @@ export function normalizeAutopilotConfig(
 export function pickDailyCategoryQuery(categories: string[], dayIndex: number): string {
   const clean = categories.map((c) => c.trim()).filter(Boolean);
   if (clean.length === 0) {
-    return BHARATBAZARO_SELLER_CATEGORIES[0];
+    return UNIVERSAL_TARGET_CATEGORIES[0];
   }
   const safeIdx = Math.abs(Math.floor(Number.isFinite(dayIndex) ? dayIndex : 0)) % clean.length;
   return clean[safeIdx];
@@ -246,35 +276,70 @@ export function buildFallbackSellerPartnershipEmail(params: {
   productFocus: string;
   config: SalesAutopilotConfig;
 }): { subject: string; body: string } {
-  const brand = params.sellerName.trim() || 'your brand';
-  const focus = params.productFocus.trim() || 'your products';
-  const platform = params.config.platformName.trim() || 'BharatBazaro';
-  const url = params.config.platformUrl.trim() || 'https://www.bharatbazaro.com';
-  const sender = params.config.senderName.trim() || 'Prasad';
-  const role = params.config.senderRole.trim() || `Founder, ${platform}`;
+  const brand = params.sellerName.trim() || 'your team';
+  const focus = params.productFocus.trim() || 'your offerings';
+  const platform = params.config.platformName.trim() || 'Our Team';
+  const url = params.config.platformUrl.trim();
+  const sender = params.config.senderName.trim() || 'Sales Team';
+  const role = params.config.senderRole.trim() || `Growth & Partnerships, ${platform}`;
+  const geo = params.config.geography.trim() || 'your market';
+  const valueProp =
+    params.config.valueProposition.trim() ||
+    UNIVERSAL_AUTOPILOT_DEFAULTS.valueProposition;
+  const offer =
+    params.config.partnershipOffer.trim() ||
+    UNIVERSAL_AUTOPILOT_DEFAULTS.partnershipOffer;
+  const booking = params.config.bookingLink.trim();
 
-  const subject = `Feature ${brand} deals & Amazon links on ${platform} (zero upfront cost)`;
-  const body = [
-    `Hi ${brand} Team,`,
-    '',
-    `I came across ${brand} while reviewing fast-growing ${focus} brands selling in ${params.config.geography}, and your products are a great fit for our audience.`,
-    '',
-    `We run ${platform} (${url}), where Indian shoppers actively browse verified deals and top product picks. We would love to feature ${brand} on ${url} at zero upfront cost—sending buyers straight to your Amazon.in or official store listings to drive extra sales for you.`,
-    '',
-    `To get started, could you share:`,
-    `1. Your top 3–5 Amazon.in or official store product links you want promoted`,
-    `2. Any live offers or an exclusive coupon code for ${platform} shoppers`,
-    `3. Whether you have an affiliate/commission program or partnerships contact we can coordinate with`,
-    '',
-    `Warm regards,`,
-    sender,
-    role,
-    url,
-    '',
-    `P.S. If brand partnerships aren't a priority right now, just reply "no thanks" and I won't follow up.`,
-  ].join('\n');
+  const isDealsShowcase = /amazon|flipkart|deals|coupon|affiliate|feature your top/i.test(
+    `${valueProp} ${offer}`,
+  );
 
-  return { subject, body };
+  const subject = isDealsShowcase
+    ? `Feature ${brand} on ${platform} (zero upfront cost)`
+    : `Quick idea for ${brand} × ${platform}`;
+
+  const bodyLines = isDealsShowcase
+    ? [
+        `Hi ${brand} Team,`,
+        '',
+        `I came across ${brand} while researching fast-growing ${focus} companies in ${geo}, and your catalog looks like a great fit for our audience.`,
+        '',
+        `${valueProp}${url ? ` (${url})` : ''}`,
+        '',
+        offer,
+        '',
+        `Would you be open to sharing your top 2–3 priority products or connecting me with the right partnerships contact?`,
+        '',
+        `Best regards,`,
+        sender,
+        role,
+        ...(url ? [url] : []),
+        '',
+        `P.S. If this isn't a priority right now, just reply "no thanks" and I won't follow up.`,
+      ]
+    : [
+        `Hi ${brand} Team,`,
+        '',
+        `I came across ${brand} while researching leading ${focus} teams in ${geo} and wanted to reach out directly.`,
+        '',
+        `${valueProp}${url ? ` (${url})` : ''}`,
+        '',
+        offer,
+        '',
+        booking
+          ? `Would you be open to a quick 15-minute intro this week? You can pick a time here: ${booking} — or simply reply to this email.`
+          : `Would you be open to a quick 10-minute intro or seeing a tailored example for ${brand}?`,
+        '',
+        `Best regards,`,
+        sender,
+        role,
+        ...(url ? [url] : []),
+        '',
+        `P.S. If this isn't relevant right now, just reply "no thanks" and I won't follow up.`,
+      ];
+
+  return { subject, body: bodyLines.join('\n') };
 }
 
 export function computeAutopilotAggregateStats(history: AutopilotRunRecord[]): {

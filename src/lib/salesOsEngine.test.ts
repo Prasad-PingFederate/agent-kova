@@ -102,19 +102,23 @@ test('auditSalesDraftQuality rewards concise clean drafts and flags spam phrasin
   assert.ok(spammy.warnings.length >= 2);
 });
 
-test('OpenClaw omnichannel formatter and Cal.com booking URL builder produce valid links', () => {
+test('OpenClaw omnichannel formatter and Cal.com booking URL builder produce valid neutral links', () => {
+  const defaults = createDefaultSalesOsStore();
+  assert.doesNotMatch(JSON.stringify(defaults), /BharatBazaro|Prasad|bharatbazaro\.com/i);
+
   const waMsg = buildOmnichannelMessage({
     channel: 'whatsapp',
     lead: sampleLead,
     offer: DEFAULT_SALES_OFFER,
-    bookingLink: 'https://cal.com/bharatbazaro/15min',
+    bookingLink: 'https://cal.com/your-team/15min',
   });
   assert.match(waMsg, /Portronics/);
+  assert.doesNotMatch(waMsg, /BharatBazaro|Prasad|Amazon/i);
   const waUrl = buildWhatsAppDeepLink('+91 98765-43210', waMsg);
   assert.ok(waUrl.startsWith('https://wa.me/919876543210?text='));
 
   const calUrl = buildPersonalizedBookingUrl({
-    config: createDefaultSalesOsStore().calConfig,
+    config: defaults.calConfig,
     lead: sampleLead,
   });
   assert.match(calUrl, /email=partners%40portronics\.com/);

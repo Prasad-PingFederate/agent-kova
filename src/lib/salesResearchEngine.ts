@@ -90,6 +90,63 @@ export interface SellerResearchPreset {
   description: string;
 }
 
+export const UNIVERSAL_RESEARCH_PRESETS: SellerResearchPreset[] = [
+  {
+    id: 'uni_b2b_saas',
+    label: 'B2B SaaS & Software Companies',
+    nicheQuery:
+      'Growing B2B SaaS startups and mid-market software companies (15-200 employees) hiring sales, marketing, or operations teams',
+    geography: 'United States',
+    targetCount: 8,
+    description: 'Finds approachable B2B SaaS buyers with verified founder, growth, and sales contact emails.',
+  },
+  {
+    id: 'uni_ecommerce_d2c',
+    label: 'E-commerce & D2C Consumer Brands',
+    nicheQuery:
+      'Fast-growing direct-to-consumer (D2C) Shopify and online retail brands seeking higher conversion, retention, or distribution partners',
+    geography: 'Global',
+    targetCount: 8,
+    description: 'Discovers active e-commerce brands with partnerships, marketing, and founder emails.',
+  },
+  {
+    id: 'uni_agencies',
+    label: 'Marketing, SEO & Digital Agencies',
+    nicheQuery:
+      'Independent performance marketing, SEO, web design, and creative agencies serving SMB and e-commerce clients',
+    geography: 'United States & UK',
+    targetCount: 8,
+    description: 'Great for B2B tools, white-label services, AI automation, and agency referral partnerships.',
+  },
+  {
+    id: 'uni_local_services',
+    label: 'Clinics, Real Estate & Local Services',
+    nicheQuery:
+      'Multi-location dental clinics, wellness studios, home service businesses, and boutique real estate brokerages',
+    geography: 'United States',
+    targetCount: 8,
+    description: 'Ideal for booking tools, CRM automation, local SEO, AI receptionists, and lead-gen offers.',
+  },
+  {
+    id: 'uni_deals_affiliates',
+    label: 'Consumer Product Brands (Affiliate & Deals)',
+    nicheQuery:
+      'Emerging consumer electronics, home, beauty, and lifestyle brands open to affiliate, coupon, and product feature partnerships',
+    geography: 'Global',
+    targetCount: 8,
+    description: 'For review sites, deal portals, and newsletters pitching direct product features.',
+  },
+  {
+    id: 'uni_creators_media',
+    label: 'B2B Newsletters, Podcasts & Communities',
+    nicheQuery:
+      'Independent tech, finance, SaaS, and e-commerce newsletters and podcasts accepting sponsorships or cross-promotions',
+    geography: 'Global',
+    targetCount: 8,
+    description: 'Finds niche media outlets and newsletter operators for sponsorship or distribution deals.',
+  },
+];
+
 export const BHARATBAZARO_RESEARCH_PRESETS: SellerResearchPreset[] = [
   {
     id: 'bb_all_winners',

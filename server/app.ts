@@ -25,7 +25,11 @@ import {
 import { runHarnessLoop } from './harnessRunner.ts';
 import { generateMiniApp } from './miniGenerator.ts';
 import { runSalesAgentAction } from './salesRunner.ts';
-import { checkSalesOutboundAccess, enforceSalesOutboundAccess } from './salesAccessGuard.ts';
+import {
+  checkSalesOutboundAccess,
+  enforceSalesOutboundAccess,
+  verifyFirebaseIdToken,
+} from './salesAccessGuard.ts';
 import {
   checkCustomDomainMailDns,
   getSalesMailStatus,
@@ -37,6 +41,17 @@ import {
   getAutopilotCronStatus,
   runDailySellerAutopilotBatch,
 } from './salesAutopilotRunner.ts';
+import {
+  getGrowthAutomationServerStatus,
+  registerUserGrowthProfileForCron,
+  runDailyGrowthCycleForProfile,
+  runMultiUserGrowthCronBatch,
+} from './growthAutomationRunner.ts';
+import {
+  sanitizeGrowthProfile,
+  type GrowthAutomationProfile,
+  type GrowthRunTrigger,
+} from '../src/lib/growthAutomationEngine.ts';
 import { runCompleteSellerResearch } from './salesResearchRunner.ts';
 import { extractBearerToken } from '../src/lib/salesAccessPolicy.ts';
 import {
@@ -1623,9 +1638,10 @@ export function createApiApp(): express.Express {
   });
 
   app.post('/api/sales/autopilot/run', async (req, res) => {
-    if (!(await enforceSalesOutboundAccess(req, res))) return;
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
+      const isDryRun = body.dryRun === true;
+      if (!isDryRun && !(await enforceSalesOutboundAccess(req, res))) return;
       const rawPreSellers = Array.isArray(body.preDiscoveredSellers)
         ? body.preDiscoveredSellers
             .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
@@ -1729,9 +1745,8 @@ export function createApiApp(): express.Express {
   app.get('/api/sales/autopilot/cron', handleAutopilotCron);
   app.post('/api/sales/autopilot/cron', handleAutopilotCron);
 
-  // Complete Market, Product, Brand & Multi-Email Research Tool
+  // Complete Market, Product, Brand & Multi-Email Research Tool (read-only research + website crawl, open to all public users)
   app.post('/api/sales/research/complete', async (req, res) => {
-    if (!(await enforceSalesOutboundAccess(req, res))) return;
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const rawPreCompanies = Array.isArray(body.preDiscoveredCompanies)
@@ -2120,6 +2135,135 @@ export function createApiApp(): express.Express {
       res.status(formatted.status).json({ error: formatted.message });
     }
   });
+
+  // Multi-User Daily Growth Automation Status (no PII returned)
+  app.get('/api/sales/growth/status', (_req, res) => {
+    res.json({ ok: true, status: getGrowthAutomationServerStatus() });
+  });
+
+  // Register a verified signed-in user's daily growth profile for server cron runs
+  app.post('/api/sales/growth/register', async (req, res) => {
+    try {
+      const bearer = extractBearerToken(req.headers.authorization);
+      const caller = bearer ? await verifyFirebaseIdToken(bearer) : null;
+      if (!caller || !caller.emailVerified) {
+        res.status(401).json({
+          error: 'Sign in with a verified Google account to register your daily automation schedule.',
+        });
+        return;
+      }
+      const body = (req.body ?? {}) as { profile?: Partial<GrowthAutomationProfile> };
+      if (!body.profile || typeof body.profile !== 'object') {
+        res.status(400).json({ error: 'Provide a valid growth automation profile.' });
+        return;
+      }
+      const clean = sanitizeGrowthProfile(
+        {
+          ...body.profile,
+          dailyDigestEmail: caller.email,
+        },
+        caller.email,
+      );
+      registerUserGrowthProfileForCron({
+        ownerId: caller.uid,
+        email: caller.email,
+        profile: clean,
+      });
+      res.json({ ok: true, registered: true, status: getGrowthAutomationServerStatus() });
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Run Today's Daily Growth Automation Cycle for ANY User's Website & Niche
+  app.post('/api/sales/growth/run-daily', async (req, res) => {
+    try {
+      const bearer = extractBearerToken(req.headers.authorization);
+      const caller = bearer ? await verifyFirebaseIdToken(bearer) : null;
+      const body = (req.body ?? {}) as {
+        profile?: Partial<GrowthAutomationProfile>;
+        trigger?: unknown;
+        dryRun?: unknown;
+      };
+      if (!body.profile || typeof body.profile !== 'object') {
+        res.status(400).json({ error: 'Provide a growth automation profile to run.' });
+        return;
+      }
+      const allowedTriggers: GrowthRunTrigger[] = ['manual', 'auto_catchup'];
+      const trigger: GrowthRunTrigger =
+        typeof body.trigger === 'string' && allowedTriggers.includes(body.trigger as GrowthRunTrigger)
+          ? (body.trigger as GrowthRunTrigger)
+          : 'manual';
+
+      const authenticatedEmail = caller && caller.emailVerified ? caller.email : null;
+      const cleanProfile = sanitizeGrowthProfile(body.profile, authenticatedEmail ?? '');
+
+      // Keep server cron registry fresh for verified signed-in users
+      if (caller && caller.emailVerified) {
+        registerUserGrowthProfileForCron({
+          ownerId: caller.uid,
+          email: caller.email,
+          profile: {
+            ...cleanProfile,
+            dailyDigestEmail: caller.email,
+          },
+        });
+      }
+
+      const result = await runDailyGrowthCycleForProfile({
+        profile: cleanProfile,
+        trigger,
+        authenticatedEmail,
+        dryRun: body.dryRun === true,
+      });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Unattended Multi-User Daily Growth Cron (Vercel Cron daily at 03:00 UTC / 8:30 AM IST)
+  const handleGrowthDailyCron = async (req: express.Request, res: express.Response) => {
+    const bearer = extractBearerToken(req.headers.authorization);
+    const cronSecret = (process.env.CRON_SECRET ?? '').trim();
+
+    let authorizedByCronSecret = false;
+    if (cronSecret && bearer) {
+      const a = Buffer.from(bearer, 'utf8');
+      const b = Buffer.from(cronSecret, 'utf8');
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+        authorizedByCronSecret = true;
+      }
+    }
+
+    if (!authorizedByCronSecret) {
+      const access = await checkSalesOutboundAccess(bearer);
+      if (!access.allowed) {
+        res.status(401).json({
+          error:
+            'Unauthorized daily growth cron trigger. Configure CRON_SECRET in Vercel Environment Variables or authenticate as an approved owner.',
+        });
+        return;
+      }
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const force = req.query.force === 'true' || body.force === true;
+    const dryRun = req.query.dryRun === 'true' || body.dryRun === true;
+
+    try {
+      const batch = await runMultiUserGrowthCronBatch({ force, dryRun });
+      res.json({ ok: true, ...batch });
+    } catch (err) {
+      const formatted = formatAgentApiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  };
+
+  app.get('/api/sales/growth/cron', handleGrowthDailyCron);
+  app.post('/api/sales/growth/cron', handleGrowthDailyCron);
 
   // Loopback-only local LLM proxy for self-hosted/local Kova instances (eliminates CORS friction locally).
   // Strictly disabled on non-loopback hosts to prevent any cloud SSRF surface.

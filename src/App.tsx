@@ -980,6 +980,7 @@ function KovaAppShell() {
             <SalesAgentView
               llmConfig={llmConfig}
               googleAccessToken={googleAccessToken}
+              userId={user?.uid}
               userEmail={user?.email ?? undefined}
               authDomainIssue={authDomainIssue}
               onRequestGoogleSignIn={handleSignIn}

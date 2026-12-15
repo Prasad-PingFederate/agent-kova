@@ -322,13 +322,102 @@ test('Local Server Simulator: Private testing lock blocks anonymous/forged calle
     assert.equal(apStatus.platformName, '');
     assert.equal(apStatus.platformUrl, '');
 
-    // Anonymous /api/sales/autopilot/run must be blocked with 401
-    const apRunAnon = await fetch(`${baseUrl}/api/sales/autopilot/run`, {
+    // Anonymous live server-SMTP /api/sales/autopilot/run (dryRun: false) MUST remain blocked with 401
+    const apRunLiveAnon = await fetch(`${baseUrl}/api/sales/autopilot/run`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dryRun: true }),
+      body: JSON.stringify({ dryRun: false }),
     });
-    assert.equal(apRunAnon.status, 401);
+    assert.equal(apRunLiveAnon.status, 401);
+
+    // Public dryRun preview / Gmail-draft batch MUST succeed (200) for custom user products with zero BharatBazaro leakage
+    const apRunDryPublic = await fetch(`${baseUrl}/api/sales/autopilot/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        dryRun: true,
+        skipAiDrafts: true,
+        config: {
+          platformName: 'CloudPulse HR',
+          platformUrl: 'https://cloudpulsehr.com',
+          senderName: 'Alex Rivera',
+          senderRole: 'Founder, CloudPulse HR',
+          geography: 'United States',
+          valueProposition: 'Automates onboarding for US SaaS teams in 5 minutes.',
+          partnershipOffer: 'Happy to share a quick 3-minute walkthrough tailored for your team.',
+          dailyLimit: 3,
+          categories: ['Series A B2B SaaS startups in the United States'],
+        },
+        preDiscoveredSellers: [
+          {
+            companyName: 'Acme Robotics',
+            websiteUrl: 'https://example.com',
+            category: 'B2B SaaS',
+            marketplaceSignal: 'Hiring 10 engineers in Austin',
+            contactEmail: 'hello@example.com',
+          },
+        ],
+      }),
+    });
+    assert.equal(apRunDryPublic.status, 200);
+    const apRunDryJson = (await apRunDryPublic.json()) as {
+      ok: boolean;
+      run: { dryRun: boolean; draftCount: number; results: Array<{ subject: string; body: string }> };
+    };
+    assert.equal(apRunDryJson.ok, true);
+    assert.equal(apRunDryJson.run.dryRun, true);
+    assert.equal(apRunDryJson.run.draftCount, 1);
+    assert.match(apRunDryJson.run.results[0].subject, /CloudPulse HR/);
+    assert.doesNotMatch(
+      apRunDryJson.run.results[0].subject + apRunDryJson.run.results[0].body,
+      /BharatBazaro|Prasad|Amazon\.in/i,
+    );
+
+    // Public Market Research /api/sales/research/complete MUST succeed (200) for custom user products
+    const researchPublicRes = await fetch(`${baseUrl}/api/sales/research/complete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        platformName: 'CloudPulse HR',
+        platformUrl: 'https://cloudpulsehr.com',
+        senderName: 'Alex Rivera',
+        senderRole: 'Founder',
+        valueProposition: 'Automates onboarding for US SaaS teams in 5 minutes.',
+        partnershipOffer: 'Happy to share a quick 3-minute walkthrough tailored for your team.',
+        nicheQuery: 'Series A B2B SaaS startups in the United States',
+        geography: 'United States',
+        targetCount: 3,
+        skipAiDrafts: true,
+        preDiscoveredCompanies: [
+          {
+            companyName: 'Acme Robotics',
+            websiteUrl: 'https://example.com',
+            category: 'B2B SaaS',
+            heroProducts: ['FleetOS'],
+            searchEmails: ['hello@example.com'],
+          },
+        ],
+      }),
+    });
+    assert.equal(researchPublicRes.status, 200);
+    const researchPublicJson = (await researchPublicRes.json()) as {
+      ok: boolean;
+      report: {
+        platformName: string;
+        geography: string;
+        executiveSummary: string;
+        companies: Array<{ pitchSubject: string; pitchBody: string }>;
+      };
+    };
+    assert.equal(researchPublicJson.ok, true);
+    assert.equal(researchPublicJson.report.platformName, 'CloudPulse HR');
+    assert.equal(researchPublicJson.report.geography, 'United States');
+    assert.doesNotMatch(
+      researchPublicJson.report.executiveSummary +
+        researchPublicJson.report.companies[0].pitchSubject +
+        researchPublicJson.report.companies[0].pitchBody,
+      /BharatBazaro|Prasad|Amazon\.in/i,
+    );
 
     // Anonymous /api/sales/autopilot/cron must be blocked with 401
     const apCronAnon = await fetch(`${baseUrl}/api/sales/autopilot/cron`);
@@ -360,13 +449,32 @@ test('Local Server Simulator: Private testing lock blocks anonymous/forged calle
       else process.env.AUTOPILOT_ENABLED = prevApEnabled;
     }
 
-    // 6. Complete Market & All-Email Research endpoint must enforce private testing lock
-    const researchAnon = await fetch(`${baseUrl}/api/sales/research/complete`, {
+    // 6. Complete Market & All-Email Research endpoint is open to public users and ignores private/SSRF URLs
+    const researchSsrfRes = await fetch(`${baseUrl}/api/sales/research/complete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nicheQuery: 'Indian audio brands' }),
+      body: JSON.stringify({
+        platformName: 'Public SaaS',
+        nicheQuery: 'B2B SaaS',
+        geography: 'United States',
+        skipAiDrafts: true,
+        preDiscoveredCompanies: [
+          { companyName: 'Internal Metadata', websiteUrl: 'http://169.254.169.254/latest/meta-data/' },
+          { companyName: 'Localhost', websiteUrl: 'http://127.0.0.1:3000/' },
+          { companyName: 'Valid Public Co', websiteUrl: 'https://example.com', searchEmails: ['hi@example.com'] },
+        ],
+      }),
     });
-    assert.equal(researchAnon.status, 401);
+    assert.equal(researchSsrfRes.status, 200);
+    const researchSsrfJson = (await researchSsrfRes.json()) as {
+      ok: boolean;
+      report: { companies: Array<{ domain: string }> };
+    };
+    assert.equal(researchSsrfJson.ok, true);
+    assert.deepEqual(
+      researchSsrfJson.report.companies.map((c) => c.domain),
+      ['example.com'],
+    );
 
     // 7. Zero-Trust Cryptographic Security & Info-Leak Regression Checks
     const prevCustomSec = process.env.KOVA_SECRET_PRIVATE_TEST;

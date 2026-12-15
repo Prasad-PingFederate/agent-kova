@@ -218,47 +218,47 @@ async function discoverMarketStrategyAndCompanies(params: {
   const excludeList = params.excludeDomains.slice(0, 35).join(', ');
 
   const prompt = [
-    `You are a senior e-commerce partnerships strategist & B2B lead researcher for ${params.platformName} (${params.platformUrl}).`,
-    `PARTNERSHIP MODEL: ${params.partnershipOffer}`,
+    `You are a senior B2B & e-commerce market strategist and lead researcher for ${params.platformName}${params.platformUrl ? ` (${params.platformUrl})` : ''}.`,
+    `OFFER / VALUE PROPOSITION: ${params.partnershipOffer}`,
     `RESEARCH FOCUS: "${params.nicheQuery}" in ${params.geography}.`,
     excludeList ? `DO NOT include these already-contacted domains: ${excludeList}` : '',
     '',
-    'Perform live Google Search research to answer ALL THREE questions:',
-    '1. WHICH PRODUCTS & CATEGORIES TO TARGET: Identify 4-5 winning product categories that convert best for direct product links & deal discovery on this platform.',
-    `2. WHICH COMPANIES TO SELECT: Find ${requestCount} REAL, active product brands / online sellers (Amazon.in, Flipkart, and Indian D2C brands) that match this research focus.`,
-    '3. WHOM TO CONTACT & PUBLIC EMAILS: Identify the best contact role for each brand and include any real publicly published business emails (partnerships@, affiliate@, marketing@, sales@, business@, hello@, contact@, support@) visible in search results.',
+    'Perform live Google Search research to answer ALL THREE questions tailored strictly to the user\'s product, offer, and target geography:',
+    '1. WHICH SEGMENTS / PRODUCT CATEGORIES TO TARGET: Identify 4-5 winning buyer segments or product categories that convert best for this offer in the specified geography.',
+    `2. WHICH COMPANIES TO SELECT: Find ${requestCount} REAL, active, approachable target companies or brands in ${params.geography} that match this research focus.`,
+    '3. WHOM TO CONTACT & PUBLIC EMAILS: Identify the best decision-maker role for each company and include any real publicly published business emails (partnerships@, sales@, marketing@, business@, hello@, contact@, support@) visible in search results.',
     '',
     'STRICT ACCURACY RULES:',
-    '- Return each brand’s OFFICIAL company website URL (NEVER amazon.in, flipkart.com, instagram.com, linkedin.com, youtube.com, or news articles).',
+    '- Return each company\'s OFFICIAL website URL (NEVER marketplaces like amazon.*, flipkart.com, social profiles like instagram.com, linkedin.com, youtube.com, or news articles).',
     '- NEVER fabricate company names, domains, or email addresses. If no email is visible in search results, set "searchEmails": [].',
-    '- Focus STRICTLY on approachable, mid-level and fast-growing Indian D2C / Amazon.in brands (where founders or partnership managers reply) — AVOID giant global conglomerates like Samsung, Sony, Apple, LG, or Unilever.',
+    `- Focus STRICTLY on approachable, mid-market and fast-growing companies in ${params.geography} where founders, heads of growth, or partnership managers actually reply — AVOID giant global conglomerates like Samsung, Sony, Apple, Microsoft, or Unilever unless specifically requested.`,
     '',
     'Return ONLY strict valid JSON:',
     '{',
-    '  "executiveSummary": "2-sentence strategic recommendation on which products and seller profiles to prioritize first.",',
+    '  "executiveSummary": "2-sentence strategic recommendation tailored to this product, target market, and geography.",',
     '  "productOpportunities": [',
     '    {',
-    '      "categoryName": "Wireless Audio & TWS Earbuds",',
-    '      "whyItSellsWell": "High impulse buy rate under ₹2,000 with frequent Amazon flash deals and strong brand competition.",',
-    '      "typicalPriceRangeInr": "₹799 – ₹3,499",',
+    '      "categoryName": "High-Fit Target Segment or Category",',
+    '      "whyItSellsWell": "Clear explanation of why this segment buys or partners readily.",',
+    '      "typicalPriceRangeInr": "Typical deal size or price band in local currency",',
     '      "dealConversionPotential": "very_high",',
-    '      "idealSellerProfile": "Emerging Indian D2C audio brands with 4+ star Amazon ratings seeking extra order volume",',
-    '      "exampleProducts": ["TWS Earbuds", "Neckbands", "Portable Bluetooth Speakers"],',
-    '      "searchFocusQuery": "Indian D2C wireless earbuds and audio brands selling on Amazon India"',
+    '      "idealSellerProfile": "Approachable mid-market company profile with active growth needs",',
+    '      "exampleProducts": ["Offering 1", "Offering 2", "Offering 3"],',
+    '      "searchFocusQuery": "Specific search query for finding more companies in this segment"',
     '    }',
     '  ],',
     '  "companies": [',
     '    {',
-    '      "companyName": "Brand Name",',
-    '      "websiteUrl": "https://officialbrand.in",',
-    '      "category": "Audio / Electronics",',
-    '      "heroProducts": ["Product 1", "Product 2"],',
-    '      "marketplacePresence": "Active bestseller on Amazon.in, Flipkart, and official Shopify D2C store",',
-    '      "whyTarget": "Strong catalog under ₹2,500 that fits deal shoppers and benefits from external referral traffic",',
-    '      "idealContactRole": "Brand Partnerships / Affiliate Marketing Manager",',
-    '      "partnershipAngle": "Feature their top 3 Amazon.in deals on BharatBazaro with direct product links at zero upfront fee",',
-    '      "searchEmails": ["partnerships@officialbrand.in"],',
-    '      "contactPageUrl": "https://officialbrand.in/pages/contact"',
+    '      "companyName": "Company Name",',
+    '      "websiteUrl": "https://officialcompany.com",',
+    '      "category": "Segment / Industry",',
+    '      "heroProducts": ["Primary Product or Service 1", "Primary Product or Service 2"],',
+    '      "marketplacePresence": "Active online presence / channel signal relevant to the user offer",',
+    '      "whyTarget": "Specific reason this company is a strong match for the user offer",',
+    '      "idealContactRole": "Relevant Decision-Maker Role (e.g. Head of Growth, Partnerships Manager, Founder)",',
+    `      "partnershipAngle": "Tailored pitch angle explaining how ${params.platformName} helps this specific company",`,
+    '      "searchEmails": ["hello@officialcompany.com"],',
+    '      "contactPageUrl": "https://officialcompany.com/contact"',
     '    }',
     '  ]',
     '}',
@@ -420,20 +420,25 @@ async function draftResearchedCompanyPitchesBatch(params: {
       .join('\n');
 
     const prompt = [
-      `Draft personalized, warm, concise partnership outreach emails from ${params.config.senderName} (${params.config.senderRole}) at ${params.config.platformName} (${params.config.platformUrl}) to each researched seller brand below.`,
-      `OUR OFFER: ${params.config.partnershipOffer}`,
+      `Draft personalized, warm, high-reply-rate B2B outreach emails from ${params.config.senderName} (${params.config.senderRole}) at ${params.config.platformName}${params.config.platformUrl ? ` (${params.config.platformUrl})` : ''} to each researched target company below.`,
+      `OUR VALUE PROPOSITION: ${params.config.valueProposition}`,
+      `OUR OFFER / CALL TO ACTION: ${params.config.partnershipOffer}`,
+      params.config.bookingLink ? `BOOKING / REFERENCE LINK: ${params.config.bookingLink}` : '',
       '',
-      'BRANDS:',
+      'TARGET COMPANIES:',
       listText,
       '',
       'RULES:',
-      '- Keep each email 95–140 words, authentic, and mention their exact brand name + 1-2 hero products.',
-      `- Explain clearly what they get: free featured placement on ${params.config.platformUrl} sending shoppers straight to their Amazon.in or official store listings with zero upfront cost.`,
-      '- Ask clearly for 3 concrete things to collaborate: (1) their top 3-5 Amazon.in or official store product links, (2) any live offers or an exclusive coupon code for our shoppers, and (3) their affiliate/commission terms or partnerships contact so both sides grow together.',
-      '- If inboxRole contains "Customer Care", include a polite 1-line note asking them to forward this to their Partnerships or Marketing team.',
+      '- Keep each email 90–135 words, authentic, founder-to-decision-maker, with zero spammy hype.',
+      '- Mention each company name and 1–2 of their specific products/services naturally.',
+      '- Pitch STRICTLY our value proposition and offer above — NEVER invent claims or mention unrelated marketplaces/platforms unless they appear in our offer.',
+      '- End with one clear, low-friction next step (a quick reply, sharing details, or booking a short call).',
+      '- If inboxRole contains "Customer Care", include a polite 1-line note asking them to forward this to the right Partnerships, Marketing, or Sales contact.',
       '- End with a polite 1-line opt-out P.S.',
       '- Return ONLY strict JSON: { "drafts": [ { "domain": "...", "subject": "...", "body": "..." } ] }',
-    ].join('\n');
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     const response = await withResearchDeadline(
       ai.models.generateContent({
@@ -494,7 +499,7 @@ export async function runCompleteSellerResearch(
   const targetCount = Math.max(3, Math.min(12, Math.round(Number(input.targetCount) || 8)));
   const nicheQuery =
     (input.nicheQuery ?? '').trim().slice(0, 260) ||
-    'High-converting Indian D2C & Amazon India consumer brands open to deals & direct product link partnerships';
+    'Fast-growing target companies and decision-makers matching our product offering';
   const excludeDomains = Array.isArray(input.excludeDomains)
     ? input.excludeDomains.map((d) => String(d ?? '').trim().toLowerCase()).filter(Boolean)
     : [];
@@ -510,7 +515,7 @@ export async function runCompleteSellerResearch(
       ? {
           executiveSummary:
             (input.executiveSummaryOverride ?? '').trim().slice(0, 600) ||
-            `Local AI selected ${preDiscovered.length} high-fit ${config.geography} D2C and Amazon.in brands for ${config.platformName}; live website crawling verified their public partnership and business emails.`,
+            `Local AI selected ${preDiscovered.length} high-fit ${config.geography} target companies for ${config.platformName}; live website crawling verified their public business emails.`,
           productOpportunities: Array.isArray(input.productOpportunitiesOverride)
             ? input.productOpportunitiesOverride.slice(0, 6)
             : [],

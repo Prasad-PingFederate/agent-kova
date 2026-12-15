@@ -40,6 +40,12 @@ import type {
   AutomationJob,
   MemoryItem,
 } from './types';
+import {
+  GROWTH_BLUEPRINT_LIMITS,
+  sanitizeGrowthProfile,
+  type GrowthAutomationProfile,
+  type GrowthDailyRunRecord,
+} from './growthAutomationEngine';
 
 export const SCOPES = [
   'https://www.googleapis.com/auth/tasks',
@@ -660,5 +666,181 @@ export async function saveArtifactToCloud(uid: string, artifact: AgentArtifact, 
     }
   } catch (err) {
     handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Multi-User Daily Growth Automation Cloud Sync (users/{uid}/growthProfiles & growthRuns)
+// ---------------------------------------------------------------------------
+
+export async function loadUserGrowthData(
+  uid: string,
+  userEmail = '',
+): Promise<{
+  profile: GrowthAutomationProfile | null;
+  profileExistsInCloud: boolean;
+  runs: GrowthDailyRunRecord[];
+}> {
+  const profilePath = `users/${uid}/growthProfiles/default`;
+  const runsPath = `users/${uid}/growthRuns`;
+  let profile: GrowthAutomationProfile | null = null;
+  let profileExistsInCloud = false;
+  let runs: GrowthDailyRunRecord[] = [];
+
+  try {
+    const snap = await getDocFromServer(doc(db, profilePath));
+    if (snap.exists()) {
+      const data = snap.data();
+      profileExistsInCloud = true;
+      profile = sanitizeGrowthProfile(
+        {
+          id: snap.id,
+          brandName: typeof data.brandName === 'string' ? data.brandName : undefined,
+          siteUrl: typeof data.siteUrl === 'string' ? data.siteUrl : undefined,
+          niche: typeof data.niche === 'string' ? data.niche : undefined,
+          category: typeof data.category === 'string' ? (data.category as GrowthAutomationProfile['category']) : undefined,
+          currency: typeof data.currency === 'string' ? (data.currency as GrowthAutomationProfile['currency']) : undefined,
+          maxPrice: typeof data.maxPrice === 'number' ? data.maxPrice : undefined,
+          affiliateTag: typeof data.affiliateTag === 'string' ? data.affiliateTag : undefined,
+          whatsappGroupUrl: typeof data.whatsappGroupUrl === 'string' ? data.whatsappGroupUrl : undefined,
+          telegramChannelUrl: typeof data.telegramChannelUrl === 'string' ? data.telegramChannelUrl : undefined,
+          instagramHandle: typeof data.instagramHandle === 'string' ? data.instagramHandle : undefined,
+          webhookUrl: typeof data.webhookUrl === 'string' ? data.webhookUrl : undefined,
+          mailDeliveryMode:
+            typeof data.mailDeliveryMode === 'string'
+              ? (data.mailDeliveryMode as GrowthAutomationProfile['mailDeliveryMode'])
+              : undefined,
+          dailyDigestEmail: typeof data.dailyDigestEmail === 'string' ? data.dailyDigestEmail : undefined,
+          sendDailyEmailDigest: typeof data.sendDailyEmailDigest === 'boolean' ? data.sendDailyEmailDigest : undefined,
+          dailyAutomationEnabled:
+            typeof data.dailyAutomationEnabled === 'boolean' ? data.dailyAutomationEnabled : undefined,
+          scheduleHourUtc: typeof data.scheduleHourUtc === 'number' ? data.scheduleHourUtc : undefined,
+          lastRunDateKey: typeof data.lastRunDateKey === 'string' ? data.lastRunDateKey : undefined,
+          totalRuns: typeof data.totalRuns === 'number' ? data.totalRuns : undefined,
+          updatedAt:
+            data.updatedAt instanceof Timestamp
+              ? data.updatedAt.toDate().toISOString()
+              : new Date().toISOString(),
+        },
+        userEmail,
+      );
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, profilePath);
+  }
+
+  try {
+    const q = query(
+      collection(db, runsPath),
+      where('ownerId', '==', uid),
+      orderBy('createdAt', 'desc'),
+      limit(25),
+    );
+    const snap = await getDocs(q);
+    runs = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        dateKey: typeof data.dateKey === 'string' ? data.dateKey : '',
+        trigger: (data.trigger as GrowthDailyRunRecord['trigger']) ?? 'manual',
+        status: (data.status as GrowthDailyRunRecord['status']) ?? 'completed',
+        siteUrl: typeof data.siteUrl === 'string' ? data.siteUrl : '',
+        niche: typeof data.niche === 'string' ? data.niche : '',
+        criticalIssuesCount: typeof data.criticalIssuesCount === 'number' ? data.criticalIssuesCount : 0,
+        dealsDiscoveredCount: typeof data.dealsDiscoveredCount === 'number' ? data.dealsDiscoveredCount : 0,
+        emailDigestStatus: (data.emailDigestStatus as GrowthDailyRunRecord['emailDigestStatus']) ?? 'skipped',
+        webhookStatus: (data.webhookStatus as GrowthDailyRunRecord['webhookStatus']) ?? 'skipped',
+        summary: typeof data.summary === 'string' ? data.summary : '',
+        createdAt:
+          data.createdAt instanceof Timestamp
+            ? data.createdAt.toDate().toISOString()
+            : new Date().toISOString(),
+      };
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, runsPath);
+  }
+
+  return { profile, profileExistsInCloud, runs };
+}
+
+export async function saveGrowthProfileToCloud(
+  uid: string,
+  profile: GrowthAutomationProfile,
+  isUpdate: boolean,
+): Promise<void> {
+  const path = `users/${uid}/growthProfiles/default`;
+  const clean = sanitizeGrowthProfile(profile, profile.dailyDigestEmail);
+  const mutableFields = {
+    brandName: clean.brandName.slice(0, GROWTH_BLUEPRINT_LIMITS.BRAND_NAME_MAX),
+    siteUrl: clean.siteUrl.slice(0, GROWTH_BLUEPRINT_LIMITS.SITE_URL_MAX),
+    niche: clean.niche.slice(0, GROWTH_BLUEPRINT_LIMITS.NICHE_MAX),
+    category: clean.category,
+    currency: clean.currency,
+    maxPrice: clean.maxPrice,
+    affiliateTag: clean.affiliateTag.slice(0, GROWTH_BLUEPRINT_LIMITS.AFFILIATE_TAG_MAX),
+    whatsappGroupUrl: clean.whatsappGroupUrl.slice(0, GROWTH_BLUEPRINT_LIMITS.SOCIAL_URL_MAX),
+    telegramChannelUrl: clean.telegramChannelUrl.slice(0, GROWTH_BLUEPRINT_LIMITS.SOCIAL_URL_MAX),
+    instagramHandle: clean.instagramHandle.slice(0, GROWTH_BLUEPRINT_LIMITS.HANDLE_MAX),
+    webhookUrl: clean.webhookUrl.slice(0, GROWTH_BLUEPRINT_LIMITS.WEBHOOK_URL_MAX),
+    mailDeliveryMode: clean.mailDeliveryMode,
+    dailyDigestEmail: clean.dailyDigestEmail.slice(0, GROWTH_BLUEPRINT_LIMITS.EMAIL_MAX),
+    sendDailyEmailDigest: clean.sendDailyEmailDigest,
+    dailyAutomationEnabled: clean.dailyAutomationEnabled,
+    scheduleHourUtc: clean.scheduleHourUtc,
+    lastRunDateKey: clean.lastRunDateKey.slice(0, GROWTH_BLUEPRINT_LIMITS.DATE_KEY_MAX),
+    totalRuns: clean.totalRuns,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (isUpdate) {
+      await updateDoc(doc(db, path), mutableFields);
+    } else {
+      await setDoc(doc(db, path), {
+        ownerId: uid,
+        ...mutableFields,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function saveGrowthDailyRunToCloud(
+  uid: string,
+  run: GrowthDailyRunRecord,
+): Promise<void> {
+  const safeId = isValidEntityId(run.id) ? run.id : `run_${Date.now().toString(36)}`;
+  const path = `users/${uid}/growthRuns/${safeId}`;
+  try {
+    await setDoc(doc(db, path), {
+      ownerId: uid,
+      dateKey: /^\d{4}-\d{2}-\d{2}$/.test(run.dateKey)
+        ? run.dateKey
+        : new Date().toISOString().slice(0, 10),
+      trigger: run.trigger,
+      status: run.status,
+      siteUrl: (run.siteUrl || 'https://agentkova.com').slice(0, GROWTH_BLUEPRINT_LIMITS.SITE_URL_MAX),
+      niche: (run.niche || 'General niche').slice(0, GROWTH_BLUEPRINT_LIMITS.NICHE_MAX),
+      criticalIssuesCount: Math.max(0, Math.min(100, Math.round(run.criticalIssuesCount))),
+      dealsDiscoveredCount: Math.max(0, Math.min(50, Math.round(run.dealsDiscoveredCount))),
+      emailDigestStatus: run.emailDigestStatus,
+      webhookStatus: run.webhookStatus,
+      summary: (run.summary || 'Daily growth run completed.').slice(0, GROWTH_BLUEPRINT_LIMITS.RUN_SUMMARY_MAX),
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteGrowthDailyRunFromCloud(uid: string, runId: string): Promise<void> {
+  const path = `users/${uid}/growthRuns/${runId}`;
+  try {
+    await deleteDoc(doc(db, path));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }

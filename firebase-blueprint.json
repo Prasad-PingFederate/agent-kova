@@ -120,6 +120,65 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "sessionId", "title", "kind", "language", "content", "createdAt", "updatedAt"]
+    },
+    "GrowthProfile": {
+      "title": "GrowthProfile",
+      "description": "User-scoped daily growth and niche sales automation configuration for any agentkova.com user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "siteUrl": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "niche": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["chargers_cables", "earbuds_audio", "kitchen_home", "grooming_fitness", "daily_essentials", "custom_niche"] },
+        "currency": { "type": "string", "enum": ["INR", "USD"] },
+        "maxPrice": { "type": "integer" },
+        "affiliateTag": { "type": "string", "maxLength": 64 },
+        "whatsappGroupUrl": { "type": "string", "maxLength": 300 },
+        "telegramChannelUrl": { "type": "string", "maxLength": 300 },
+        "instagramHandle": { "type": "string", "maxLength": 80 },
+        "webhookUrl": { "type": "string", "maxLength": 300 },
+        "mailDeliveryMode": { "type": "string", "enum": ["platform_digest", "gmail_oauth", "custom_smtp", "webhook_only"] },
+        "dailyDigestEmail": { "type": "string", "maxLength": 160 },
+        "sendDailyEmailDigest": { "type": "boolean" },
+        "dailyAutomationEnabled": { "type": "boolean" },
+        "scheduleHourUtc": { "type": "integer" },
+        "lastRunDateKey": { "type": "string", "maxLength": 10 },
+        "totalRuns": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "brandName", "siteUrl", "niche", "category", "currency", "maxPrice",
+        "affiliateTag", "whatsappGroupUrl", "telegramChannelUrl", "instagramHandle",
+        "webhookUrl", "mailDeliveryMode", "dailyDigestEmail", "sendDailyEmailDigest",
+        "dailyAutomationEnabled", "scheduleHourUtc", "lastRunDateKey", "totalRuns",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "GrowthDailyRun": {
+      "title": "GrowthDailyRun",
+      "description": "Immutable daily growth automation execution record for a user's website and niche.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "trigger": { "type": "string", "enum": ["manual", "auto_catchup", "server_cron"] },
+        "status": { "type": "string", "enum": ["completed", "partial", "failed"] },
+        "siteUrl": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "niche": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "criticalIssuesCount": { "type": "integer" },
+        "dealsDiscoveredCount": { "type": "integer" },
+        "emailDigestStatus": { "type": "string", "enum": ["sent", "skipped", "failed"] },
+        "webhookStatus": { "type": "string", "enum": ["sent", "skipped", "failed"] },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "dateKey", "trigger", "status", "siteUrl", "niche",
+        "criticalIssuesCount", "dealsDiscoveredCount", "emailDigestStatus",
+        "webhookStatus", "summary", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -150,6 +209,14 @@
     "/users/{userId}/artifacts/{artifactId}": {
       "schema": { "$ref": "#/entities/AgentArtifact" },
       "description": "User-scoped generated documents, code modules, and plans."
+    },
+    "/users/{userId}/growthProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/GrowthProfile" },
+      "description": "User-scoped daily growth and niche sales automation profile."
+    },
+    "/users/{userId}/growthRuns/{runId}": {
+      "schema": { "$ref": "#/entities/GrowthDailyRun" },
+      "description": "User-scoped immutable history of daily growth automation runs."
     }
   }
 }

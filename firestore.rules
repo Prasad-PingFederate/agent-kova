@@ -197,6 +197,73 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint: GrowthProfile
+    function isValidGrowthProfile(data) {
+      return data.keys().hasAll([
+          'ownerId', 'brandName', 'siteUrl', 'niche', 'category', 'currency', 'maxPrice',
+          'affiliateTag', 'whatsappGroupUrl', 'telegramChannelUrl', 'instagramHandle',
+          'webhookUrl', 'mailDeliveryMode', 'dailyDigestEmail', 'sendDailyEmailDigest',
+          'dailyAutomationEnabled', 'scheduleHourUtc', 'lastRunDateKey', 'totalRuns',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'brandName', 'siteUrl', 'niche', 'category', 'currency', 'maxPrice',
+          'affiliateTag', 'whatsappGroupUrl', 'telegramChannelUrl', 'instagramHandle',
+          'webhookUrl', 'mailDeliveryMode', 'dailyDigestEmail', 'sendDailyEmailDigest',
+          'dailyAutomationEnabled', 'scheduleHourUtc', 'lastRunDateKey', 'totalRuns',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 80
+        && data.siteUrl is string && data.siteUrl.size() >= 1 && data.siteUrl.size() <= 300
+        && data.niche is string && data.niche.size() >= 1 && data.niche.size() <= 120
+        && data.category in ['chargers_cables', 'earbuds_audio', 'kitchen_home', 'grooming_fitness', 'daily_essentials', 'custom_niche']
+        && data.currency in ['INR', 'USD']
+        && data.maxPrice is int && data.maxPrice >= 1 && data.maxPrice <= 100000
+        && data.affiliateTag is string && data.affiliateTag.size() <= 64
+        && data.whatsappGroupUrl is string && data.whatsappGroupUrl.size() <= 300
+        && data.telegramChannelUrl is string && data.telegramChannelUrl.size() <= 300
+        && data.instagramHandle is string && data.instagramHandle.size() <= 80
+        && data.webhookUrl is string && data.webhookUrl.size() <= 300
+        && data.mailDeliveryMode in ['platform_digest', 'gmail_oauth', 'custom_smtp', 'webhook_only']
+        && data.dailyDigestEmail is string && data.dailyDigestEmail.size() <= 160
+        && data.sendDailyEmailDigest is bool
+        && data.dailyAutomationEnabled is bool
+        && data.scheduleHourUtc is int && data.scheduleHourUtc >= 0 && data.scheduleHourUtc <= 23
+        && data.lastRunDateKey is string && data.lastRunDateKey.size() <= 10
+        && data.totalRuns is int && data.totalRuns >= 0 && data.totalRuns <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: GrowthDailyRun (Immutable audit log per user)
+    function isValidGrowthDailyRun(data) {
+      return data.keys().hasAll([
+          'ownerId', 'dateKey', 'trigger', 'status', 'siteUrl', 'niche',
+          'criticalIssuesCount', 'dealsDiscoveredCount', 'emailDigestStatus',
+          'webhookStatus', 'summary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'dateKey', 'trigger', 'status', 'siteUrl', 'niche',
+          'criticalIssuesCount', 'dealsDiscoveredCount', 'emailDigestStatus',
+          'webhookStatus', 'summary', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.trigger in ['manual', 'auto_catchup', 'server_cron']
+        && data.status in ['completed', 'partial', 'failed']
+        && data.siteUrl is string && data.siteUrl.size() >= 1 && data.siteUrl.size() <= 300
+        && data.niche is string && data.niche.size() >= 1 && data.niche.size() <= 120
+        && data.criticalIssuesCount is int && data.criticalIssuesCount >= 0 && data.criticalIssuesCount <= 100
+        && data.dealsDiscoveredCount is int && data.dealsDiscoveredCount >= 0 && data.dealsDiscoveredCount <= 50
+        && data.emailDigestStatus in ['sent', 'skipped', 'failed']
+        && data.webhookStatus in ['sent', 'skipped', 'failed']
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
     // User-scoped Kova workspace collections
     match /users/{userId} {
       // Settings (Soul & Identity)
@@ -371,6 +438,54 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'kind', 'language', 'content', 'updatedAt']);
         allow delete: if isVerifiedOwner(userId) && isValidId(artifactId) && resource.data.ownerId == request.auth.uid;
+      }
+
+      // Multi-User Daily Growth Automation Profiles (PII-isolated per verified owner)
+      match /growthProfiles/{profileId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(profileId) && resource.data.ownerId == request.auth.uid;
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(profileId)
+          && isValidGrowthProfile(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(profileId)
+          && isValidGrowthProfile(incoming())
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'brandName', 'siteUrl', 'niche', 'category', 'currency', 'maxPrice',
+              'affiliateTag', 'whatsappGroupUrl', 'telegramChannelUrl', 'instagramHandle',
+              'webhookUrl', 'mailDeliveryMode', 'dailyDigestEmail', 'sendDailyEmailDigest',
+              'dailyAutomationEnabled', 'scheduleHourUtc', 'updatedAt'
+            ])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastRunDateKey', 'totalRuns', 'updatedAt'
+            ])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'brandName', 'siteUrl', 'niche', 'category', 'currency', 'maxPrice',
+              'affiliateTag', 'whatsappGroupUrl', 'telegramChannelUrl', 'instagramHandle',
+              'webhookUrl', 'mailDeliveryMode', 'dailyDigestEmail', 'sendDailyEmailDigest',
+              'dailyAutomationEnabled', 'scheduleHourUtc', 'lastRunDateKey', 'totalRuns', 'updatedAt'
+            ])
+          );
+        allow delete: if isVerifiedOwner(userId) && isValidId(profileId) && resource.data.ownerId == request.auth.uid;
+      }
+
+      // Immutable Daily Growth Run History
+      match /growthRuns/{runId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(runId) && resource.data.ownerId == request.auth.uid;
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(runId)
+          && isValidGrowthDailyRun(incoming())
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerifiedOwner(userId) && isValidId(runId) && resource.data.ownerId == request.auth.uid;
       }
     }
   }

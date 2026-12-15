@@ -25,6 +25,7 @@ import {
 } from '../../lib/salesAutopilotEngine';
 import {
   BHARATBAZARO_RESEARCH_PRESETS,
+  UNIVERSAL_RESEARCH_PRESETS,
   buildCompleteResearchCsv,
   type CompleteMarketResearchReport,
   type ResearchedTargetCompany,
@@ -104,8 +105,14 @@ export function SalesResearchLabPanel({
   const localEngineDisplay =
     isLocalLlmActive && llmConfig ? `${llmConfig.provider} · ${llmConfig.model}` : '';
 
+  const activePresetList = isOwnerAccount
+    ? BHARATBAZARO_RESEARCH_PRESETS
+    : UNIVERSAL_RESEARCH_PRESETS;
   const hasRealUserOfferName =
     Boolean(offer.productName?.trim()) && !/^your product/i.test(offer.productName.trim());
+  const hasRealUserIcp =
+    Boolean(offer.targetIcp?.trim()) && !/^who buys/i.test(offer.targetIcp.trim());
+
   const [platformName, setPlatformName] = useState(
     hasRealUserOfferName
       ? offer.productName
@@ -116,10 +123,18 @@ export function SalesResearchLabPanel({
   const [platformUrl, setPlatformUrl] = useState(
     offer.productUrl || (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.platformUrl : ''),
   );
-  const [nicheQuery, setNicheQuery] = useState(BHARATBAZARO_RESEARCH_PRESETS[0].nicheQuery);
-  const [geography, setGeography] = useState(offer.geography || 'India');
+  const [nicheQuery, setNicheQuery] = useState(
+    hasRealUserIcp
+      ? offer.targetIcp
+      : activePresetList[0].nicheQuery,
+  );
+  const [geography, setGeography] = useState(
+    offer.geography?.trim() || (isOwnerAccount ? 'India' : activePresetList[0].geography),
+  );
   const [targetCount, setTargetCount] = useState(8);
-  const [activePresetId, setActivePresetId] = useState<string>(BHARATBAZARO_RESEARCH_PRESETS[0].id);
+  const [activePresetId, setActivePresetId] = useState<string>(
+    hasRealUserIcp ? 'custom' : activePresetList[0].id,
+  );
 
   useEffect(() => {
     if (isOwnerAccount && !platformName && !platformUrl) {
@@ -127,6 +142,24 @@ export function SalesResearchLabPanel({
       setPlatformUrl(BHARATBAZARO_PARTNERSHIP_PRESET.platformUrl);
     }
   }, [isOwnerAccount, platformName, platformUrl]);
+
+  const handleSyncFromMyProduct = () => {
+    const cleanName = hasRealUserOfferName ? offer.productName.trim() : '';
+    if (cleanName) setPlatformName(cleanName);
+    if (offer.productUrl?.trim()) setPlatformUrl(offer.productUrl.trim());
+    if (offer.geography?.trim()) setGeography(offer.geography.trim());
+    if (hasRealUserIcp) {
+      setNicheQuery(offer.targetIcp.trim());
+      setActivePresetId('custom');
+    } else if (cleanName && offer.valueProposition?.trim()) {
+      setNicheQuery(`Target buyers and companies for ${cleanName}: ${offer.valueProposition.trim().slice(0, 160)}`);
+      setActivePresetId('custom');
+    }
+    onNotify({
+      ok: true,
+      text: `Synced research target from My Product${cleanName ? ` (${cleanName})` : ''}.`,
+    });
+  };
 
   const [report, setReport] = useState<CompleteMarketResearchReport | null>(() => loadStoredReport());
   const [runningResearch, setRunningResearch] = useState(false);
@@ -242,10 +275,10 @@ export function SalesResearchLabPanel({
     const resolvedValueProp =
       offer.valueProposition ||
       (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.valueProposition : '');
-    const resolvedPartnershipOffer = isOwnerAccount
-      ? BHARATBAZARO_PARTNERSHIP_PRESET.partnershipOffer
-      : offer.valueProposition || '';
-    const resolvedGeo = geography.trim() || 'India';
+    const resolvedPartnershipOffer =
+      offer.valueProposition?.trim() ||
+      (isOwnerAccount ? BHARATBAZARO_PARTNERSHIP_PRESET.partnershipOffer : '');
+    const resolvedGeo = geography.trim() || 'Global';
 
     try {
       const idToken = await getFirebaseIdToken();
@@ -574,40 +607,49 @@ export function SalesResearchLabPanel({
               </h2>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
-              Researches which winning products to feature on your website, selects the best Amazon India &amp; D2C brands to target, crawls every company&apos;s website &amp; partnership pages to extract <strong className="text-slate-800 dark:text-slate-200">all verified emails</strong> ranked by decision-maker role, and sends tailored partnership pitches in one workflow.
+              Researches your custom product&apos;s highest-converting market segments, discovers real target companies in your chosen geography, crawls their public websites to extract <strong className="text-slate-800 dark:text-slate-200">all verified emails</strong> ranked by decision-maker role, and drafts tailored outreach in one workflow.
             </p>
           </div>
-          {isOwnerAccount && (
-            <button
-              type="button"
-              onClick={() => {
-                setPlatformName(BHARATBAZARO_PARTNERSHIP_PRESET.platformName);
-                setPlatformUrl(BHARATBAZARO_PARTNERSHIP_PRESET.platformUrl);
-                setGeography('India');
-                setNicheQuery(BHARATBAZARO_RESEARCH_PRESETS[0].nicheQuery);
-                setActivePresetId(BHARATBAZARO_RESEARCH_PRESETS[0].id);
-                onApplyBharatBazaroOffer(BHARATBAZARO_OFFER_PROFILE);
-                onNotify({ ok: true, text: 'Loaded BharatBazaro.com market research profile.' });
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA] bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/70 hover:bg-blue-100 dark:hover:bg-blue-950/70 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-              BharatBazaro.com Preset
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {(hasRealUserOfferName || Boolean(offer.productUrl?.trim()) || hasRealUserIcp) && (
+              <button
+                type="button"
+                onClick={handleSyncFromMyProduct}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg cursor-pointer whitespace-nowrap"
+              >
+                <Target className="w-3.5 h-3.5" aria-hidden="true" />
+                Sync from My Product
+              </button>
+            )}
+            {isOwnerAccount && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPlatformName(BHARATBAZARO_PARTNERSHIP_PRESET.platformName);
+                  setPlatformUrl(BHARATBAZARO_PARTNERSHIP_PRESET.platformUrl);
+                  setGeography('India');
+                  setNicheQuery(BHARATBAZARO_RESEARCH_PRESETS[0].nicheQuery);
+                  setActivePresetId(BHARATBAZARO_RESEARCH_PRESETS[0].id);
+                  onApplyBharatBazaroOffer(BHARATBAZARO_OFFER_PROFILE);
+                  onNotify({ ok: true, text: 'Loaded BharatBazaro.com market research profile.' });
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA] bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/70 hover:bg-blue-100 dark:hover:bg-blue-950/70 rounded-lg cursor-pointer whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                BharatBazaro.com Preset
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Preset Strategy Selectors */}
         <div className="space-y-1.5">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            Select Product Niche to Research
+            Quick-Start Market Templates (Or Type Any Custom Product Below)
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {BHARATBAZARO_RESEARCH_PRESETS.map((preset) => {
+            {activePresetList.map((preset) => {
               const selected = activePresetId === preset.id;
-              const displayLabel = !isOwnerAccount
-                ? preset.label.replace(/^BharatBazaro\s+/i, '')
-                : preset.label;
               return (
                 <button
                   key={preset.id}
@@ -624,7 +666,7 @@ export function SalesResearchLabPanel({
                       : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-700 dark:text-slate-300'
                   }`}
                 >
-                  <div className="font-semibold truncate">{displayLabel}</div>
+                  <div className="font-semibold truncate">{preset.label}</div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 mt-0.5">
                     {preset.description}
                   </div>
@@ -635,16 +677,16 @@ export function SalesResearchLabPanel({
         </div>
 
         {/* Research Parameters */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <label className="block space-y-1">
             <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-              Your Website Name
+              Your Product / Brand Name
             </span>
             <input
               type="text"
               value={platformName}
               onChange={(e) => setPlatformName(e.target.value)}
-              placeholder="Your Brand or Platform Name"
+              placeholder="e.g. CloudPulse HR"
               className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
             />
           </label>
@@ -657,6 +699,18 @@ export function SalesResearchLabPanel({
               value={platformUrl}
               onChange={(e) => setPlatformUrl(e.target.value)}
               placeholder="https://yourwebsite.com"
+              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              Target Geography
+            </span>
+            <input
+              type="text"
+              value={geography}
+              onChange={(e) => setGeography(e.target.value)}
+              placeholder="e.g. United States, UK, Global, India"
               className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
             />
           </label>

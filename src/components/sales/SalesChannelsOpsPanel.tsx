@@ -82,7 +82,13 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
 
   const generatedChannelDraft = useMemo(() => {
     if (!activeLead) {
-      return `Hi! Check out today's verified Amazon India price drops & buyer guides on BharatBazaro.com: https://bharatbazaro.com`;
+      const brand =
+        offer.productName?.trim() && !/^your product/i.test(offer.productName.trim())
+          ? offer.productName.trim()
+          : 'our team';
+      const pitch = offer.valueProposition?.trim() || 'We help growing businesses scale faster.';
+      const url = offer.productUrl?.trim() ? ` ${offer.productUrl.trim()}` : '';
+      return `Hi! Reaching out from ${brand} — ${pitch}${url}`;
     }
     return buildOmnichannelMessage({
       channel,
@@ -174,7 +180,7 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
           targetUrl: rule.targetUrl,
           event: rule.event,
           payload: {
-            companyName: activeLead?.companyName ?? 'BharatBazaro Sample Lead',
+            companyName: activeLead?.companyName ?? 'Sample Lead',
             contactEmail: activeLead?.contactEmail ?? 'partners@example.com',
             stage: activeLead?.stage ?? 'replied',
             bookingUrl: personalizedBookingUrl,

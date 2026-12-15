@@ -88,7 +88,27 @@ import {
   loadGrowthStore,
   saveGrowthStore,
   type BharatBazaroGrowthStore,
+  type ImpulseDealItem,
+  type SiteConversionAuditReport,
 } from '../lib/bharatBazaroEngine';
+import {
+  getUtcDateKey,
+  isDailyRunDue,
+  loadLocalGrowthProfile,
+  loadLocalGrowthRuns,
+  sanitizeGrowthProfile,
+  saveLocalGrowthProfile,
+  saveLocalGrowthRuns,
+  type GrowthAutomationProfile,
+  type GrowthDailyRunRecord,
+  type GrowthRunTrigger,
+} from '../lib/growthAutomationEngine';
+import {
+  deleteGrowthDailyRunFromCloud,
+  loadUserGrowthData,
+  saveGrowthDailyRunToCloud,
+  saveGrowthProfileToCloud,
+} from '../lib/firebase';
 
 const SALES_OFFER_KEY = 'kova_sales_offer_v2';
 const SALES_LEADS_KEY = 'kova_sales_leads_v2';
@@ -100,6 +120,7 @@ const LEGACY_LEADS_KEY = 'kova_sales_leads_v1';
 interface SalesAgentViewProps {
   llmConfig?: LlmRuntimeConfig;
   googleAccessToken?: string | null;
+  userId?: string;
   userEmail?: string;
   authDomainIssue?: FormattedAuthError | null;
   onRequestGoogleSignIn?: () => Promise<string | null>;
@@ -202,6 +223,7 @@ function stageTextClass(stage: SalesStage): string {
 export function SalesAgentView({
   llmConfig,
   googleAccessToken,
+  userId,
   userEmail,
   authDomainIssue,
   onRequestGoogleSignIn,
@@ -296,6 +318,14 @@ export function SalesAgentView({
   const [unmatchedInbox, setUnmatchedInbox] = useState<GmailMessageSummary[]>([]);
   const [osStore, setOsStore] = useState<SalesOsStore>(() => loadSalesOsStore());
   const [growthStore, setGrowthStore] = useState<BharatBazaroGrowthStore>(() => loadGrowthStore());
+  const [growthProfile, setGrowthProfile] = useState<GrowthAutomationProfile>(() =>
+    loadLocalGrowthProfile(userEmail ?? ''),
+  );
+  const [growthRuns, setGrowthRuns] = useState<GrowthDailyRunRecord[]>(() => loadLocalGrowthRuns());
+  const [growthProfileInCloud, setGrowthProfileInCloud] = useState(false);
+  const [runningDailyGrowth, setRunningDailyGrowth] = useState(false);
+  const [savingGrowthProfile, setSavingGrowthProfile] = useState(false);
+  const autoCatchupTriggeredRef = useRef<string | null>(null);
 
   const directUrlRef = useRef<HTMLInputElement>(null);
 
@@ -306,6 +336,198 @@ export function SalesAgentView({
   useEffect(() => {
     saveGrowthStore(growthStore);
   }, [growthStore]);
+
+  useEffect(() => {
+    saveLocalGrowthProfile(growthProfile);
+    // Keep legacy growthStore.config in sync with the user's active profile
+    setGrowthStore((prev) => ({
+      ...prev,
+      config: {
+        ...prev.config,
+        siteUrl: growthProfile.siteUrl,
+        siteName: growthProfile.brandName,
+        amazonTag: growthProfile.affiliateTag,
+        whatsappGroupUrl: growthProfile.whatsappGroupUrl,
+        telegramChannelUrl: growthProfile.telegramChannelUrl,
+        instagramHandle: growthProfile.instagramHandle,
+      },
+    }));
+  }, [growthProfile]);
+
+  useEffect(() => {
+    saveLocalGrowthRuns(growthRuns);
+  }, [growthRuns]);
+
+  // Load user's cloud Growth Automation Profile & Daily Run History from Firestore on sign-in
+  useEffect(() => {
+    if (!userId) {
+      setGrowthProfileInCloud(false);
+      return;
+    }
+    let cancelled = false;
+    loadUserGrowthData(userId, userEmail ?? '')
+      .then((cloud) => {
+        if (cancelled) return;
+        setGrowthProfileInCloud(cloud.profileExistsInCloud);
+        if (cloud.profile) {
+          setGrowthProfile(cloud.profile);
+        } else if (userEmail) {
+          setGrowthProfile((prev) =>
+            sanitizeGrowthProfile({ ...prev, dailyDigestEmail: userEmail }, userEmail),
+          );
+        }
+        if (cloud.runs.length > 0) {
+          setGrowthRuns(cloud.runs);
+        }
+      })
+      .catch(() => {
+        // Fallback smoothly to local profile if offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, userEmail]);
+
+  const handleSaveGrowthProfile = async (overrideProfile?: GrowthAutomationProfile) => {
+    if (savingGrowthProfile) return;
+    setSavingGrowthProfile(true);
+    const target = sanitizeGrowthProfile(
+      overrideProfile ?? growthProfile,
+      userEmail ?? growthProfile.dailyDigestEmail,
+    );
+    try {
+      setGrowthProfile(target);
+      if (userId) {
+        await saveGrowthProfileToCloud(userId, target, growthProfileInCloud);
+        setGrowthProfileInCloud(true);
+        // Also register with server daily cron registry for unattended runs
+        const idToken = await getFirebaseIdToken();
+        if (idToken) {
+          await fetch('/api/sales/growth/register', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({ profile: target }),
+          }).catch(() => undefined);
+        }
+        setStatusNotice({
+          ok: true,
+          text: `Saved ${target.brandName} daily automation schedule to your cloud profile (${target.dailyAutomationEnabled ? 'Daily Active' : 'Paused'}).`,
+        });
+      } else {
+        setStatusNotice({
+          ok: true,
+          text: `Saved ${target.brandName} daily schedule locally. Sign in with Google to sync to your cloud account.`,
+        });
+      }
+    } catch (err) {
+      setStatusNotice({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Unable to save daily growth profile.',
+      });
+    } finally {
+      setSavingGrowthProfile(false);
+    }
+  };
+
+  const handleRunDailyGrowthNow = async (trigger: GrowthRunTrigger = 'manual') => {
+    if (runningDailyGrowth) return;
+    setRunningDailyGrowth(true);
+    const activeProfile = sanitizeGrowthProfile(
+      growthProfile,
+      userEmail ?? growthProfile.dailyDigestEmail,
+    );
+    try {
+      const idToken = await getFirebaseIdToken();
+      const res = await fetch('/api/sales/growth/run-daily', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
+        body: JSON.stringify({
+          profile: activeProfile,
+          trigger,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        runRecord?: GrowthDailyRunRecord;
+        audit?: SiteConversionAuditReport | null;
+        deals?: ImpulseDealItem[];
+        emailNote?: string;
+        webhookNote?: string;
+      };
+      if (!res.ok || !data.runRecord) {
+        throw new Error(data.error || 'Daily growth automation run failed.');
+      }
+
+      const newRun = data.runRecord;
+      const updatedProfile: GrowthAutomationProfile = {
+        ...activeProfile,
+        lastRunDateKey: newRun.dateKey || getUtcDateKey(),
+        totalRuns: activeProfile.totalRuns + 1,
+        updatedAt: new Date().toISOString(),
+      };
+
+      setGrowthProfile(updatedProfile);
+      setGrowthRuns((prev) => [newRun, ...prev.filter((r) => r.id !== newRun.id)].slice(0, 30));
+      setGrowthStore((prev) => ({
+        ...prev,
+        lastAudit: data.audit ?? prev.lastAudit,
+        deals:
+          Array.isArray(data.deals) && data.deals.length > 0
+            ? [...data.deals, ...prev.deals].slice(0, 40)
+            : prev.deals,
+      }));
+
+      if (userId) {
+        await Promise.all([
+          saveGrowthDailyRunToCloud(userId, newRun).catch(() => undefined),
+          saveGrowthProfileToCloud(userId, updatedProfile, growthProfileInCloud)
+            .then(() => setGrowthProfileInCloud(true))
+            .catch(() => undefined),
+        ]);
+      }
+
+      const notes = [data.emailNote, data.webhookNote].filter(Boolean).join(' · ');
+      setStatusNotice({
+        ok: newRun.status !== 'failed',
+        text: `Daily automation ${newRun.status} for ${activeProfile.brandName}: ${newRun.summary}${notes ? ` (${notes})` : ''}`,
+      });
+    } catch (err) {
+      setStatusNotice({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Unable to execute daily growth automation.',
+      });
+    } finally {
+      setRunningDailyGrowth(false);
+    }
+  };
+
+  const handleDeleteGrowthRun = (runId: string) => {
+    setGrowthRuns((prev) => prev.filter((r) => r.id !== runId));
+    if (userId) {
+      void deleteGrowthDailyRunFromCloud(userId, runId).catch(() => undefined);
+    }
+  };
+
+  // Automatic once-per-day catch-up for signed-in users with Daily Automation enabled
+  useEffect(() => {
+    if (!userId) return;
+    if (!growthProfile.dailyAutomationEnabled) return;
+    if (!growthProfile.siteUrl || /example\.com/i.test(growthProfile.siteUrl)) return;
+    const todayKey = getUtcDateKey();
+    const lockKey = `${userId}_${todayKey}`;
+    if (autoCatchupTriggeredRef.current === lockKey) return;
+    if (isDailyRunDue(growthProfile, new Date(), { ignoreScheduleHour: true })) {
+      autoCatchupTriggeredRef.current = lockKey;
+      void handleRunDailyGrowthNow('auto_catchup');
+    }
+  }, [userId, growthProfile.dailyAutomationEnabled, growthProfile.lastRunDateKey, growthProfile.siteUrl]);
 
   const fetchMailStatus = async (notifyOnComplete = false) => {
     setRefreshingMailStatus(true);
@@ -2079,9 +2301,21 @@ export function SalesAgentView({
           {activeTab === 'growth_sales' && (
             <BharatBazaroGrowthPanel
               store={growthStore}
+              profile={growthProfile}
+              runs={growthRuns}
+              userId={userId}
+              userEmail={userEmail}
+              isOwnerAccount={Boolean(mailStatus?.callerAuthorized)}
+              runningDaily={runningDailyGrowth}
+              savingProfile={savingGrowthProfile}
               existingLeads={leads}
-              senderName={offer.senderName || 'Prasad'}
+              senderName={offer.senderName || growthProfile.brandName}
               onUpdateStore={setGrowthStore}
+              onChangeProfile={setGrowthProfile}
+              onSaveProfile={handleSaveGrowthProfile}
+              onRunDailyNow={() => handleRunDailyGrowthNow('manual')}
+              onDeleteRun={handleDeleteGrowthRun}
+              onOpenCustomMailModal={() => setCustomDomainModalOpen(true)}
               onImportD2CLeads={handleImportD2CLeads}
               onNotify={(notice) => setStatusNotice(notice)}
             />

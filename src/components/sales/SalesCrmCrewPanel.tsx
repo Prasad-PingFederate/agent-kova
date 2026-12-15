@@ -64,7 +64,7 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
   const [subTab, setSubTab] = useState<CrmSubTab>('kanban');
 
   // Firecrawl state
-  const [crawlUrl, setCrawlUrl] = useState<string>(selectedLead?.websiteUrl || 'https://bharatbazaro.com');
+  const [crawlUrl, setCrawlUrl] = useState<string>(selectedLead?.websiteUrl || '');
   const [includeSubpages, setIncludeSubpages] = useState<boolean>(true);
   const [crawling, setCrawling] = useState<boolean>(false);
   const [crawlError, setCrawlError] = useState<string | null>(null);
@@ -236,28 +236,36 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
 
     // Step 3: SDR Copywriter Agent (Uses Local Ollama if active, or Gemini Cloud, or clean deterministic template)
     const s3Start = Date.now();
-    const senderName = offer.senderName?.trim() || 'Prasad';
+    const senderName = offer.senderName?.trim() || 'Sales Team';
+    const senderRole = offer.senderRole?.trim() || 'Growth & Partnerships';
     const rawProd = offer.productName?.trim() || '';
     const platformName =
-      rawProd && !/^your product or service$/i.test(rawProd) ? rawProd : 'BharatBazaro.com';
-    let emailSubject = `Free featured product spotlight for ${activeLead.companyName} on ${platformName}`;
+      rawProd && !/^your product or service$/i.test(rawProd) ? rawProd : 'Our Team';
+    const valueProp =
+      offer.valueProposition?.trim() ||
+      `We help growing teams in ${activeLead.industry || 'your space'} improve conversion and scale faster.`;
+    const bookingLine = offer.bookingLink?.trim()
+      ? `Would you be open to a quick 15-min intro? You can pick a slot here: ${offer.bookingLink.trim()} — or just reply directly.`
+      : `Would you be open to a quick 10-min intro or seeing a tailored example for ${activeLead.companyName}?`;
+    let emailSubject = `Quick idea for ${activeLead.companyName} × ${platformName}`;
     let emailBody = [
-      `Hi ${activeLead.contactName || `${activeLead.companyName} Partnerships Team`},`,
+      `Hi ${activeLead.contactName || `${activeLead.companyName} Team`},`,
       '',
-      `I run ${platformName}, where we curate verified Amazon India & D2C deals and high-intent buyer guides for Indian shoppers.`,
+      `I came across ${activeLead.companyName} while researching leading teams in ${activeLead.industry || 'your market'} and wanted to reach out directly.`,
       '',
-      `We are putting together our upcoming ${activeLead.industry || 'category'} roundup and would love to feature ${activeLead.companyName} at zero upfront cost — linking buyers directly to your official store or Amazon.in listings.`,
+      `${valueProp}${offer.productUrl?.trim() ? ` (${offer.productUrl.trim()})` : ''}`,
       '',
-      `Could you share (1) your top 3 hero products right now, (2) any active promo code or festival offer, and (3) the best contact for ongoing affiliate/deal collaborations?`,
+      bookingLine,
       '',
-      `Best regards,\n${senderName}\nFounder, ${platformName}`,
-      `P.S. Reply "no thanks" anytime if you prefer not to be featured.`,
+      `Best regards,\n${senderName}\n${senderRole}${platformName !== 'Our Team' ? `, ${platformName}` : ''}`,
+      `P.S. Reply "no thanks" anytime if this isn't a priority right now.`,
     ].join('\n');
     let copyEngine = 'Deterministic SDR Template';
 
     try {
       const prompt = [
-        `Write a crisp B2B partnership outreach email (90-125 words) from ${senderName} at ${platformName} to ${activeLead.companyName}.`,
+        `Write a crisp B2B outreach email (90-125 words) from ${senderName} (${senderRole}) at ${platformName} to ${activeLead.companyName}.`,
+        `Our product/value proposition: ${valueProp}`,
         `Routing strategy: ${routing.route}.`,
         `Context:\n${researchBrief}`,
         `Format strictly as:\nSUBJECT: <subject line>\n\n<email body>`,

@@ -11,6 +11,10 @@
     {
       "path": "/api/sales/autopilot/cron",
       "schedule": "0 4 * * *"
+    },
+    {
+      "path": "/api/sales/growth/cron",
+      "schedule": "0 3 * * *"
     }
   ],
   "headers": [

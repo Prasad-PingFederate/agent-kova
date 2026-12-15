@@ -24,6 +24,7 @@ import {
 import {
   BHARATBAZARO_OFFER_PROFILE,
   BHARATBAZARO_PARTNERSHIP_PRESET,
+  UNIVERSAL_AUTOPILOT_DEFAULTS,
   buildFallbackSellerPartnershipEmail,
   computeAutopilotAggregateStats,
   normalizeAutopilotConfig,
@@ -76,15 +77,11 @@ interface SalesAutopilotPanelProps {
 }
 
 const NEUTRAL_AUTOPILOT_DEFAULTS: SalesAutopilotConfig = {
-  ...BHARATBAZARO_PARTNERSHIP_PRESET,
+  ...UNIVERSAL_AUTOPILOT_DEFAULTS,
   platformName: '',
   platformUrl: '',
   senderName: '',
   senderRole: '',
-  valueProposition:
-    'We connect high-intent shoppers with verified brand offers and direct product links.',
-  partnershipOffer:
-    'We feature your top products and direct store links at zero upfront cost—driving real buyer clicks and incremental orders. In return, we look for your best-selling product links, active deals or exclusive coupon codes, and an affiliate/commission collaboration.',
   bookingLink: '',
 };
 
@@ -186,7 +183,9 @@ export function SalesAutopilotPanel({
   const [showCronGuide, setShowCronGuide] = useState(false);
   const [categoryOverride, setCategoryOverride] = useState('');
   const [testRecipient, setTestRecipient] = useState(userEmail || '');
-  const [testSellerName, setTestSellerName] = useState('Apex Gadgets India');
+  const [testSellerName, setTestSellerName] = useState(
+    isOwnerAccount ? 'Apex Gadgets India' : 'Northstar Labs',
+  );
   const [sendingTestMail, setSendingTestMail] = useState(false);
   const [simulatedPreview, setSimulatedPreview] = useState<{
     to: string;
@@ -348,8 +347,11 @@ export function SalesAutopilotPanel({
       setRunningMode(dryRun ? 'preview' : 'live');
       setRunStageLabel('');
 
+      const canUseServerMailer = Boolean(
+        serverStatus?.mailConfigured && serverStatus?.callerAuthorized,
+      );
       const useConnectedGmailForLive =
-        !dryRun && !serverStatus?.mailConfigured && Boolean(gmailConnected && onSendViaGmail);
+        !dryRun && !canUseServerMailer && Boolean(gmailConnected && onSendViaGmail);
       const effectiveCategory =
         categoryOverride.trim() ||
         pickDailyCategoryQuery(effectiveConfig.categories, effectiveConfig.dayCursor);
@@ -557,13 +559,11 @@ export function SalesAutopilotPanel({
 
   // Optional browser auto-run once per calendar day when user enables the toggle and mail or Gmail is ready
   useEffect(() => {
-    const canSendLive = Boolean(serverStatus?.mailConfigured || (gmailConnected && onSendViaGmail));
-    if (
-      autoTriggeredRef.current ||
-      runningMode ||
-      !canSendLive ||
-      !serverStatus?.callerAuthorized
-    ) {
+    const canSendLive = Boolean(
+      (serverStatus?.mailConfigured && serverStatus?.callerAuthorized) ||
+        (gmailConnected && onSendViaGmail),
+    );
+    if (autoTriggeredRef.current || runningMode || !canSendLive) {
       return;
     }
     if (shouldTriggerDailyBrowserAutopilot(config)) {
@@ -694,10 +694,12 @@ export function SalesAutopilotPanel({
       onNotify({ ok: false, text: 'Enter a valid email address for the test simulation.' });
       return;
     }
-    const sellerBrand = testSellerName.trim() || 'Apex Gadgets India';
+    const sellerBrand = testSellerName.trim() || 'Northstar Labs';
+    const sampleFocus =
+      pickDailyCategoryQuery(config.categories, config.dayCursor) || 'target companies';
     let draft = buildFallbackSellerPartnershipEmail({
       sellerName: sellerBrand,
-      productFocus: 'Amazon.in electronics, home & lifestyle products',
+      productFocus: sampleFocus,
       config,
     });
 
@@ -707,7 +709,7 @@ export function SalesAutopilotPanel({
         const localPitch = await runLocalSingleTestPitch({
           config: llmConfig,
           sellerName: sellerBrand,
-          productFocus: 'Amazon.in electronics, home & lifestyle products',
+          productFocus: sampleFocus,
           autopilotConfig: config,
         });
         if (localPitch) {
@@ -812,15 +814,15 @@ export function SalesAutopilotPanel({
             <div className="flex items-center gap-2">
               <Store className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
               <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                Daily Seller Partnership Autopilot
+                Daily Outreach &amp; Partnership Autopilot
               </h2>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
-              Automatically discovers marketplace and D2C product sellers via Google Search, crawls their official websites for verified business emails, drafts win-win partnership pitches for{' '}
+              Automatically discovers target companies for your custom product via Google Search, crawls their official websites for verified business emails, drafts tailored pitches for{' '}
               <span className="font-medium text-slate-900 dark:text-slate-200">
                 {config.platformName || 'your business'}
               </span>
-              , and sends daily outreach while logging every seller into your Leads pipeline.
+              , and sends daily outreach via your connected Gmail or mail provider while logging every lead into your CRM pipeline.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -1002,42 +1004,59 @@ export function SalesAutopilotPanel({
               </span>
             </p>
           </div>
-          {offer.productUrl &&
-            offer.productUrl !== config.platformUrl && (
-              <button
-                type="button"
-                onClick={() =>
-                  setConfig((prev) => ({
-                    ...prev,
-                    platformName: offer.productName || prev.platformName,
-                    platformUrl: offer.productUrl || prev.platformUrl,
-                    senderName: offer.senderName || prev.senderName,
-                    senderRole: offer.senderRole || prev.senderRole,
-                  }))
-                }
-                className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white underline cursor-pointer self-start"
-              >
-                Sync from My Product ({offer.productName || 'Current'})
-              </button>
-            )}
+          {(Boolean(offer.productName?.trim()) && !/^your product/i.test(offer.productName.trim())) ||
+          Boolean(offer.productUrl?.trim()) ? (
+            <button
+              type="button"
+              onClick={() => {
+                const nextCats =
+                  offer.targetIcp?.trim() && !/^who buys/i.test(offer.targetIcp.trim())
+                    ? [offer.targetIcp.trim(), ...config.categories.slice(0, 4)]
+                    : config.categories;
+                setConfig((prev) => ({
+                  ...prev,
+                  platformName:
+                    offer.productName?.trim() && !/^your product/i.test(offer.productName.trim())
+                      ? offer.productName.trim()
+                      : prev.platformName,
+                  platformUrl: offer.productUrl?.trim() || prev.platformUrl,
+                  senderName: offer.senderName?.trim() || prev.senderName,
+                  senderRole: offer.senderRole?.trim() || prev.senderRole,
+                  geography: offer.geography?.trim() || prev.geography,
+                  valueProposition: offer.valueProposition?.trim() || prev.valueProposition,
+                  partnershipOffer: offer.valueProposition?.trim() || prev.partnershipOffer,
+                  bookingLink: offer.bookingLink?.trim() || offer.productUrl?.trim() || prev.bookingLink,
+                  categories: nextCats,
+                }));
+                setCategoriesText(nextCats.join('\n'));
+                onNotify({
+                  ok: true,
+                  text: `Synced autopilot campaign from My Product (${offer.productName || 'Current'}).`,
+                });
+              }}
+              className="text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer self-start"
+            >
+              Sync from My Product ({offer.productName || 'Current'})
+            </button>
+          ) : null}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <label className="block space-y-1">
             <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-              Our Platform Name
+              Your Product / Company Name
             </span>
             <input
               type="text"
               value={config.platformName}
               onChange={(e) => setConfig((prev) => ({ ...prev, platformName: e.target.value }))}
-              placeholder="Your Brand or Platform Name"
+              placeholder="e.g. CloudPulse HR"
               className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
             />
           </label>
           <label className="block space-y-1">
             <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-              Our Website URL
+              Your Website URL
             </span>
             <input
               type="url"
@@ -1049,7 +1068,19 @@ export function SalesAutopilotPanel({
           </label>
           <label className="block space-y-1">
             <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-              Sellers Per Daily Batch
+              Target Geography
+            </span>
+            <input
+              type="text"
+              value={config.geography}
+              onChange={(e) => setConfig((prev) => ({ ...prev, geography: e.target.value }))}
+              placeholder="e.g. United States, UK, Global, India"
+              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              Prospects Per Daily Batch
             </span>
             <select
               value={config.dailyLimit}
@@ -1058,11 +1089,11 @@ export function SalesAutopilotPanel({
               }
               className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
             >
-              <option value={3}>3 sellers / run (Warm-up)</option>
-              <option value={5}>5 sellers / run (Recommended)</option>
-              <option value={10}>10 sellers / run (Growth)</option>
-              <option value={15}>15 sellers / run (Scale)</option>
-              <option value={20}>20 sellers / run (Max daily)</option>
+              <option value={3}>3 companies / run (Warm-up)</option>
+              <option value={5}>5 companies / run (Recommended)</option>
+              <option value={10}>10 companies / run (Growth)</option>
+              <option value={15}>15 companies / run (Scale)</option>
+              <option value={20}>20 companies / run (Max daily)</option>
             </select>
           </label>
         </div>
@@ -1100,7 +1131,7 @@ export function SalesAutopilotPanel({
               type="text"
               value={categoryOverride}
               onChange={(e) => setCategoryOverride(e.target.value)}
-              placeholder="e.g. Indian Bluetooth speaker sellers on Amazon.in"
+              placeholder="e.g. Series A B2B SaaS startups in Austin"
               className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
             />
           </label>
@@ -1109,7 +1140,7 @@ export function SalesAutopilotPanel({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <label className="block space-y-1">
             <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-              Win-Win Partnership Offer Pitch
+              Your Custom Offer / Outreach Pitch
             </span>
             <textarea
               rows={4}
@@ -1122,7 +1153,7 @@ export function SalesAutopilotPanel({
           </label>
           <label className="block space-y-1">
             <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-              Rotating Daily Seller Categories (1 per line — Amazon India / D2C)
+              Rotating Daily Target Segments (1 per line)
             </span>
             <textarea
               rows={4}
@@ -1210,13 +1241,13 @@ export function SalesAutopilotPanel({
           </label>
           <label className="block space-y-1">
             <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-              Simulated Seller Brand Name
+              Simulated Target Company Name
             </span>
             <input
               type="text"
               value={testSellerName}
               onChange={(e) => setTestSellerName(e.target.value)}
-              placeholder="Apex Gadgets India"
+              placeholder="e.g. Northstar Labs"
               className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
             />
           </label>

@@ -12,10 +12,12 @@ import {
   shouldTriggerDailyBrowserAutopilot,
 } from './salesAutopilotEngine.ts';
 
-test('normalizeAutopilotConfig defaults to BharatBazaro preset and clamps dailyLimit safely', () => {
+test('normalizeAutopilotConfig uses neutral universal defaults for public users and clamps dailyLimit safely', () => {
   const cfg = normalizeAutopilotConfig({ dailyLimit: 500, platformUrl: 'javascript:alert(1)' });
-  assert.equal(cfg.platformName, 'BharatBazaro');
-  assert.equal(cfg.platformUrl, 'https://www.bharatbazaro.com');
+  assert.equal(cfg.platformName, 'Your Company');
+  assert.equal(cfg.platformUrl, '');
+  assert.equal(cfg.geography, 'Global');
+  assert.doesNotMatch(JSON.stringify(cfg), /BharatBazaro|Prasad|bharatbazaro\.com/i);
   assert.equal(cfg.dailyLimit, 25);
   assert.ok(cfg.categories.length >= 5);
   assert.equal(clampDailyAutopilotLimit(-4, 5), 1);
@@ -60,7 +62,7 @@ test('filterUnsentSellerCandidates deduplicates sent emails, sent domains, and w
   assert.equal(skippedDuplicates.length, 2);
 });
 
-test('buildFallbackSellerPartnershipEmail creates concise win-win BharatBazaro pitch with opt-out line', () => {
+test('buildFallbackSellerPartnershipEmail supports both BharatBazaro preset and custom public B2B products without leakage', () => {
   const mail = buildFallbackSellerPartnershipEmail({
     sellerName: 'Portronics',
     productFocus: 'gadgets & audio',
@@ -71,6 +73,27 @@ test('buildFallbackSellerPartnershipEmail creates concise win-win BharatBazaro p
   assert.match(mail.subject, /BharatBazaro/);
   assert.match(mail.body, /bharatbazaro\.com/i);
   assert.match(mail.body, /no thanks/i);
+
+  const customCfg = normalizeAutopilotConfig({
+    platformName: 'CloudPulse HR',
+    platformUrl: 'https://cloudpulsehr.com',
+    senderName: 'Alex Rivera',
+    senderRole: 'Founder, CloudPulse HR',
+    geography: 'United States',
+    valueProposition: 'CloudPulse HR automates employee onboarding and compliance in 5 minutes.',
+    partnershipOffer: 'Happy to share a 3-minute walkthrough tailored for fast-growing US tech teams.',
+    bookingLink: 'https://cal.com/alex/15min',
+  });
+  const customMail = buildFallbackSellerPartnershipEmail({
+    sellerName: 'Acme Robotics',
+    productFocus: 'Series A B2B SaaS teams',
+    config: customCfg,
+  });
+  assert.match(customMail.subject, /Acme Robotics/);
+  assert.match(customMail.subject, /CloudPulse HR/);
+  assert.match(customMail.body, /Alex Rivera/);
+  assert.match(customMail.body, /https:\/\/cal\.com\/alex\/15min/);
+  assert.doesNotMatch(customMail.subject + customMail.body, /BharatBazaro|Prasad|Amazon\.in/i);
 });
 
 test('shouldTriggerDailyBrowserAutopilot and computeAutopilotAggregateStats track daily schedule accurately', () => {
