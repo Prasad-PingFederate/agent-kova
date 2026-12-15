@@ -14,6 +14,7 @@ export type WorkspaceView =
   | 'workspace'
   | 'workflows'
   | 'code'
+  | 'ci_autopilot'
   | 'terminal'
   | 'sales'
   | 'minis'

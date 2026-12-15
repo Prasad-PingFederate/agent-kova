@@ -21,6 +21,7 @@ import {
   Palette,
   Plus,
   Scale,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -30,6 +31,8 @@ import {
   X,
 } from 'lucide-react';
 import { AutomationsView } from './components/AutomationsView';
+import { CiAutopilotStandaloneApp } from './components/CiAutopilotStandaloneApp';
+import { CiAutopilotView } from './components/CiAutopilotView';
 import { CodeStudioView } from './components/CodeStudioView';
 import { CreativeStudioView } from './components/CreativeStudioView';
 import { DecisionModelView } from './components/DecisionModelView';
@@ -133,6 +136,7 @@ function KovaAppShell() {
   const [terminalClearTrigger, setTerminalClearTrigger] = useState(0);
   const [salesCreateTrigger, setSalesCreateTrigger] = useState(0);
   const [workflowCreateTrigger, setWorkflowCreateTrigger] = useState(0);
+  const [ciTriggerCount, setCiTriggerCount] = useState(0);
   const [codeImportedArtifact, setCodeImportedArtifact] = useState<AgentArtifact | null>(null);
   const [selectedCodeProjectId, setSelectedCodeProjectId] = useState<string | null>(null);
   const lastNonTerminalViewRef = useRef<ActiveView>('workspace');
@@ -322,6 +326,7 @@ function KovaAppShell() {
     { id: 'workflows', label: 'Workflow Studio', icon: GitBranch },
     { id: 'sales', label: 'Sales Agent', icon: Briefcase },
     { id: 'code', label: 'Code Studio', icon: Code2 },
+    { id: 'ci_autopilot', label: 'CI Autopilot', icon: ShieldCheck },
     { id: 'terminal', label: 'Terminal', icon: Terminal },
     { id: 'tasks', label: 'Google Workspace', icon: CheckSquare },
     { id: 'automations', label: 'Scheduled Tasks', icon: Clock, count: workspace.automations.length },
@@ -346,6 +351,7 @@ function KovaAppShell() {
     workspace: 'Workspace',
     workflows: 'Workflow Studio',
     code: 'Code Studio',
+    ci_autopilot: 'CI Autopilot',
     terminal: 'Terminal',
     sales: 'Sales Agent',
     minis: 'Sparks Studio',
@@ -374,6 +380,9 @@ function KovaAppShell() {
         break;
       case 'code':
         setCodeCreateTrigger((n) => n + 1);
+        break;
+      case 'ci_autopilot':
+        setCiTriggerCount((n) => n + 1);
         break;
       case 'terminal':
         setTerminalClearTrigger((n) => n + 1);
@@ -410,6 +419,7 @@ function KovaAppShell() {
     workspace: 'New Mission',
     workflows: 'New Workflow',
     code: 'New Project',
+    ci_autopilot: 'Trigger CI Run',
     terminal: 'Clear Terminal',
     sales: 'Add Website Lead',
     minis: 'New Spark',
@@ -960,6 +970,17 @@ function KovaAppShell() {
             />
           )}
 
+          {activeView === 'ci_autopilot' && (
+            <CiAutopilotView
+              llmConfig={llmConfig}
+              localLlmStatus={localLlmStatus}
+              userId={user?.uid}
+              userEmail={user?.email ?? undefined}
+              externalTriggerCount={ciTriggerCount}
+              onOpenModelHub={() => setModelHubOpen(true)}
+            />
+          )}
+
           {activeView === 'terminal' && (
             <TerminalView
               llmConfig={llmConfig}
@@ -1101,15 +1122,21 @@ function KovaAppShell() {
 }
 
 export default function App() {
-  const callRoomMatch =
-    typeof window !== 'undefined'
-      ? window.location.pathname.match(/^\/call\/([a-zA-Z0-9_-]{6,64})\/?$/)
-      : null;
+  const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+  const callRoomMatch = pathname.match(/^\/call\/([a-zA-Z0-9_-]{6,64})\/?$/);
 
   if (callRoomMatch) {
     return (
       <ErrorBoundary>
         <PublicVoiceCallRoom roomId={callRoomMatch[1]} />
+      </ErrorBoundary>
+    );
+  }
+
+  if (/^\/ci-autopilot(\/|$)/.test(pathname)) {
+    return (
+      <ErrorBoundary>
+        <CiAutopilotStandaloneApp />
       </ErrorBoundary>
     );
   }

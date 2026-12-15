@@ -59,6 +59,24 @@ import {
   type GrowthAutomationProfile,
   type GrowthRunTrigger,
 } from '../src/lib/growthAutomationEngine.ts';
+import {
+  dispatchCiStatusNotification,
+  getBufferedCiRuns,
+  getCiAutopilotServerStatus,
+  handleInboundCiWebhook,
+  rerunFailedGitHubJobs,
+  runCiSelfHealing,
+  syncGitHubWorkflowRuns,
+  testGitHubRepository,
+  triggerGitHubWorkflow,
+  verifyCiWebhookSignature,
+} from './ciAutopilotRunner.ts';
+import type {
+  CiDeliveryMode,
+  CiMilestone,
+  CiRepairEngine,
+  CiWorkflowRun,
+} from '../src/lib/ciAutopilotEngine.ts';
 import { runCompleteSellerResearch } from './salesResearchRunner.ts';
 import { extractBearerToken } from '../src/lib/salesAccessPolicy.ts';
 import {
@@ -176,7 +194,14 @@ export function createApiApp(): express.Express {
   const app = express();
   app.disable('x-powered-by');
   app.use(applySecurityHeadersMiddleware);
-  app.use(express.json({ limit: '18mb' }));
+  app.use(
+    express.json({
+      limit: '18mb',
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody?: string }).rawBody = buf.toString('utf8');
+      },
+    }),
+  );
 
   const generalApiLimiter = createRateLimitMiddleware({
     windowMs: 60_000,
@@ -198,6 +223,9 @@ export function createApiApp(): express.Express {
       '/api/sales/mail/sync-replies',
       '/api/sales/voice/pstn-dial',
       '/api/code/verify',
+      '/api/ci-autopilot/trigger',
+      '/api/ci-autopilot/heal',
+      '/api/ci-autopilot/notify',
     ],
     sensitiveOpsLimiter,
   );
@@ -3300,6 +3328,232 @@ export function createApiApp(): express.Express {
     } catch (err) {
       const formatted = formatAgentApiError(err);
       res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Autonomous CI & QA Self-Healing Agent (CI Autopilot for GitHub Actions)
+  // ---------------------------------------------------------------------------
+  app.get('/api/ci-autopilot/status', async (_req, res) => {
+    res.json(await getCiAutopilotServerStatus());
+  });
+
+  app.get('/api/ci-autopilot/runs', (_req, res) => {
+    res.json({ runs: getBufferedCiRuns() });
+  });
+
+  app.post('/api/ci-autopilot/test-github', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as { repoSlug?: string };
+      const result = await testGitHubRepository(String(body.repoSlug ?? ''));
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'GitHub connection test failed.' });
+    }
+  });
+
+  app.post('/api/ci-autopilot/trigger', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        repoSlug?: string;
+        workflowFile?: string;
+        branch?: string;
+        inputs?: Record<string, string>;
+        notifyEmail?: string;
+        slackWebhookUrl?: string;
+      };
+      const triggered = await triggerGitHubWorkflow({
+        repoSlug: String(body.repoSlug ?? ''),
+        workflowFile: String(body.workflowFile ?? ''),
+        branch: String(body.branch ?? ''),
+        inputs: body.inputs,
+      });
+
+      const syntheticRun: CiWorkflowRun = {
+        id: `gh_trig_${Date.now().toString(36)}`,
+        repoId: 'repo_live',
+        repoSlug: triggered.repoSlug,
+        runNumber: Math.floor(Date.now() / 1000) % 10_000,
+        workflowName: triggered.workflowFile,
+        workflowFile: triggered.workflowFile,
+        branch: triggered.branch,
+        commitSha: 'queued',
+        commitMessage: 'Triggered via Agent Kova CI Autopilot',
+        triggerSource: 'manual',
+        status: 'queued',
+        durationSec: 0,
+        startedAt: triggered.triggeredAt,
+        flakyRetriesUsed: 0,
+        autoFixAttemptsUsed: 0,
+        jobs: [],
+        failures: [],
+        notifications: [],
+      };
+      const notifications = await dispatchCiStatusNotification({
+        run: syntheticRun,
+        milestone: 'triggered',
+        notifyEmail: body.notifyEmail,
+        slackWebhookUrl: body.slackWebhookUrl,
+      });
+      res.json({ ...triggered, run: { ...syntheticRun, notifications }, notifications });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to trigger GitHub workflow.' });
+    }
+  });
+
+  app.post('/api/ci-autopilot/sync', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        repoId?: string;
+        repoSlug?: string;
+        workflowFile?: string;
+      };
+      const runs = await syncGitHubWorkflowRuns({
+        repoId: String(body.repoId || 'repo_b4igo'),
+        repoSlug: String(body.repoSlug ?? ''),
+        workflowFile: body.workflowFile,
+      });
+      res.json({ runs, syncedAt: new Date().toISOString() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to sync GitHub Actions runs.' });
+    }
+  });
+
+  app.post('/api/ci-autopilot/rerun-failed', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        run?: CiWorkflowRun;
+        notifyEmail?: string;
+        slackWebhookUrl?: string;
+      };
+      if (!body.run) {
+        res.status(400).json({ error: 'Workflow run object is required.' });
+        return;
+      }
+      if (!body.run.isSimulated && body.run.githubRunId) {
+        await rerunFailedGitHubJobs({
+          repoSlug: body.run.repoSlug,
+          githubRunId: body.run.githubRunId,
+        });
+      }
+      const updatedRun: CiWorkflowRun = {
+        ...body.run,
+        status: 'retrying_flaky',
+        flakyRetriesUsed: (body.run.flakyRetriesUsed ?? 0) + 1,
+      };
+      const notifications = await dispatchCiStatusNotification({
+        run: updatedRun,
+        milestone: 'retrying_flaky',
+        notifyEmail: body.notifyEmail,
+        slackWebhookUrl: body.slackWebhookUrl,
+      });
+      res.json({
+        ok: true,
+        run: {
+          ...updatedRun,
+          notifications: [...(body.run.notifications ?? []), ...notifications],
+        },
+        notifications,
+      });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to re-run failed jobs.' });
+    }
+  });
+
+  app.post('/api/ci-autopilot/heal', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        run?: CiWorkflowRun;
+        engine?: CiRepairEngine;
+        modelName?: string;
+        deliveryMode?: CiDeliveryMode;
+        notifyEmail?: string;
+        slackWebhookUrl?: string;
+        simulationMode?: boolean;
+      };
+      if (!body.run) {
+        res.status(400).json({ error: 'Provide a tracked workflow run to diagnose and heal.' });
+        return;
+      }
+      const allowedEngines: CiRepairEngine[] = [
+        'auto',
+        'claude',
+        'antigravity',
+        'local_llm',
+        'openai',
+        'openrouter',
+        'groq',
+      ];
+      const engine: CiRepairEngine =
+        body.engine && allowedEngines.includes(body.engine) ? body.engine : 'auto';
+
+      const result = await runCiSelfHealing({
+        run: body.run,
+        engine,
+        modelName: body.modelName,
+        deliveryMode: body.deliveryMode,
+        notifyEmail: body.notifyEmail,
+        slackWebhookUrl: body.slackWebhookUrl,
+        simulationMode: Boolean(body.simulationMode),
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'CI self-healing failed.' });
+    }
+  });
+
+  app.post('/api/ci-autopilot/notify', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        run?: CiWorkflowRun;
+        milestone?: CiMilestone;
+        notifyEmail?: string;
+        slackWebhookUrl?: string;
+      };
+      if (!body.run || !body.milestone) {
+        res.status(400).json({ error: 'Run and milestone are required.' });
+        return;
+      }
+      const notifications = await dispatchCiStatusNotification({
+        run: body.run,
+        milestone: body.milestone,
+        notifyEmail: body.notifyEmail,
+        slackWebhookUrl: body.slackWebhookUrl,
+      });
+      res.json({ ok: true, notifications });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Status notification failed.' });
+    }
+  });
+
+  app.post('/api/ci-autopilot/webhook/github', async (req, res) => {
+    const secret = (process.env.CI_WEBHOOK_SECRET ?? '').trim();
+    if (!secret) {
+      res.status(503).json({
+        error:
+          'CI_WEBHOOK_SECRET is not configured on the server. Add CI_WEBHOOK_SECRET in Settings > Secrets and matching KOVA_CI_WEBHOOK_SECRET in GitHub Actions.',
+      });
+      return;
+    }
+    const rawBody =
+      (req as express.Request & { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});
+    const sigHeader = req.header('x-kova-signature-256') || req.header('x-hub-signature-256');
+    if (!verifyCiWebhookSignature(rawBody, sigHeader, secret)) {
+      recordSecurityAuditEvent({
+        event: 'ci_webhook_invalid_signature',
+        outcome: 'blocked',
+        route: '/api/ci-autopilot/webhook/github',
+        actorHint: 'hmac-mismatch',
+      });
+      res.status(401).json({ error: 'Invalid HMAC-SHA256 webhook signature.' });
+      return;
+    }
+
+    try {
+      const outcome = await handleInboundCiWebhook((req.body ?? {}) as Record<string, unknown>);
+      res.json(outcome);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to process CI webhook.' });
     }
   });
 

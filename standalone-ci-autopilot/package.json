@@ -1,0 +1,15 @@
+{
+  "name": "ci-autopilot-standalone",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Independent 24/7 GitHub Actions self-healing agent for office-org/b4igo",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "trigger": "node ci-autopilot-agent.mjs --trigger",
+    "watch": "node ci-autopilot-agent.mjs --watch",
+    "daemon": "node ci-autopilot-agent.mjs --daemon"
+  }
+}

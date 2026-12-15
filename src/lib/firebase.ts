@@ -46,6 +46,12 @@ import {
   type GrowthAutomationProfile,
   type GrowthDailyRunRecord,
 } from './growthAutomationEngine';
+import {
+  CI_BLUEPRINT_LIMITS,
+  sanitizeCiRepo,
+  type CiMonitoredRepo,
+  type CiWorkflowRun,
+} from './ciAutopilotEngine';
 
 export const SCOPES = [
   'https://www.googleapis.com/auth/tasks',
@@ -842,5 +848,122 @@ export async function deleteGrowthDailyRunFromCloud(uid: string, runId: string):
     await deleteDoc(doc(db, path));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// CI Autopilot Cloud Sync (users/{uid}/ciRepos & users/{uid}/ciRuns)
+// ---------------------------------------------------------------------------
+
+export async function loadUserCiAutopilotData(
+  uid: string,
+  userEmail = '',
+): Promise<{
+  repo: CiMonitoredRepo | null;
+  repoExistsInCloud: boolean;
+}> {
+  const repoPath = `users/${uid}/ciRepos/default`;
+  try {
+    const snap = await getDocFromServer(doc(db, repoPath));
+    if (!snap.exists()) {
+      return { repo: null, repoExistsInCloud: false };
+    }
+    const data = snap.data();
+    const repo = sanitizeCiRepo(
+      {
+        id: snap.id,
+        repoSlug: typeof data.repoSlug === 'string' ? data.repoSlug : undefined,
+        displayName: typeof data.displayName === 'string' ? data.displayName : undefined,
+        defaultBranch: typeof data.defaultBranch === 'string' ? data.defaultBranch : undefined,
+        workflowFile: typeof data.workflowFile === 'string' ? data.workflowFile : undefined,
+        workflowName: typeof data.workflowName === 'string' ? data.workflowName : undefined,
+        scheduleLabel: typeof data.scheduleLabel === 'string' ? data.scheduleLabel : undefined,
+        engine: typeof data.engine === 'string' ? (data.engine as CiMonitoredRepo['engine']) : undefined,
+        modelName: typeof data.modelName === 'string' ? data.modelName : undefined,
+        deliveryMode:
+          typeof data.deliveryMode === 'string'
+            ? (data.deliveryMode as CiMonitoredRepo['deliveryMode'])
+            : undefined,
+        maxFlakyRetries: typeof data.maxFlakyRetries === 'number' ? data.maxFlakyRetries : undefined,
+        maxAutoFixAttempts:
+          typeof data.maxAutoFixAttempts === 'number' ? data.maxAutoFixAttempts : undefined,
+        autoHealEnabled: typeof data.autoHealEnabled === 'boolean' ? data.autoHealEnabled : undefined,
+        notifyEmail: typeof data.notifyEmail === 'string' ? data.notifyEmail : undefined,
+        slackWebhookUrl: typeof data.slackWebhookUrl === 'string' ? data.slackWebhookUrl : undefined,
+        updatedAt: timestampToIso(data.updatedAt),
+      },
+      userEmail,
+    );
+    return { repo, repoExistsInCloud: true };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, repoPath);
+  }
+}
+
+export async function saveCiRepoToCloud(
+  uid: string,
+  repo: CiMonitoredRepo,
+  isUpdate: boolean,
+): Promise<void> {
+  const path = `users/${uid}/ciRepos/default`;
+  const clean = sanitizeCiRepo(repo, repo.notifyEmail);
+  const mutableFields = {
+    repoSlug: clean.repoSlug.slice(0, CI_BLUEPRINT_LIMITS.REPO_SLUG_MAX),
+    displayName: clean.displayName.slice(0, CI_BLUEPRINT_LIMITS.DISPLAY_NAME_MAX),
+    defaultBranch: clean.defaultBranch.slice(0, CI_BLUEPRINT_LIMITS.BRANCH_MAX),
+    workflowFile: clean.workflowFile.slice(0, CI_BLUEPRINT_LIMITS.WORKFLOW_FILE_MAX),
+    workflowName: clean.workflowName.slice(0, CI_BLUEPRINT_LIMITS.WORKFLOW_NAME_MAX),
+    scheduleLabel: clean.scheduleLabel.slice(0, CI_BLUEPRINT_LIMITS.SCHEDULE_LABEL_MAX),
+    engine: clean.engine,
+    modelName: clean.modelName.slice(0, CI_BLUEPRINT_LIMITS.MODEL_NAME_MAX),
+    deliveryMode: clean.deliveryMode,
+    maxFlakyRetries: clean.maxFlakyRetries,
+    maxAutoFixAttempts: clean.maxAutoFixAttempts,
+    autoHealEnabled: clean.autoHealEnabled,
+    notifyEmail: clean.notifyEmail.slice(0, CI_BLUEPRINT_LIMITS.EMAIL_MAX),
+    slackWebhookUrl: clean.slackWebhookUrl.slice(0, CI_BLUEPRINT_LIMITS.WEBHOOK_URL_MAX),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (isUpdate) {
+      await updateDoc(doc(db, path), mutableFields);
+    } else {
+      await setDoc(doc(db, path), {
+        ownerId: uid,
+        ...mutableFields,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function saveCiRunSummaryToCloud(uid: string, run: CiWorkflowRun): Promise<void> {
+  const safeId = isValidEntityId(run.id) ? run.id : `cirun_${Date.now().toString(36)}`;
+  const path = `users/${uid}/ciRuns/${safeId}`;
+  try {
+    await setDoc(doc(db, path), {
+      ownerId: uid,
+      repoSlug: run.repoSlug.slice(0, CI_BLUEPRINT_LIMITS.REPO_SLUG_MAX),
+      runNumber: Math.max(0, Math.round(run.runNumber)),
+      workflowName: (run.workflowName || 'GitHub Actions').slice(0, CI_BLUEPRINT_LIMITS.WORKFLOW_NAME_MAX),
+      branch: (run.branch || 'main').slice(0, CI_BLUEPRINT_LIMITS.BRANCH_MAX),
+      commitSha: (run.commitSha || 'unknown').slice(0, CI_BLUEPRINT_LIMITS.COMMIT_SHA_MAX),
+      status: run.status,
+      durationSec: Math.max(0, Math.min(86400, Math.round(run.durationSec))),
+      failureCount: Math.max(0, Math.min(500, run.failures.length)),
+      engineUsed: (run.fixAttempt?.engine || '').slice(0, 40),
+      prUrl: (run.fixAttempt?.prUrl || '').slice(0, CI_BLUEPRINT_LIMITS.PR_URL_MAX),
+      summary: (run.fixAttempt?.rootCauseSummary || run.commitMessage || 'Tracked workflow run').slice(
+        0,
+        CI_BLUEPRINT_LIMITS.SUMMARY_MAX,
+      ),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
   }
 }
