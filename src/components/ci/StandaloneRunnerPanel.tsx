@@ -74,7 +74,7 @@ export function StandaloneRunnerPanel({ repo }: StandaloneRunnerPanelProps) {
               Independent Self-Host Runner Package
             </h2>
             <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 max-w-2xl">
-              Run CI Autopilot completely independently on an office Linux VM, Docker host, or workstation for{' '}
+              Run CI Autopilot completely independently on a dedicated Linux VM, Docker host, or workstation for{' '}
               <span className="font-mono font-medium text-slate-900 dark:text-slate-200">{repo.repoSlug}</span>.
               Supports private repos directly via <code className="font-mono">gh auth login</code> or a fine-grained token, and auto-dispatches fixes to local Claude, Antigravity, Gemini CLI, Ollama, or cloud API keys.
             </p>

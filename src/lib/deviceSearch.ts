@@ -18,7 +18,7 @@ export function formatBytes(bytes?: number): string {
 /**
  * Given a list of file entries (such as from <input webkitdirectory>),
  * synthesizes unique folder entries for every ancestor path so users can search
- * for folder names (e.g. "B4igo_Anti") directly.
+ * for folder names (e.g. "Project_Alpha") directly.
  */
 export function buildFolderAndFileIndex(
   files: Array<{ relativePath: string; name: string; sizeBytes?: number; lastModified?: number }>,

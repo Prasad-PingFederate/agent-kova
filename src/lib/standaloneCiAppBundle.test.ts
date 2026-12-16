@@ -8,11 +8,11 @@ import {
 
 test('buildStandaloneAgentScript supports gh auth login for private repos and avoids unsafe shell execution', () => {
   const repo = sanitizeCiRepo({
-    repoSlug: 'office-org/b4igo',
+    repoSlug: 'your-org/your-repo',
     defaultBranch: 'main',
     workflowFile: 'e2e-regression.yml',
     engine: 'auto',
-    notifyEmail: 'qa@b4igo.example',
+    notifyEmail: 'qa@example.com',
   });
 
   const script = buildStandaloneAgentScript({
@@ -35,7 +35,7 @@ test('buildStandaloneAgentScript supports gh auth login for private repos and av
   assert.match(script, /LOCAL_LLM_BASE_URL/);
 
   // Includes loop-prevention and workflow file tamper guard
-  assert.match(script, /kova-autofix\//);
+  assert.match(script, /ci-autofix\//);
   assert.match(script, /\.github\\\/workflows\\\//);
 
   // Never embeds hardcoded API keys
@@ -44,7 +44,7 @@ test('buildStandaloneAgentScript supports gh auth login for private repos and av
 
 test('buildStandaloneCiAppBundle emits complete independent package including Docker and Windows launcher', () => {
   const repo = sanitizeCiRepo({
-    repoSlug: 'office-org/b4igo',
+    repoSlug: 'your-org/your-repo',
     engine: 'claude',
   });
 

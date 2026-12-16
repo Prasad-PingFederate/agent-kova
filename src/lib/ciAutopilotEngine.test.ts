@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildCompanionHealerWorkflowYaml,
-  buildSimulatedB4igoFailureRun,
+  buildSimulatedCiFailureRun,
   buildSimulatedFixAttempt,
   buildStatusEmailSummary,
   classifyCiFailures,
@@ -10,7 +10,7 @@ import {
   parseCiFailureLogs,
   parseGitHubRepoSlug,
   pickBestAvailableCiEngine,
-  SAMPLE_B4IGO_FAILED_LOG,
+  SAMPLE_CI_FAILED_LOG,
   sanitizeCiRepo,
   shouldIgnoreAutoFixLoop,
   validateBranchName,
@@ -18,17 +18,17 @@ import {
 } from './ciAutopilotEngine';
 
 test('parseGitHubRepoSlug validates owner/repo and full GitHub URLs while rejecting unsafe inputs', () => {
-  const plain = parseGitHubRepoSlug('office-org/b4igo');
+  const plain = parseGitHubRepoSlug('your-org/web-app');
   assert.equal(plain.ok, true);
   if (plain.ok) {
-    assert.equal(plain.owner, 'office-org');
-    assert.equal(plain.repo, 'b4igo');
-    assert.equal(plain.slug, 'office-org/b4igo');
+    assert.equal(plain.owner, 'your-org');
+    assert.equal(plain.repo, 'web-app');
+    assert.equal(plain.slug, 'your-org/web-app');
   }
 
-  const fromUrl = parseGitHubRepoSlug('https://github.com/office-org/b4igo.git/');
+  const fromUrl = parseGitHubRepoSlug('https://github.com/your-org/web-app.git/');
   assert.equal(fromUrl.ok, true);
-  if (fromUrl.ok) assert.equal(fromUrl.slug, 'office-org/b4igo');
+  if (fromUrl.ok) assert.equal(fromUrl.slug, 'your-org/web-app');
 
   assert.equal(parseGitHubRepoSlug('https://evil.example/org/repo').ok, false);
   assert.equal(parseGitHubRepoSlug('../etc/passwd').ok, false);
@@ -43,15 +43,16 @@ test('validateWorkflowFilename and validateBranchName reject path traversal and 
   assert.equal(validateWorkflowFilename('../../secrets.yml').ok, false);
   assert.equal(validateWorkflowFilename('script.sh').ok, false);
 
-  assert.equal(validateBranchName('release/b4igo-v2').ok, true);
+  assert.equal(validateBranchName('release/app-v2').ok, true);
   assert.equal(validateBranchName('main..HEAD').ok, false);
   assert.equal(validateBranchName('-bad-flag').ok, false);
 });
 
 test('shouldIgnoreAutoFixLoop blocks recursive healing on auto-fix branches, markers, and capped attempts', () => {
+  assert.equal(shouldIgnoreAutoFixLoop({ branch: 'ci-autofix/run-418' }).ignore, true);
   assert.equal(shouldIgnoreAutoFixLoop({ branch: 'kova-autofix/run-418' }).ignore, true);
   assert.equal(
-    shouldIgnoreAutoFixLoop({ branch: 'main', commitMessage: 'fix: test [kova-autofix]' }).ignore,
+    shouldIgnoreAutoFixLoop({ branch: 'main', commitMessage: 'fix: test [ci-autofix]' }).ignore,
     true,
   );
   assert.equal(
@@ -65,7 +66,7 @@ test('shouldIgnoreAutoFixLoop blocks recursive healing on auto-fix branches, mar
 });
 
 test('parseCiFailureLogs parses Playwright, Jest/Vitest, Pytest, JUnit XML, and GitHub annotations', () => {
-  const sampleFailures = parseCiFailureLogs(SAMPLE_B4IGO_FAILED_LOG);
+  const sampleFailures = parseCiFailureLogs(SAMPLE_CI_FAILED_LOG);
   assert.equal(sampleFailures.length, 3);
   assert.equal(sampleFailures[0].framework, 'playwright');
   assert.equal(sampleFailures[0].category, 'ui_selector');
@@ -74,10 +75,10 @@ test('parseCiFailureLogs parses Playwright, Jest/Vitest, Pytest, JUnit XML, and 
   assert.equal(sampleFailures[2].category, 'api_contract');
 
   const junitAndPytest = `
-    <testcase classname="com.b4igo.BookingIT" name="testCancellationPolicy">
+    <testcase classname="com.example.OrderIT" name="testCancellationPolicy">
       <failure message="NoSuchElementException: cancel button missing">stack trace here</failure>
     </testcase>
-    FAILED tests/test_invoice.py::test_gst_rounding - AssertionError: 100 != 101
+    FAILED tests/test_invoice.py::test_tax_rounding - AssertionError: 100 != 101
     ::error file=src/api/client.ts,line=19::401 Unauthorized: missing staging API token
   `;
   const multi = parseCiFailureLogs(junitAndPytest);
@@ -109,8 +110,8 @@ test('classifyCiFailures prioritizes flaky retry when all failures are transient
 
 test('buildCompanionHealerWorkflowYaml generates loop-safe YAML for Claude, Antigravity, and Local LLM', () => {
   const baseRepo = sanitizeCiRepo({
-    repoSlug: 'acme/b4igo',
-    workflowName: 'b4igo Nightly E2E',
+    repoSlug: 'acme-corp/web-app',
+    workflowName: 'Nightly E2E Suite',
     workflowFile: 'nightly.yml',
     engine: 'claude',
     modelName: 'claude-sonnet-4-20250514',
@@ -120,8 +121,8 @@ test('buildCompanionHealerWorkflowYaml generates loop-safe YAML for Claude, Anti
     'https://www.agentkova.com/api/ci-autopilot/webhook/github',
   );
   assert.match(claudeYaml, /workflow_run:/);
-  assert.match(claudeYaml, /!startsWith\(github\.event\.workflow_run\.head_branch, 'kova-autofix\/'\)/);
-  assert.match(claudeYaml, /X-Kova-Signature-256/);
+  assert.match(claudeYaml, /!startsWith\(github\.event\.workflow_run\.head_branch, 'ci-autofix\/'\)/);
+  assert.match(claudeYaml, /X-CI-Autopilot-Signature-256/);
   assert.match(claudeYaml, /@anthropic-ai\/claude-code/);
 
   const localYaml = buildCompanionHealerWorkflowYaml(
@@ -132,9 +133,9 @@ test('buildCompanionHealerWorkflowYaml generates loop-safe YAML for Claude, Anti
   assert.match(localYaml, /qwen2\.5-coder:14b/);
 });
 
-test('b4igo simulator, email status builder, and KPI computation produce consistent outputs', () => {
-  const repo = sanitizeCiRepo({ repoSlug: 'acme/b4igo', notifyEmail: 'prasadpc2512@gmail.com' });
-  const run = buildSimulatedB4igoFailureRun(repo, 418);
+test('CI failure simulator, email status builder, and KPI computation produce consistent outputs', () => {
+  const repo = sanitizeCiRepo({ repoSlug: 'acme-corp/web-app', notifyEmail: 'qa@example.com' });
+  const run = buildSimulatedCiFailureRun(repo, 418);
   assert.equal(run.failures.length, 3);
   assert.equal(run.durationSec, 6480);
 
@@ -144,7 +145,7 @@ test('b4igo simulator, email status builder, and KPI computation produce consist
 
   const healedRun = { ...run, status: 'pr_opened' as const, fixAttempt: fix };
   const mail = buildStatusEmailSummary(healedRun, 'pr_opened');
-  assert.match(mail.subject, /acme\/b4igo #418/);
+  assert.match(mail.subject, /acme-corp\/web-app #418/);
   assert.match(mail.body, /Draft PR:/);
 
   const kpis = computeCiAutopilotKpis([healedRun]);

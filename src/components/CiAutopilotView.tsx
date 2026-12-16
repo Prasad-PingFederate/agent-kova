@@ -12,7 +12,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import {
-  buildSimulatedB4igoFailureRun,
+  buildSimulatedCiFailureRun,
   CI_ENGINE_META,
   computeCiAutopilotKpis,
   formatDurationCompact,
@@ -35,8 +35,8 @@ import type { LlmRuntimeConfig } from '../lib/types';
 import { CiRunInspector } from './ci/CiRunInspector';
 import { CompanionYamlModal } from './ci/CompanionYamlModal';
 
-const STORAGE_REPO_KEY = 'kova_ci_autopilot_repo_v1';
-const STORAGE_RUNS_KEY = 'kova_ci_autopilot_runs_v1';
+const STORAGE_REPO_KEY = 'ci_autopilot_repo_v2';
+const STORAGE_RUNS_KEY = 'ci_autopilot_runs_v2';
 
 interface CiServerStatusResponse {
   githubConfigured: boolean;
@@ -91,13 +91,13 @@ function loadInitialRepo(userEmail?: string): CiMonitoredRepo {
   }
   return sanitizeCiRepo(
     {
-      id: 'repo_b4igo',
-      repoSlug: 'office-org/b4igo',
-      displayName: 'b4igo',
+      id: 'repo_primary',
+      repoSlug: 'your-org/your-repo',
+      displayName: 'your-repo',
       defaultBranch: 'main',
       workflowFile: 'e2e-regression.yml',
-      workflowName: 'b4igo Full E2E & API Regression',
-      scheduleLabel: 'Nightly 11:00 PM IST (Cloud)',
+      workflowName: 'Full E2E & API Regression',
+      scheduleLabel: 'Nightly 11:00 PM UTC',
       engine: 'auto',
       modelName: 'auto-best-available',
       deliveryMode: 'draft_pr',
@@ -482,7 +482,7 @@ export function CiAutopilotView({
 
   const handleSimulate2hRun = () => {
     const nextNum = 418 + runs.length;
-    const sim = buildSimulatedB4igoFailureRun(repo, nextNum);
+    const sim = buildSimulatedCiFailureRun(repo, nextNum);
     upsertRun(sim);
     setFilterTab('all');
     setConfigOpen(false);
@@ -592,7 +592,7 @@ export function CiAutopilotView({
         rootCauseSummary,
         verificationStatus: 'pending_ci',
         verificationNotes,
-        branchName: `kova-autofix/run-${run.runNumber}`,
+        branchName: `ci-autofix/run-${run.runNumber}`,
         patchedFiles,
         proofSteps: [
           {
@@ -960,7 +960,7 @@ export function CiAutopilotView({
                 type="text"
                 value={repo.repoSlug}
                 onChange={(e) => setRepo((p) => ({ ...p, repoSlug: e.target.value }))}
-                placeholder="office-org/b4igo"
+                placeholder="your-org/your-repo"
                 className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
               />
             </label>
@@ -999,7 +999,7 @@ export function CiAutopilotView({
                 type="text"
                 value={repo.workflowName}
                 onChange={(e) => setRepo((p) => ({ ...p, workflowName: e.target.value }))}
-                placeholder="b4igo Full E2E & API Regression"
+                placeholder="Full E2E & API Regression"
                 className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
               />
             </label>

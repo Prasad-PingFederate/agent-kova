@@ -42,7 +42,7 @@ function sanitizeCronExpression(cron: string): string {
 export function buildStandaloneAgentScript(options: StandaloneRunnerOptions): string {
   const cleanRepo = sanitizeCiRepo(options.repo, options.repo.notifyEmail);
   const slugParsed = parseGitHubRepoSlug(cleanRepo.repoSlug);
-  const safeSlug = slugParsed.ok ? slugParsed.slug : 'office-org/b4igo';
+  const safeSlug = slugParsed.ok ? slugParsed.slug : 'your-org/your-repo';
   const wfCheck = validateWorkflowFilename(cleanRepo.workflowFile);
   const safeWorkflow = wfCheck.ok ? wfCheck.filename : 'e2e-regression.yml';
   const brCheck = validateBranchName(cleanRepo.defaultBranch);
@@ -283,7 +283,7 @@ async function ensureLocalClone() {
 
 async function dispatchRepair(run, failedLogs) {
   const engine = await detectRepairEngine();
-  const branchName = \`kova-autofix/run-\${run.run_number}\`;
+  const branchName = \`ci-autofix/run-\${run.run_number}\`;
   log('INFO', \`Dispatching failures for run #\${run.run_number} to engine: \${engine}\`);
 
   const prompt = [
@@ -340,7 +340,7 @@ async function dispatchRepair(run, failedLogs) {
   await execFileAsync('git', ['add', '-A'], { cwd: CONFIG.workspaceDir });
   await execFileAsync(
     'git',
-    ['commit', '-m', \`fix(ci): auto-heal run #\${run.run_number} [kova-autofix]\`],
+    ['commit', '-m', \`fix(ci): auto-heal run #\${run.run_number} [ci-autofix]\`],
     { cwd: CONFIG.workspaceDir },
   );
 
@@ -534,7 +534,7 @@ export function buildStandaloneCiAppBundle(
 ): GeneratedStandaloneFile[] {
   const cleanRepo = sanitizeCiRepo(options.repo, options.repo.notifyEmail);
   const slugParsed = parseGitHubRepoSlug(cleanRepo.repoSlug);
-  const safeSlug = slugParsed.ok ? slugParsed.slug : 'office-org/b4igo';
+  const safeSlug = slugParsed.ok ? slugParsed.slug : 'your-org/your-repo';
   const wfCheck = validateWorkflowFilename(cleanRepo.workflowFile);
   const safeWorkflow = wfCheck.ok ? wfCheck.filename : 'e2e-regression.yml';
   const brCheck = validateBranchName(cleanRepo.defaultBranch);
@@ -654,7 +654,7 @@ export function buildStandaloneCiAppBundle(
       {
         filename: 'docker-compose.yml',
         language: 'yaml',
-        description: 'Run 24/7 on an office Linux server, VM, or NAS with automatic restart.',
+        description: 'Run 24/7 on a dedicated Linux server, cloud VM, or NAS with automatic restart.',
         content: [
           'services:',
           '  ci-autopilot:',
@@ -678,7 +678,7 @@ export function buildStandaloneCiAppBundle(
     content: [
       `# CI Autopilot — Standalone Agent (${safeSlug})`,
       '',
-      'Run CI Autopilot completely independently on your office server, cloud VM, Docker host, or workstation.',
+      'Run CI Autopilot completely independently on your dedicated server, cloud VM, Docker host, or workstation.',
       '',
       '## 1. Authenticate Private Repo Access',
       options.authMode === 'gh_cli'
@@ -695,7 +695,7 @@ export function buildStandaloneCiAppBundle(
       '# Trigger now, wait through the 1.5–2h suite, retry flakes, and auto-open Draft PRs',
       'npm run trigger',
       '',
-      '# Or run continuously in Docker / office server',
+      '# Or run continuously in Docker / dedicated server',
       'docker compose up -d --build',
       '```',
       '',

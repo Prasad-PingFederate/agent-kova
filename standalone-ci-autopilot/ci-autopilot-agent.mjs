@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * CI Autopilot — Independent 24/7 Self-Healing GitHub Actions Agent
- * Target Repository: office-org/b4igo (main)
+ * Target Repository: your-org/your-repo (main)
  * Workflow: e2e-regression.yml
  * Auth Mode: GitHub CLI (gh auth login — private repo ready)
  *
@@ -18,7 +18,7 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 
 const CONFIG = {
-  repoSlug: process.env.CI_REPO_SLUG || 'office-org/b4igo',
+  repoSlug: process.env.CI_REPO_SLUG || 'your-org/your-repo',
   workflowFile: process.env.CI_WORKFLOW_FILE || 'e2e-regression.yml',
   branch: process.env.CI_BRANCH || 'main',
   authMode: process.env.CI_GITHUB_AUTH_MODE || 'gh_cli',
@@ -229,7 +229,7 @@ async function ensureLocalClone() {
 
 async function dispatchRepair(run, failedLogs) {
   const engine = await detectRepairEngine();
-  const branchName = `kova-autofix/run-${run.run_number}`;
+  const branchName = `ci-autofix/run-${run.run_number}`;
   log('INFO', `Dispatching failures for run #${run.run_number} to engine: ${engine}`);
 
   const prompt = [
@@ -286,7 +286,7 @@ async function dispatchRepair(run, failedLogs) {
   await execFileAsync('git', ['add', '-A'], { cwd: CONFIG.workspaceDir });
   await execFileAsync(
     'git',
-    ['commit', '-m', `fix(ci): auto-heal run #${run.run_number} [kova-autofix]`],
+    ['commit', '-m', `fix(ci): auto-heal run #${run.run_number} [ci-autofix]`],
     { cwd: CONFIG.workspaceDir },
   );
 

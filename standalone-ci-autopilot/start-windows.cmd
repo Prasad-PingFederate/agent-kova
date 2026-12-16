@@ -2,7 +2,7 @@
 setlocal
 title CI Autopilot — Standalone Agent
 echo ======================================================
-echo   CI Autopilot Standalone Agent (office-org/b4igo)
+echo   CI Autopilot Standalone Agent (24/7 Monitor)
 echo ======================================================
 where node >nul 2>nul || (echo ERROR: Install Node.js 20+ first. & pause & exit /b 1)
 where gh >nul 2>nul && gh auth status >nul 2>nul || (

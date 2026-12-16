@@ -280,7 +280,7 @@ export function pickBestAvailableCiEngine(availability: {
 export function parseGitHubRepoSlug(raw: string): { ok: true; owner: string; repo: string; slug: string } | { ok: false; error: string } {
   const trimmed = raw.trim().replace(/\/+$/, '').replace(/\.git$/i, '');
   if (!trimmed) {
-    return { ok: false, error: 'Repository slug is required (e.g., org/b4igo).' };
+    return { ok: false, error: 'Repository slug is required (e.g., your-org/your-repo).' };
   }
 
   let candidate = trimmed;
@@ -298,7 +298,7 @@ export function parseGitHubRepoSlug(raw: string): { ok: true; owner: string; rep
 
   const parts = candidate.split('/').filter(Boolean);
   if (parts.length !== 2) {
-    return { ok: false, error: 'Use owner/repo format (for example, acme-corp/b4igo).' };
+    return { ok: false, error: 'Use owner/repo format (for example, your-org/web-app).' };
   }
   const [owner, repo] = parts;
   const partPattern = /^[a-zA-Z0-9._-]{1,64}$/;
@@ -350,14 +350,19 @@ export function shouldIgnoreAutoFixLoop(input: {
   const attempts = Number(input.attemptsUsed ?? 0);
   const maxAttempts = Math.max(1, Math.min(3, Number(input.maxAttempts ?? 2)));
 
-  if (branch.startsWith('kova-autofix/') || branch.startsWith('autofix/')) {
+  if (branch.startsWith('ci-autofix/') || branch.startsWith('kova-autofix/') || branch.startsWith('autofix/')) {
     return { ignore: true, reason: `Branch "${input.branch}" is an automated fix branch; loop prevention halted recursive healing.` };
   }
-  if (commit.includes('[kova-autofix]') || commit.includes('[skip ci]') || commit.includes('[ci skip]')) {
+  if (
+    commit.includes('[ci-autofix]') ||
+    commit.includes('[kova-autofix]') ||
+    commit.includes('[skip ci]') ||
+    commit.includes('[ci skip]')
+  ) {
     return { ignore: true, reason: 'Commit carries an auto-fix or skip-ci marker.' };
   }
-  if (actor.endsWith('[bot]') && actor.includes('kova')) {
-    return { ignore: true, reason: `Actor "${input.actor}" is the Kova automation bot.` };
+  if (actor.endsWith('[bot]') && (actor.includes('ci-autopilot') || actor.includes('kova'))) {
+    return { ignore: true, reason: `Actor "${input.actor}" is the CI Autopilot automation bot.` };
   }
   if (attempts >= maxAttempts) {
     return { ignore: true, reason: `Auto-fix attempt cap reached (${attempts}/${maxAttempts}); escalating to human review.` };
@@ -632,15 +637,15 @@ export function classifyCiFailures(
 
 export function buildCompanionHealerWorkflowYaml(
   repo: Pick<CiMonitoredRepo, 'repoSlug' | 'workflowName' | 'workflowFile' | 'engine' | 'modelName' | 'deliveryMode'>,
-  kovaWebhookUrl: string,
+  webhookUrl: string,
 ): string {
-  const safeWorkflowName = (repo.workflowName || 'b4igo E2E Regression Suite').replace(/["'\n\r]/g, '');
-  const cleanWebhook = (kovaWebhookUrl || 'https://www.agentkova.com/api/ci-autopilot/webhook/github').trim();
+  const safeWorkflowName = (repo.workflowName || 'Full E2E & API Regression').replace(/["'\n\r]/g, '');
+  const cleanWebhook = (webhookUrl || 'https://www.agentkova.com/api/ci-autopilot/webhook/github').trim();
   const isLocalLlm = repo.engine === 'local_llm';
   const isClaude = repo.engine === 'claude' || repo.engine === 'auto';
 
   const runnerLine = isLocalLlm
-    ? '    runs-on: [self-hosted, linux] # Runs on your office/cloud Ollama runner even while laptop sleeps'
+    ? '    runs-on: [self-hosted, linux] # Runs on your dedicated self-hosted Ollama runner even while your laptop sleeps'
     : '    runs-on: ubuntu-latest';
 
   const optionalDirectAiStep = isClaude
@@ -652,16 +657,16 @@ export function buildCompanionHealerWorkflowYaml(
           GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
         run: |
           npm install -g @anthropic-ai/claude-code
-          BRANCH="kova-autofix/run-\${{ github.event.workflow_run.id }}"
+          BRANCH="ci-autofix/run-\${{ github.event.workflow_run.id }}"
           git checkout -b "$BRANCH"
           claude -p "Analyze failed-jobs.log from workflow run \${{ github.event.workflow_run.id }}, fix the root cause in code/tests, run impacted tests, and summarize what changed." --allowedTools "Edit,Bash,Read,Grep,Glob" || true
           if [ -n "$(git status --porcelain)" ]; then
-            git config user.name "Agent Kova CI Autopilot"
-            git config user.email "ci-autopilot@agentkova.com"
+            git config user.name "CI Autopilot"
+            git config user.email "ci-autopilot@users.noreply.github.com"
             git add -A
-            git commit -m "fix(ci): auto-heal run #\${{ github.event.workflow_run.run_number }} [kova-autofix]"
+            git commit -m "fix(ci): auto-heal run #\${{ github.event.workflow_run.run_number }} [ci-autofix]"
             git push -u origin "$BRANCH"
-            gh pr create --draft --base "\${{ github.event.workflow_run.head_branch }}" --head "$BRANCH" --title "fix(ci): Auto-heal \${{ github.event.workflow_run.name }} #\${{ github.event.workflow_run.run_number }}" --body "Opened automatically by Agent Kova CI Autopilot (Claude)."
+            gh pr create --draft --base "\${{ github.event.workflow_run.head_branch }}" --head "$BRANCH" --title "fix(ci): Auto-heal \${{ github.event.workflow_run.name }} #\${{ github.event.workflow_run.run_number }}" --body "Opened automatically by CI Autopilot (Claude)."
           fi
 `
     : isLocalLlm
@@ -676,10 +681,10 @@ export function buildCompanionHealerWorkflowYaml(
 `
       : '';
 
-  return `# .github/workflows/kova-ci-healer.yml
-# Generated by Agent Kova CI Autopilot for ${repo.repoSlug}
+  return `# .github/workflows/ci-autopilot-healer.yml
+# Generated by CI Autopilot for ${repo.repoSlug}
 # Runs 100% in the cloud after your 1.5-2h workflow completes — even when your laptop is asleep or off.
-name: Kova CI Autopilot Healer
+name: CI Autopilot Healer
 
 on:
   workflow_run:
@@ -694,10 +699,12 @@ permissions:
 jobs:
   capture-and-heal:
 ${runnerLine}
-    # Loop prevention: never trigger recursive healing on kova-autofix/* branches
+    # Loop prevention: never trigger recursive healing on ci-autofix/* branches
     if: >
       github.event.workflow_run.conclusion == 'failure' &&
+      !startsWith(github.event.workflow_run.head_branch, 'ci-autofix/') &&
       !startsWith(github.event.workflow_run.head_branch, 'kova-autofix/') &&
+      !contains(github.event.workflow_run.head_commit.message, '[ci-autofix]') &&
       !contains(github.event.workflow_run.head_commit.message, '[kova-autofix]')
     steps:
       - name: Checkout Failed Commit
@@ -713,10 +720,11 @@ ${runnerLine}
           gh api "repos/\${{ github.repository }}/actions/runs/\${RUN_ID}/jobs" > jobs.json
           gh run view "\${RUN_ID}" --log-failed | tail -c 45000 > failed-jobs.log || true
 ${optionalDirectAiStep}
-      - name: Notify Agent Kova Cloud (HMAC-SHA256 Signed Webhook)
+      - name: Notify CI Autopilot Cloud (HMAC-SHA256 Signed Webhook)
         env:
-          KOVA_WEBHOOK_URL: "${cleanWebhook}"
-          KOVA_CI_WEBHOOK_SECRET: \${{ secrets.KOVA_CI_WEBHOOK_SECRET }}
+          CI_AUTOPILOT_WEBHOOK_URL: "${cleanWebhook}"
+          CI_AUTOPILOT_WEBHOOK_SECRET: \${{ secrets.CI_AUTOPILOT_WEBHOOK_SECRET }}
+          COMMIT_MSG: \${{ github.event.workflow_run.head_commit.message }}
         run: |
           node -e '
             const fs = require("fs");
@@ -741,23 +749,21 @@ ${optionalDirectAiStep}
               logExcerpt
             });
             const sig = "sha256=" + crypto
-              .createHmac("sha256", process.env.KOVA_CI_WEBHOOK_SECRET || "")
+              .createHmac("sha256", process.env.CI_AUTOPILOT_WEBHOOK_SECRET || "")
               .update(payload)
               .digest("hex");
-            fetch(process.env.KOVA_WEBHOOK_URL, {
+            fetch(process.env.CI_AUTOPILOT_WEBHOOK_URL, {
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
-                "X-Kova-Signature-256": sig
+                "X-CI-Autopilot-Signature-256": sig
               },
               body: payload
             }).then(async (r) => {
-              console.log("Kova webhook HTTP", r.status, await r.text());
+              console.log("CI Autopilot webhook HTTP", r.status, await r.text());
               if (!r.ok) process.exit(1);
             });
           '
-        env:
-          COMMIT_MSG: \${{ github.event.workflow_run.head_commit.message }}
 `;
 }
 
@@ -785,7 +791,7 @@ export function buildStatusEmailSummary(
     escalated: 'Human Review Needed (Escalated)',
   };
 
-  const subject = `[Kova CI Autopilot] ${run.repoSlug} #${run.runNumber} — ${milestoneTitle[milestone]}`;
+  const subject = `[CI Autopilot] ${run.repoSlug} #${run.runNumber} — ${milestoneTitle[milestone]}`;
   const failureLines =
     run.failures.length > 0
       ? run.failures
@@ -808,8 +814,8 @@ export function buildStatusEmailSummary(
     : 'AI Repair: Not yet executed.';
 
   const body = [
-    `Agent Kova CI Autopilot Status Update`,
-    `=====================================`,
+    `CI Autopilot Status Update`,
+    `==========================`,
     `Milestone: ${milestoneTitle[milestone]}`,
     `Repository: ${run.repoSlug} (${run.branch} @ ${run.commitSha.slice(0, 8)})`,
     `Workflow: ${run.workflowName} (#${run.runNumber})`,
@@ -822,7 +828,7 @@ export function buildStatusEmailSummary(
     fixLines,
     '',
     run.htmlUrl ? `GitHub Actions Run: ${run.htmlUrl}` : '',
-    `Sent automatically by Agent Kova while running in the cloud (no laptop required).`,
+    `Sent automatically by CI Autopilot while running in the cloud (no laptop required).`,
   ]
     .filter((line) => line !== undefined)
     .join('\n');
@@ -879,8 +885,8 @@ export function sanitizeCiRepo(
   input: Partial<CiMonitoredRepo>,
   fallbackEmail = '',
 ): CiMonitoredRepo {
-  const parsedSlug = parseGitHubRepoSlug(input.repoSlug || 'office-org/b4igo');
-  const repoSlug = parsedSlug.ok ? parsedSlug.slug : 'office-org/b4igo';
+  const parsedSlug = parseGitHubRepoSlug(input.repoSlug || 'your-org/your-repo');
+  const repoSlug = parsedSlug.ok ? parsedSlug.slug : 'your-org/your-repo';
   const parsedWf = validateWorkflowFilename(input.workflowFile || 'e2e-regression.yml');
   const workflowFile = parsedWf.ok ? parsedWf.filename : 'e2e-regression.yml';
   const parsedBranch = validateBranchName(input.defaultBranch || 'main');
@@ -895,19 +901,19 @@ export function sanitizeCiRepo(
     input.deliveryMode && validModes.includes(input.deliveryMode) ? input.deliveryMode : 'draft_pr';
 
   return {
-    id: (input.id || 'repo_b4igo').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'repo_b4igo',
+    id: (input.id || 'repo_primary').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'repo_primary',
     repoSlug: repoSlug.slice(0, CI_BLUEPRINT_LIMITS.REPO_SLUG_MAX),
-    displayName: (input.displayName?.trim() || repoSlug.split('/')[1] || 'b4igo').slice(
+    displayName: (input.displayName?.trim() || repoSlug.split('/')[1] || 'your-repo').slice(
       0,
       CI_BLUEPRINT_LIMITS.DISPLAY_NAME_MAX,
     ),
     defaultBranch,
     workflowFile,
-    workflowName: (input.workflowName?.trim() || 'b4igo Full E2E & API Regression').slice(
+    workflowName: (input.workflowName?.trim() || 'Full E2E & API Regression').slice(
       0,
       CI_BLUEPRINT_LIMITS.WORKFLOW_NAME_MAX,
     ),
-    scheduleLabel: (input.scheduleLabel?.trim() || 'Nightly 11:00 PM IST (Cloud)').slice(
+    scheduleLabel: (input.scheduleLabel?.trim() || 'Nightly 11:00 PM UTC').slice(
       0,
       CI_BLUEPRINT_LIMITS.SCHEDULE_LABEL_MAX,
     ),
@@ -926,23 +932,23 @@ export function sanitizeCiRepo(
   };
 }
 
-export const SAMPLE_B4IGO_FAILED_LOG = `
-1) [chromium] › e2e/checkout/booking-confirm.spec.ts:84:7 › b4igo Booking Checkout › submits booking with GST invoice
-  Error: locator('[data-testid="confirm-booking-btn"]') waiting for locator to be visible — strict mode violation / element not found after CTA refactor
-    at e2e/checkout/booking-confirm.spec.ts:84:32
-    at async runCheckoutFlow (e2e/helpers/booking.ts:41:5)
+export const SAMPLE_CI_FAILED_LOG = `
+1) [chromium] › e2e/checkout/order-confirm.spec.ts:84:7 › Order Checkout › submits order with invoice
+  Error: locator('[data-testid="confirm-order-btn"]') waiting for locator to be visible — strict mode violation / element not found after CTA refactor
+    at e2e/checkout/order-confirm.spec.ts:84:32
+    at async runCheckoutFlow (e2e/helpers/checkout.ts:41:5)
 
-2) [chromium] › e2e/search/hotel-availability.spec.ts:119:5 › Hotel Search › loads partner rates under load
+2) [chromium] › e2e/search/catalog-availability.spec.ts:119:5 › Catalog Search › loads partner inventory under load
   TimeoutError: page.waitForResponse: Timeout 30000ms exceeded while waiting for navigation response /api/v2/availability (503 Service Unavailable)
-    at e2e/search/hotel-availability.spec.ts:119:18
+    at e2e/search/catalog-availability.spec.ts:119:18
 
 FAIL src/services/pricing/taxCalculator.test.ts
-  ● TaxCalculator › calculates rounded GST split for corporate multi-room bookings
-    AssertionError: Expected status 200 and payload.cgstTotal to equal 450.50, Received 450.49
+  ● TaxCalculator › calculates rounded tax split for multi-item orders
+    AssertionError: Expected status 200 and payload.taxTotal to equal 450.50, Received 450.49
       at Object.<anonymous> (src/services/pricing/taxCalculator.test.ts:62:24)
 `;
 
-export function buildSimulatedB4igoFailureRun(
+export function buildSimulatedCiFailureRun(
   repo: CiMonitoredRepo,
   runNumber = 418,
 ): CiWorkflowRun {
@@ -950,7 +956,7 @@ export function buildSimulatedB4igoFailureRun(
   const durationSec = 6480; // 1h 48m
   const startedAt = new Date(now - durationSec * 1000).toISOString();
   const completedAt = new Date(now).toISOString();
-  const failures = parseCiFailureLogs(SAMPLE_B4IGO_FAILED_LOG);
+  const failures = parseCiFailureLogs(SAMPLE_CI_FAILED_LOG);
 
   return {
     id: `run_sim_${runNumber}_${now.toString(36)}`,
@@ -962,7 +968,7 @@ export function buildSimulatedB4igoFailureRun(
     workflowFile: repo.workflowFile,
     branch: repo.defaultBranch,
     commitSha: 'a4f9c21e7b8d3012',
-    commitMessage: 'refactor(checkout): rename primary booking submit button and adjust tax rounding',
+    commitMessage: 'refactor(checkout): rename primary order submit button and adjust tax rounding',
     triggerSource: 'simulation',
     status: 'analyzing',
     durationSec,
@@ -975,7 +981,7 @@ export function buildSimulatedB4igoFailureRun(
     jobs: [
       {
         id: 'job_unit',
-        name: 'Unit & Tax Calculation Suite',
+        name: 'Unit & Pricing Calculation Suite',
         status: 'completed',
         conclusion: 'failure',
         durationSec: 610,
@@ -983,7 +989,7 @@ export function buildSimulatedB4igoFailureRun(
       },
       {
         id: 'job_api',
-        name: 'API Integration & Partner Contracts',
+        name: 'API Integration & Service Contracts',
         status: 'completed',
         conclusion: 'success',
         durationSec: 1840,
@@ -995,7 +1001,7 @@ export function buildSimulatedB4igoFailureRun(
         status: 'completed',
         conclusion: 'failure',
         durationSec: 6480,
-        failedSteps: ['Shard 3: Checkout & GST Flow', 'Shard 5: Partner Search Timeout'],
+        failedSteps: ['Shard 3: Checkout & Invoice Flow', 'Shard 5: Catalog Search Timeout'],
       },
     ],
     failures,
@@ -1004,7 +1010,7 @@ export function buildSimulatedB4igoFailureRun(
         id: `notif_trig_${now.toString(36)}`,
         milestone: 'triggered',
         channel: 'dashboard',
-        target: repo.notifyEmail || 'Kova Dashboard',
+        target: repo.notifyEmail || 'CI Autopilot Dashboard',
         status: 'simulated',
         summary: `Triggered ${repo.workflowName} #${runNumber} on ${repo.defaultBranch} (cloud monitoring active).`,
         timestamp: startedAt,
@@ -1013,9 +1019,9 @@ export function buildSimulatedB4igoFailureRun(
         id: `notif_cap_${now.toString(36)}`,
         milestone: 'failures_captured',
         channel: repo.notifyEmail ? 'email' : 'dashboard',
-        target: repo.notifyEmail || 'Kova Dashboard',
+        target: repo.notifyEmail || 'CI Autopilot Dashboard',
         status: 'simulated',
-        summary: `Run finished after 1h 48m while laptop was idle. Captured ${failures.length} failures (1 flaky timeout, 1 UI selector regression, 1 GST rounding bug).`,
+        summary: `Run finished after 1h 48m while laptop was idle. Captured ${failures.length} failures (1 flaky timeout, 1 UI selector regression, 1 tax rounding bug).`,
         timestamp: completedAt,
       },
     ],
@@ -1029,7 +1035,7 @@ export function buildSimulatedFixAttempt(
 ): CiFixAttempt {
   const now = new Date();
   const t = (offsetSec: number) => new Date(now.getTime() + offsetSec * 1000).toISOString();
-  const branchName = `kova-autofix/run-${run.runNumber}`;
+  const branchName = `ci-autofix/run-${run.runNumber}`;
   const prNumber = 240 + (run.runNumber % 50);
 
   return {
@@ -1039,32 +1045,32 @@ export function buildSimulatedFixAttempt(
     interactionId: engine === 'antigravity' ? `ag_${now.getTime().toString(36)}` : undefined,
     category: 'ui_selector',
     rootCauseSummary:
-      'Commit a4f9c21e renamed the checkout CTA test ID to "submit-booking-cta" without updating the Playwright selector in booking-confirm.spec.ts, and taxCalculator.ts rounded CGST/SGST via Math.floor instead of half-up paise rounding.',
+      'Commit a4f9c21e renamed the checkout CTA test ID to "submit-order-cta" without updating the Playwright selector in order-confirm.spec.ts, and taxCalculator.ts rounded line-item tax via Math.floor instead of half-up cent rounding.',
     verificationStatus: 'passed',
     verificationNotes:
-      'Re-ran e2e/checkout/booking-confirm.spec.ts and src/services/pricing/taxCalculator.test.ts: 2/2 passed (0 failures). Partner availability timeout verified green on retry.',
+      'Re-ran e2e/checkout/order-confirm.spec.ts and src/services/pricing/taxCalculator.test.ts: 2/2 passed (0 failures). Catalog availability timeout verified green on retry.',
     branchName,
     prUrl: `https://github.com/${run.repoSlug}/pull/${prNumber}`,
     prNumber,
     patchedFiles: [
       {
-        path: 'e2e/checkout/booking-confirm.spec.ts',
-        summary: 'Updated Playwright booking confirm locator to resilient accessible role/test ID after CTA refactor.',
-        diffPreview: `@@ -81,7 +81,7 @@ test('submits booking with GST invoice', async ({ page }) => {\n   await page.getByLabel('GSTIN').fill('29ABCDE1234F1Z5');\n-  await page.locator('[data-testid="confirm-booking-btn"]').click();\n+  await page.getByRole('button', { name: /Confirm Booking/i }).click();\n   await expect(page.getByText('Booking Confirmed')).toBeVisible();\n });`,
+        path: 'e2e/checkout/order-confirm.spec.ts',
+        summary: 'Updated Playwright order confirm locator to resilient accessible role selector after CTA refactor.',
+        diffPreview: `@@ -81,7 +81,7 @@ test('submits order with invoice', async ({ page }) => {\n   await page.getByLabel('Tax ID').fill('TAX-904218');\n-  await page.locator('[data-testid="confirm-order-btn"]').click();\n+  await page.getByRole('button', { name: /Confirm Order/i }).click();\n   await expect(page.getByText('Order Confirmed')).toBeVisible();\n });`,
       },
       {
         path: 'src/services/pricing/taxCalculator.ts',
-        summary: 'Fixed half-up paise rounding in splitGstAmount() so multi-room CGST/SGST totals match invoice contract.',
-        diffPreview: `@@ -24,7 +24,7 @@ export function splitGstAmount(taxablePaise: number, ratePct: number) {\n   const totalTax = Math.round((taxablePaise * ratePct) / 100);\n-  const cgst = Math.floor(totalTax / 2) / 100;\n+  const cgst = Math.round(totalTax / 2) / 100;\n   const sgst = Number(((totalTax - Math.round(totalTax / 2)) / 100).toFixed(2));\n   return { cgstTotal: cgst, sgstTotal: sgst };\n }`,
+        summary: 'Fixed half-up cent rounding in splitTaxAmount() so multi-item tax totals match the invoice contract.',
+        diffPreview: `@@ -24,7 +24,7 @@ export function splitTaxAmount(taxableCents: number, ratePct: number) {\n   const totalTax = Math.round((taxableCents * ratePct) / 100);\n-  const primaryTax = Math.floor(totalTax / 2) / 100;\n+  const primaryTax = Math.round(totalTax / 2) / 100;\n   const secondaryTax = Number(((totalTax - Math.round(totalTax / 2)) / 100).toFixed(2));\n   return { taxTotal: Number((primaryTax + secondaryTax).toFixed(2)) };\n }`,
       },
     ],
     proofSteps: [
       {
         id: 'step_1',
         kind: 'thought',
-        title: 'Triaged 3 captured failures from 1h 48m b4igo run',
+        title: 'Triaged 3 captured failures from 1h 48m CI run',
         detail:
-          'Separated transient 503 partner timeout (flaky) from deterministic selector failure in booking-confirm.spec.ts and rounding bug in taxCalculator.ts.',
+          'Separated transient 503 catalog timeout (flaky) from deterministic selector failure in order-confirm.spec.ts and rounding bug in taxCalculator.ts.',
         timestamp: t(1),
         status: 'completed',
       },
@@ -1073,7 +1079,7 @@ export function buildSimulatedFixAttempt(
         kind: 'tool',
         title: 'Inspected recent commit diff a4f9c21e & failing test files',
         detail:
-          'Matched recent CTA rename in CheckoutFooter.tsx against failing Playwright locator and audited splitGstAmount() arithmetic.',
+          'Matched recent CTA rename in CheckoutFooter.tsx against failing Playwright locator and audited splitTaxAmount() arithmetic.',
         timestamp: t(4),
         status: 'completed',
       },
@@ -1081,7 +1087,7 @@ export function buildSimulatedFixAttempt(
         id: 'step_3',
         kind: 'patch',
         title: `Generated minimal patch via ${CI_ENGINE_META[engine].shortLabel} (${modelName || CI_ENGINE_META[engine].defaultModel})`,
-        detail: 'Patched 2 files (e2e/checkout/booking-confirm.spec.ts, src/services/pricing/taxCalculator.ts) with zero unrelated edits.',
+        detail: 'Patched 2 files (e2e/checkout/order-confirm.spec.ts, src/services/pricing/taxCalculator.ts) with zero unrelated edits.',
         timestamp: t(9),
         status: 'completed',
       },

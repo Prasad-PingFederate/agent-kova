@@ -3378,7 +3378,7 @@ export function createApiApp(): express.Express {
         workflowFile: triggered.workflowFile,
         branch: triggered.branch,
         commitSha: 'queued',
-        commitMessage: 'Triggered via Agent Kova CI Autopilot',
+        commitMessage: 'Triggered via CI Autopilot',
         triggerSource: 'manual',
         status: 'queued',
         durationSec: 0,
@@ -3409,7 +3409,7 @@ export function createApiApp(): express.Express {
         workflowFile?: string;
       };
       const runs = await syncGitHubWorkflowRuns({
-        repoId: String(body.repoId || 'repo_b4igo'),
+        repoId: String(body.repoId || 'repo_primary'),
         repoSlug: String(body.repoSlug ?? ''),
         workflowFile: body.workflowFile,
       });
@@ -3531,13 +3531,16 @@ export function createApiApp(): express.Express {
     if (!secret) {
       res.status(503).json({
         error:
-          'CI_WEBHOOK_SECRET is not configured on the server. Add CI_WEBHOOK_SECRET in Settings > Secrets and matching KOVA_CI_WEBHOOK_SECRET in GitHub Actions.',
+          'CI_WEBHOOK_SECRET is not configured on the server. Add CI_WEBHOOK_SECRET in server environment variables and matching CI_AUTOPILOT_WEBHOOK_SECRET in GitHub Actions.',
       });
       return;
     }
     const rawBody =
       (req as express.Request & { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});
-    const sigHeader = req.header('x-kova-signature-256') || req.header('x-hub-signature-256');
+    const sigHeader =
+      req.header('x-ci-autopilot-signature-256') ||
+      req.header('x-kova-signature-256') ||
+      req.header('x-hub-signature-256');
     if (!verifyCiWebhookSignature(rawBody, sigHeader, secret)) {
       recordSecurityAuditEvent({
         event: 'ci_webhook_invalid_signature',

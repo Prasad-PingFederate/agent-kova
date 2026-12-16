@@ -5,8 +5,8 @@ import type { AddressInfo } from 'node:net';
 import { createApiApp } from './app.ts';
 import { clearBufferedCiRunsForTest } from './ciAutopilotRunner.ts';
 import {
-  buildSimulatedB4igoFailureRun,
-  SAMPLE_B4IGO_FAILED_LOG,
+  buildSimulatedCiFailureRun,
+  SAMPLE_CI_FAILED_LOG,
   sanitizeCiRepo,
 } from '../src/lib/ciAutopilotEngine.ts';
 
@@ -54,34 +54,34 @@ test('POST /api/ci-autopilot/webhook/github fails closed without CI_WEBHOOK_SECR
     const unsetRes = await fetch(`${baseUrl}/api/ci-autopilot/webhook/github`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ repoSlug: 'office-org/b4igo' }),
+      body: JSON.stringify({ repoSlug: 'your-org/web-app' }),
     });
     assert.equal(unsetRes.status, 503);
 
     // 2. Reject invalid HMAC signature
-    process.env.CI_WEBHOOK_SECRET = 'test-kova-ci-secret-2026';
-    const badPayload = JSON.stringify({ repoSlug: 'office-org/b4igo', branch: 'main' });
+    process.env.CI_WEBHOOK_SECRET = 'test-ci-autopilot-secret-2026';
+    const badPayload = JSON.stringify({ repoSlug: 'your-org/web-app', branch: 'main' });
     const badRes = await fetch(`${baseUrl}/api/ci-autopilot/webhook/github`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Kova-Signature-256': 'sha256=deadbeef',
+        'X-CI-Autopilot-Signature-256': 'sha256=deadbeef',
       },
       body: badPayload,
     });
     assert.equal(badRes.status, 401);
 
-    // 3. Accept valid HMAC signature & capture failures from 2-hour b4igo run
+    // 3. Accept valid HMAC signature & capture failures from 2-hour CI run
     const goodPayload = JSON.stringify({
-      repoSlug: 'office-org/b4igo',
+      repoSlug: 'your-org/web-app',
       githubRunId: 551023,
       runNumber: 512,
-      workflowName: 'b4igo Nightly E2E',
+      workflowName: 'Nightly E2E Suite',
       branch: 'main',
       commitSha: '99ab12cd',
-      commitMessage: 'feat(booking): add GST corporate flow',
+      commitMessage: 'feat(checkout): add multi-item invoice flow',
       conclusion: 'failure',
-      logExcerpt: SAMPLE_B4IGO_FAILED_LOG,
+      logExcerpt: SAMPLE_CI_FAILED_LOG,
     });
     const goodSig =
       'sha256=' +
@@ -91,7 +91,7 @@ test('POST /api/ci-autopilot/webhook/github fails closed without CI_WEBHOOK_SECR
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Kova-Signature-256': goodSig,
+        'X-CI-Autopilot-Signature-256': goodSig,
       },
       body: goodPayload,
     });
@@ -100,12 +100,12 @@ test('POST /api/ci-autopilot/webhook/github fails closed without CI_WEBHOOK_SECR
     assert.equal(goodData.accepted, true);
     assert.equal(goodData.run?.failures.length, 3);
 
-    // 4. Loop prevention ignores kova-autofix/* branches even with valid HMAC
+    // 4. Loop prevention ignores ci-autofix/* branches even with valid HMAC
     const loopPayload = JSON.stringify({
-      repoSlug: 'office-org/b4igo',
-      branch: 'kova-autofix/run-512',
+      repoSlug: 'your-org/web-app',
+      branch: 'ci-autofix/run-512',
       conclusion: 'failure',
-      logExcerpt: SAMPLE_B4IGO_FAILED_LOG,
+      logExcerpt: SAMPLE_CI_FAILED_LOG,
     });
     const loopSig =
       'sha256=' +
@@ -114,7 +114,7 @@ test('POST /api/ci-autopilot/webhook/github fails closed without CI_WEBHOOK_SECR
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Kova-Signature-256': loopSig,
+        'X-CI-Autopilot-Signature-256': loopSig,
       },
       body: loopPayload,
     });
@@ -127,10 +127,10 @@ test('POST /api/ci-autopilot/webhook/github fails closed without CI_WEBHOOK_SECR
   else process.env.CI_WEBHOOK_SECRET = prevSecret;
 });
 
-test('POST /api/ci-autopilot/heal executes simulated 2h b4igo fix and /notify blocks private SSRF webhooks', async () => {
+test('POST /api/ci-autopilot/heal executes simulated 2h CI fix and /notify blocks private SSRF webhooks', async () => {
   await withServer(async (baseUrl) => {
-    const repo = sanitizeCiRepo({ repoSlug: 'office-org/b4igo', engine: 'local_llm' });
-    const simRun = buildSimulatedB4igoFailureRun(repo, 419);
+    const repo = sanitizeCiRepo({ repoSlug: 'your-org/web-app', engine: 'local_llm' });
+    const simRun = buildSimulatedCiFailureRun(repo, 419);
 
     const healRes = await fetch(`${baseUrl}/api/ci-autopilot/heal`, {
       method: 'POST',
@@ -150,7 +150,7 @@ test('POST /api/ci-autopilot/heal executes simulated 2h b4igo fix and /notify bl
     assert.equal(healed.run.status, 'pr_opened');
     assert.equal(healed.run.fixAttempt?.patchedFiles.length, 2);
     assert.ok((healed.run.fixAttempt?.proofSteps.length ?? 0) >= 5);
-    assert.match(healed.run.fixAttempt?.prUrl ?? '', /github\.com\/office-org\/b4igo\/pull\//);
+    assert.match(healed.run.fixAttempt?.prUrl ?? '', /github\.com\/your-org\/web-app\/pull\//);
 
     // SSRF guard blocks loopback/private Slack webhook URLs
     const notifyRes = await fetch(`${baseUrl}/api/ci-autopilot/notify`, {

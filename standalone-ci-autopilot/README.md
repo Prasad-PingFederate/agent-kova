@@ -1,6 +1,6 @@
-# CI Autopilot — Standalone Agent (office-org/b4igo)
+# CI Autopilot — Standalone Agent
 
-Run CI Autopilot completely independently on your office server, cloud VM, Docker host, or workstation.
+Run CI Autopilot completely independently on your dedicated server, cloud VM, Docker host, or workstation.
 
 ## 1. Authenticate Private Repo Access
 ```bash
@@ -18,7 +18,7 @@ gh auth status
 # Trigger now, wait through the 1.5–2h suite, retry flakes, and auto-open Draft PRs
 npm run trigger
 
-# Or run continuously in Docker / office server
+# Or run continuously in Docker / dedicated server
 docker compose up -d --build
 ```
 

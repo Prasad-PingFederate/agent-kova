@@ -182,7 +182,7 @@ export function StandaloneRepositoriesPanel({
               type="text"
               value={newSlug}
               onChange={(e) => setNewSlug(e.target.value)}
-              placeholder="office-org/b4igo-api"
+              placeholder="your-org/api-service"
               className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
             />
           </label>

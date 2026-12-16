@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import {
   buildCompanionHealerWorkflowYaml,
-  buildSimulatedB4igoFailureRun,
+  buildSimulatedCiFailureRun,
   CI_ENGINE_META,
   computeCiAutopilotKpis,
   formatDurationCompact,
@@ -44,10 +44,10 @@ import { CiRunInspector } from './ci/CiRunInspector';
 import { StandaloneRepositoriesPanel } from './ci/StandaloneRepositoriesPanel';
 import { StandaloneRunnerPanel } from './ci/StandaloneRunnerPanel';
 
-const STORAGE_REPOS_KEY = 'ci_autopilot_standalone_repos_v1';
-const STORAGE_ACTIVE_REPO_KEY = 'ci_autopilot_standalone_active_repo_v1';
-const STORAGE_RUNS_KEY = 'kova_ci_autopilot_runs_v1';
-const THEME_STORAGE_KEY = 'kova_theme_v1';
+const STORAGE_REPOS_KEY = 'ci_autopilot_standalone_repos_v2';
+const STORAGE_ACTIVE_REPO_KEY = 'ci_autopilot_standalone_active_repo_v2';
+const STORAGE_RUNS_KEY = 'ci_autopilot_runs_v2';
+const THEME_STORAGE_KEY = 'ci_autopilot_theme_v1';
 
 type StandaloneTab = 'runs' | 'repositories' | 'runner' | 'companion';
 type RunFilterTab = 'all' | 'active' | 'fixed' | 'escalated';
@@ -65,16 +65,16 @@ interface CiServerStatusResponse {
   >;
 }
 
-function defaultB4igoRepo(userEmail = ''): CiMonitoredRepo {
+function defaultStandaloneRepo(userEmail = ''): CiMonitoredRepo {
   return sanitizeCiRepo(
     {
-      id: 'repo_b4igo',
-      repoSlug: 'office-org/b4igo',
-      displayName: 'b4igo',
+      id: 'repo_primary',
+      repoSlug: 'your-org/your-repo',
+      displayName: 'your-repo',
       defaultBranch: 'main',
       workflowFile: 'e2e-regression.yml',
-      workflowName: 'b4igo Full E2E & API Regression',
-      scheduleLabel: 'Nightly 11:00 PM IST',
+      workflowName: 'Full E2E & API Regression',
+      scheduleLabel: 'Nightly 11:00 PM UTC',
       engine: 'auto',
       modelName: 'auto-best-available',
       deliveryMode: 'draft_pr',
@@ -101,7 +101,7 @@ function loadInitialRepos(): CiMonitoredRepo[] {
       // ignore corrupted storage
     }
   }
-  return [defaultB4igoRepo()];
+  return [defaultStandaloneRepo()];
 }
 
 function loadInitialRuns(): CiWorkflowRun[] {
@@ -538,7 +538,7 @@ export function CiAutopilotStandaloneApp() {
 
   const handleSimulate2hRun = () => {
     const nextNum = 418 + runs.length;
-    const sim = buildSimulatedB4igoFailureRun(activeRepo, nextNum);
+    const sim = buildSimulatedCiFailureRun(activeRepo, nextNum);
     upsertRun(sim);
     setActiveTab('runs');
     setFilterTab('all');
@@ -1058,7 +1058,7 @@ export function CiAutopilotStandaloneApp() {
                   Sleep-Proof GitHub Actions Companion Workflow
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 max-w-2xl">
-                  Commit <code className="font-mono">.github/workflows/kova-ci-healer.yml</code> to{' '}
+                  Commit <code className="font-mono">.github/workflows/ci-autopilot-healer.yml</code> to{' '}
                   <code className="font-mono">{activeRepo.repoSlug}</code>. GitHub wakes this workflow automatically after your 1.5–2h test suite finishes—even when your laptop is shut down—and sends a signed HMAC-SHA256 alert to CI Autopilot.
                 </p>
               </div>
@@ -1082,7 +1082,7 @@ export function CiAutopilotStandaloneApp() {
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');
                     a.href = url;
-                    a.download = 'kova-ci-healer.yml';
+                    a.download = 'ci-autopilot-healer.yml';
                     a.click();
                     URL.revokeObjectURL(url);
                   }}
@@ -1140,7 +1140,7 @@ export function CiAutopilotStandaloneApp() {
               href="/"
               className="hover:text-slate-900 dark:hover:text-slate-200 hover:underline underline-offset-2"
             >
-              Back to Agent Kova
+              Main Workspace
             </a>
           </div>
         </div>

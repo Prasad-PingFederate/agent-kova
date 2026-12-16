@@ -43,7 +43,7 @@ export function CompanionYamlModal({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'kova-ci-healer.yml';
+    a.download = 'ci-autopilot-healer.yml';
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -65,7 +65,7 @@ export function CompanionYamlModal({
               Sleep-Proof GitHub Companion Workflow
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Commit to <code className="font-mono">.github/workflows/kova-ci-healer.yml</code> in{' '}
+              Commit to <code className="font-mono">.github/workflows/ci-autopilot-healer.yml</code> in{' '}
               <code className="font-mono">{repo.repoSlug}</code> · Engine:{' '}
               {CI_ENGINE_META[repo.engine].shortLabel}
             </p>
@@ -94,12 +94,12 @@ export function CompanionYamlModal({
               </li>
               <li>
                 In GitHub Repository Settings → Secrets and variables → Actions, add{' '}
-                <code className="font-mono">KOVA_CI_WEBHOOK_SECRET</code> matching your Kova server{' '}
+                <code className="font-mono">CI_AUTOPILOT_WEBHOOK_SECRET</code> matching your server{' '}
                 <code className="font-mono">CI_WEBHOOK_SECRET</code> (plus{' '}
                 <code className="font-mono">ANTHROPIC_API_KEY</code> if running Claude Code CLI directly inside GitHub runners).
               </li>
               <li>
-                Loop-prevention ignores <code className="font-mono">kova-autofix/*</code> branches so fixes never trigger recursive runs.
+                Loop-prevention ignores <code className="font-mono">ci-autofix/*</code> branches so fixes never trigger recursive runs.
               </li>
             </ol>
           </div>
@@ -126,7 +126,7 @@ export function CompanionYamlModal({
           <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
             <div className="flex items-center justify-between gap-2 px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
               <span className="font-mono text-xs text-slate-700 dark:text-slate-300">
-                .github/workflows/kova-ci-healer.yml
+                .github/workflows/ci-autopilot-healer.yml
               </span>
               <div className="flex items-center gap-2">
                 <button
