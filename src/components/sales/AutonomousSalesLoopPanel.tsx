@@ -36,6 +36,7 @@ import {
 import { getFirebaseIdToken } from '../../lib/firebase';
 import type { GmailMessageSummary } from '../../lib/googleWorkspace';
 import type { SalesLead, SalesOfferProfile } from '../../lib/types';
+import { DetailHint } from './DetailHint';
 
 const AUTO_LOOP_CONFIG_KEY = 'kova_autonomous_sales_loop_config_v1';
 const AUTO_LOOP_HISTORY_KEY = 'kova_autonomous_sales_loop_history_v1';
@@ -606,25 +607,24 @@ export function AutonomousSalesLoopPanel({
   return (
     <div className="max-w-5xl space-y-5">
       {/* Section 1: 4-Stage Closed-Loop Autonomous Sales Architecture */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Bot className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
-              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                100% Autonomous Closed-Loop Sales Agent
-              </h2>
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
-              End-to-end revenue workflow: discovers target brands, sends outbound &amp; Day-3/Day-7 follow-ups, reads incoming D2C/B2B replies via Zoho Mail IMAP, Brevo Inbound Webhook, or Gmail, extracts product links, coupon codes &amp; commission terms, suppresses opt-outs, and sends contextual closing replies automatically.
-            </p>
+      <div className="rounded-xl border border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B] p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Bot className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
+            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 inline-flex items-center gap-1">
+              <span>Autonomous Closed-Loop Sales Agent</span>
+              <DetailHint
+                title="End-to-End Closed-Loop Workflow"
+                detail="Discovers target brands, sends outbound & Day-3/Day-7 follow-ups, reads incoming D2C/B2B replies via Zoho Mail IMAP, Brevo Webhook, or Gmail, extracts product links, coupons & commissions, suppresses opt-outs, and drafts or sends closing replies automatically."
+              />
+            </h2>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {onOpenCustomMailModal && (
               <button
                 type="button"
                 onClick={onOpenCustomMailModal}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-white/[0.12] hover:bg-zinc-50 dark:hover:bg-white/[0.06] rounded-lg cursor-pointer whitespace-nowrap"
               >
                 <Mail className="w-3.5 h-3.5" aria-hidden="true" />
                 DNS &amp; Domain Setup
@@ -635,7 +635,7 @@ export function AutonomousSalesLoopPanel({
               onClick={() => void fetchStatus()}
               disabled={loadingStatus}
               aria-label="Refresh autonomous loop status"
-              className="p-1.5 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
+              className="p-1.5 text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 border border-zinc-200 dark:border-white/[0.1] rounded-lg cursor-pointer"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${loadingStatus ? 'animate-spin' : ''}`}
@@ -651,13 +651,13 @@ export function AutonomousSalesLoopPanel({
             {
               step: '01',
               title: 'Research & Find',
-              detail: 'Discovers D2C brands & crawls verified emails',
+              detail: 'Discovers D2C & B2B brands and crawls verified contact emails.',
               status: `${existingLeads.length} leads in CRM`,
             },
             {
               step: '02',
               title: 'Send & Follow-Up',
-              detail: 'Initial pitch + Day-3 & Day-7 silent nudges',
+              detail: 'Sends initial pitches plus silent Day-3 and Day-7 follow-ups.',
               status: serverStatus?.mailConfigured
                 ? serverStatus.mailProviderLabel
                 : gmailConnected
@@ -667,7 +667,7 @@ export function AutonomousSalesLoopPanel({
             {
               step: '03',
               title: 'Receive Replies',
-              detail: 'Zoho IMAP, Brevo Inbound Webhook, or Gmail',
+              detail: 'Reads replies from Zoho IMAP, Brevo Inbound Webhook, or Gmail.',
               status: serverStatus?.imapConfigured
                 ? `IMAP active (${serverStatus.imapHostLabel})`
                 : serverStatus?.brevoWebhookSecretConfigured
@@ -679,7 +679,7 @@ export function AutonomousSalesLoopPanel({
             {
               step: '04',
               title: 'Extract & Close',
-              detail: 'Pulls SKU links, coupons, referrals & replies',
+              detail: 'Extracts SKU links, coupons, commissions, referrals & replies.',
               status:
                 config.mode === 'full_autopilot'
                   ? 'Full Autopilot Send'
@@ -688,21 +688,19 @@ export function AutonomousSalesLoopPanel({
           ].map((stage) => (
             <div
               key={stage.step}
-              className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F19] p-3 space-y-1"
+              className="rounded-lg border border-zinc-200/80 dark:border-white/[0.08] bg-zinc-50/70 dark:bg-[#111114] p-3 space-y-1"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-mono font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
                   STEP {stage.step}
                 </span>
-                <ArrowRight className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                <ArrowRight className="w-3 h-3 text-zinc-400" aria-hidden="true" />
               </div>
-              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                {stage.title}
+              <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 inline-flex items-center gap-0.5">
+                <span>{stage.title}</span>
+                <DetailHint title={`Step ${stage.step}: ${stage.title}`} detail={stage.detail} />
               </div>
-              <div className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">
-                {stage.detail}
-              </div>
-              <div className="pt-1 text-[11px] font-mono text-slate-700 dark:text-slate-300 truncate">
+              <div className="pt-0.5 text-[11px] font-mono text-zinc-600 dark:text-zinc-400 truncate">
                 {stage.status}
               </div>
             </div>
@@ -826,20 +824,28 @@ export function AutonomousSalesLoopPanel({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
             <label className="block space-y-1">
-              <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                Cal.com / Demo Booking Link (included when prospect asks for a call)
+              <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
+                <span>Demo Booking Link</span>
+                <DetailHint
+                  title="Cal.com / Calendly Link"
+                  detail="Automatically included in AI replies whenever a prospect asks to schedule a call or demo."
+                />
               </span>
               <input
                 type="url"
                 value={config.bookingLink}
                 onChange={(e) => setConfig((prev) => ({ ...prev, bookingLink: e.target.value }))}
                 placeholder="https://cal.com/your-name/15min"
-                className="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                className="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-zinc-300 dark:border-white/[0.1] bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
               />
             </label>
             <label className="block space-y-1">
-              <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                Hot-Deal Alert Webhook (Optional — Slack / Activepieces / n8n HTTPS URL)
+              <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
+                <span>Hot-Deal Alert Webhook</span>
+                <DetailHint
+                  title="Optional Webhook URL"
+                  detail="Paste an HTTPS Slack, Activepieces, or n8n webhook URL to receive instant notifications when high-intent leads reply."
+                />
               </span>
               <input
                 type="url"
@@ -848,7 +854,7 @@ export function AutonomousSalesLoopPanel({
                   setConfig((prev) => ({ ...prev, alertWebhookUrl: e.target.value }))
                 }
                 placeholder="https://hooks.slack.com/services/..."
-                className="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                className="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-zinc-300 dark:border-white/[0.1] bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
               />
             </label>
           </div>

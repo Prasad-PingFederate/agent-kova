@@ -111,6 +111,13 @@ import {
   saveGrowthProfileToCloud,
 } from '../lib/firebase';
 
+import { DetailHint } from './sales/DetailHint';
+import {
+  getSalesTabMeta,
+  SALES_WORKFLOW_STAGES,
+  type SalesWorkspaceTabId,
+} from '../lib/salesWorkflowNav';
+
 const SALES_OFFER_KEY = 'kova_sales_offer_v2';
 const SALES_LEADS_KEY = 'kova_sales_leads_v2';
 const SALES_STANDALONE_CALLS_KEY = 'kova_sales_voice_logs_v1';
@@ -136,18 +143,7 @@ interface SalesAgentViewProps {
   onSendToWorkspace?: (prompt: string, contextBrief: string) => void;
 }
 
-type WorkspaceTab =
-  | 'growth_sales'
-  | 'market_research'
-  | 'research'
-  | 'outreach'
-  | 'autopilot'
-  | 'crm_crew'
-  | 'channels_ops'
-  | 'voice'
-  | 'closing'
-  | 'replies'
-  | 'offer';
+type WorkspaceTab = SalesWorkspaceTabId;
 type OutreachTone = 'consultative' | 'direct' | 'executive' | 'friendly';
 
 function loadStoredStandaloneCallLogs(): SalesVoiceCallLog[] {
@@ -1759,11 +1755,11 @@ export function SalesAgentView({
     selectedLead?.outreachSequence.find((t) => t.id === selectedTouchId) ?? null;
 
   return (
-    <div className="h-full flex flex-col lg:flex-row min-h-0 bg-[#F8F9FA] dark:bg-[#0B0F19]">
+    <div className="h-full flex flex-col lg:flex-row min-h-0 bg-[#FAFAFA] dark:bg-[#111114]">
       {/* Left Rail: Pipeline Metrics, Company/Email Discovery, Lead Queue */}
-      <aside className="w-full lg:w-[348px] shrink-0 flex flex-col min-h-0 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]">
+      <aside className="w-full lg:w-[340px] shrink-0 flex flex-col min-h-0 border-b lg:border-b-0 lg:border-r border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B]">
         {/* Tabular KPI Strip */}
-        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 grid grid-cols-4 gap-2 text-center">
+        <div className="px-4 py-3 border-b border-zinc-200/80 dark:border-white/[0.08] grid grid-cols-4 gap-2 text-center">
           <div className="py-1">
             <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
               {metrics.total}
@@ -1820,29 +1816,36 @@ export function SalesAgentView({
         )}
 
         {/* Discovery Controls */}
-        <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 space-y-3">
+        <div className="p-3.5 border-b border-zinc-200/80 dark:border-white/[0.08] space-y-3">
           <div className="space-y-1.5">
-            <label
-              htmlFor="sales-industry-select"
-              className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-300"
-            >
-              <span>Target Industry Playbook</span>
+            <div className="flex items-center justify-between text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              <label htmlFor="sales-industry-select" className="inline-flex items-center gap-0.5">
+                <span>Industry Playbook</span>
+                <DetailHint
+                  title="Target Industry Playbook"
+                  detail={
+                    activeIndustry.id !== 'any'
+                      ? `Target buyers: ${activeIndustry.targetPersonas}. Pick an industry or choose Custom to search any business niche.`
+                      : 'Choose an industry preset or keep Custom to search for companies and crawl verified contact emails.'
+                  }
+                />
+              </label>
               <select
                 aria-label="Number of leads to discover"
                 value={prospectCount}
                 onChange={(e) => setProspectCount(Number(e.target.value))}
-                className="text-[11px] font-mono bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded px-1.5 py-0.5 text-slate-700 dark:text-slate-200"
+                className="text-[11px] font-mono bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-white/[0.1] rounded px-1.5 py-0.5 text-zinc-700 dark:text-zinc-200"
               >
                 <option value={3}>3 leads</option>
                 <option value={5}>5 leads</option>
                 <option value={8}>8 leads</option>
               </select>
-            </label>
+            </div>
             <select
               id="sales-industry-select"
               value={selectedIndustryId}
               onChange={(e) => handleSelectIndustry(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+              className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-white/[0.1] bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
             >
               {INDUSTRY_SALES_PLAYBOOKS.map((ind) => (
                 <option key={ind.id} value={ind.id}>
@@ -1850,11 +1853,6 @@ export function SalesAgentView({
                 </option>
               ))}
             </select>
-            {activeIndustry.id !== 'any' && (
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                Buyers: {activeIndustry.targetPersonas}
-              </p>
-            )}
             <div className="flex gap-1.5 pt-0.5">
               <input
                 id="sales-prospect-query"
@@ -1869,7 +1867,7 @@ export function SalesAgentView({
                   }
                 }}
                 placeholder="Describe target businesses, industry & region…"
-                className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-white/[0.1] bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
               />
               <button
                 type="button"
@@ -1890,9 +1888,13 @@ export function SalesAgentView({
           <form onSubmit={(e) => void handleAddCompanyWebsite(e, false)} className="space-y-1.5">
             <label
               htmlFor="sales-direct-url-input"
-              className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+              className="inline-flex items-center gap-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300"
             >
-              Add Company Website (Crawl Emails + Research)
+              <span>Add Company Website</span>
+              <DetailHint
+                title="Crawl Emails + Research"
+                detail="Paste any company URL. Click Add to queue it immediately, or Scan to crawl its public pages for emails and generate a fit brief."
+              />
             </label>
             <div className="flex gap-1.5">
               <input
@@ -1902,14 +1904,14 @@ export function SalesAgentView({
                 value={directUrlInput}
                 onChange={(e) => setDirectUrlInput(e.target.value)}
                 placeholder="https://company.com"
-                className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono rounded-lg border border-zinc-300 dark:border-white/[0.1] bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
               />
               <button
                 type="button"
                 disabled={runningAction !== null || !directUrlInput.trim()}
                 onClick={(e) => void handleAddCompanyWebsite(e, true)}
                 title="Add to pipeline without waiting for research"
-                className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                className="px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-white/[0.1] hover:bg-zinc-100 dark:hover:bg-white/[0.06] disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
               >
                 Add
               </button>
@@ -2045,108 +2047,116 @@ export function SalesAgentView({
 
       {/* Right Main Revenue Workspace */}
       <section className="flex-1 min-w-0 min-h-0 flex flex-col">
-        {/* Clean Workspace Toolbar */}
-        <div className="px-4 sm:px-5 py-2.5 border-b border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        {/* Ordered Funnel Workflow Toolbar */}
+        <div className="px-4 sm:px-5 py-2.5 border-b border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B] space-y-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs text-zinc-700 dark:text-zinc-200">
+              <span className="font-mono text-[11px] font-semibold text-zinc-400 dark:text-zinc-500">
+                {String(getSalesTabMeta(activeTab).step).padStart(2, '0')}
+              </span>
+              <span className="font-semibold">{getSalesTabMeta(activeTab).label}</span>
+              <DetailHint
+                title={`Step ${getSalesTabMeta(activeTab).step}: ${getSalesTabMeta(activeTab).label}`}
+                detail={getSalesTabMeta(activeTab).detail}
+              />
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <SalesSenderControl
+                mailStatus={mailStatus}
+                mailTransport={mailTransport}
+                gmailConnected={Boolean(googleAccessToken)}
+                userEmail={userEmail}
+                refreshing={refreshingMailStatus}
+                onSelectTransport={setMailTransport}
+                onRefreshStatus={() => fetchMailStatus(true)}
+                onOpenAutopilot={() => setActiveTab('autopilot')}
+                onOpenCustomDomainSetup={() => setCustomDomainModalOpen(true)}
+                onRequestGoogleSignIn={onRequestGoogleSignIn}
+              />
+              {mailStatus?.imapConfigured && (
+                <button
+                  type="button"
+                  disabled={runningAction === 'sync_imap'}
+                  onClick={() => void handleSyncImapReplies()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-white/[0.1] hover:bg-zinc-50 dark:hover:bg-white/[0.06] disabled:opacity-50 rounded-lg whitespace-nowrap cursor-pointer"
+                >
+                  {runningAction === 'sync_imap' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Inbox className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
+                  )}
+                  Sync IMAP
+                </button>
+              )}
+              {googleAccessToken ? (
+                <button
+                  type="button"
+                  disabled={runningAction === 'sync_gmail'}
+                  onClick={() => void handleSyncGmailReplies()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-white/[0.1] hover:bg-zinc-50 dark:hover:bg-white/[0.06] disabled:opacity-50 rounded-lg whitespace-nowrap cursor-pointer"
+                >
+                  {runningAction === 'sync_gmail' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Inbox className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  )}
+                  Sync Gmail
+                </button>
+              ) : (
+                !mailStatus?.configured &&
+                onRequestGoogleSignIn && (
+                  <div className="w-[144px] shrink-0">
+                    <GoogleSignInButton
+                      compact
+                      label="Connect Gmail"
+                      onClick={() => void onRequestGoogleSignIn()}
+                    />
+                  </div>
+                )
+              )}
+            </div>
+          </div>
+
           <div
             role="tablist"
             aria-label="Sales Agent views"
-            className="flex flex-wrap items-center gap-1 p-1 bg-zinc-100 dark:bg-white/[0.05] rounded-lg max-w-full"
+            className="flex flex-wrap items-center gap-y-1.5 gap-x-3 pt-1 border-t border-zinc-100 dark:border-white/[0.06]"
           >
-            {(
-              [
-                { id: 'growth_sales', label: 'Growth & Sales' },
-                { id: 'market_research', label: 'Market Research' },
-                { id: 'autopilot', label: 'Daily Autopilot' },
-                { id: 'crm_crew', label: 'CRM & Crew' },
-                { id: 'channels_ops', label: 'Channels & Ops' },
-                { id: 'research', label: 'Lead Research' },
-                { id: 'outreach', label: 'Email Outreach' },
-                { id: 'voice', label: 'Voice Calls' },
-                { id: 'closing', label: 'Deal Room' },
-                {
-                  id: 'replies',
-                  label:
-                    metrics.replied > 0
-                      ? `Replies & Deals (${metrics.replied})`
-                      : 'Replies & Deals',
-                },
-                { id: 'offer', label: 'My Product' },
-              ] as Array<{ id: WorkspaceTab; label: string }>
-            ).map((tab) => {
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    active
-                      ? 'bg-white dark:bg-[#222229] text-zinc-900 dark:text-zinc-100 shadow-xs'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <SalesSenderControl
-              mailStatus={mailStatus}
-              mailTransport={mailTransport}
-              gmailConnected={Boolean(googleAccessToken)}
-              userEmail={userEmail}
-              refreshing={refreshingMailStatus}
-              onSelectTransport={setMailTransport}
-              onRefreshStatus={() => fetchMailStatus(true)}
-              onOpenAutopilot={() => setActiveTab('autopilot')}
-              onOpenCustomDomainSetup={() => setCustomDomainModalOpen(true)}
-              onRequestGoogleSignIn={onRequestGoogleSignIn}
-            />
-            {mailStatus?.imapConfigured && (
-              <button
-                type="button"
-                disabled={runningAction === 'sync_imap'}
-                onClick={() => void handleSyncImapReplies()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap cursor-pointer"
-              >
-                {runningAction === 'sync_imap' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Inbox className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
-                )}
-                Sync IMAP
-              </button>
-            )}
-            {googleAccessToken ? (
-              <button
-                type="button"
-                disabled={runningAction === 'sync_gmail'}
-                onClick={() => void handleSyncGmailReplies()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap cursor-pointer"
-              >
-                {runningAction === 'sync_gmail' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Inbox className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                )}
-                Sync Gmail Replies
-              </button>
-            ) : (
-              !mailStatus?.configured &&
-              onRequestGoogleSignIn && (
-                <div className="w-[144px] shrink-0">
-                  <GoogleSignInButton
-                    compact
-                    label="Connect Gmail"
-                    onClick={() => void onRequestGoogleSignIn()}
-                  />
+            {SALES_WORKFLOW_STAGES.map((stage) => (
+              <div key={stage.id} className="flex flex-wrap items-center gap-1">
+                <span className="inline-flex items-center gap-0.5 text-[10px] font-medium uppercase tracking-wider text-zinc-400 dark:text-zinc-500 mr-0.5">
+                  <span>{stage.label}</span>
+                  <DetailHint title={stage.label} detail={stage.detail} />
+                </span>
+                <div className="flex flex-wrap items-center gap-0.5 p-0.5 bg-zinc-100 dark:bg-white/[0.04] rounded-lg">
+                  {stage.tabs.map((tab) => {
+                    const active = activeTab === tab.id;
+                    const displayLabel =
+                      tab.id === 'replies' && metrics.replied > 0
+                        ? `${tab.step}. ${tab.label} (${metrics.replied})`
+                        : `${tab.step}. ${tab.label}`;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        title={tab.detail}
+                        onClick={() => setActiveTab(tab.id)}
+                        className={`px-2 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          active
+                            ? 'bg-white dark:bg-[#222229] text-zinc-900 dark:text-zinc-100 shadow-xs'
+                            : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
+                        }`}
+                      >
+                        {displayLabel}
+                      </button>
+                    );
+                  })}
                 </div>
-              )
-            )}
+              </div>
+            ))}
           </div>
         </div>
 
@@ -2226,60 +2236,70 @@ export function SalesAgentView({
 
         {/* Scrollable Workspace Body */}
         <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 space-y-5">
-          {/* Today's Veteran Action Queue */}
+          {/* Today's Priority Sales Actions */}
           {nextActions.length > 0 &&
             activeTab !== 'offer' &&
             activeTab !== 'growth_sales' &&
             activeTab !== 'crm_crew' &&
             activeTab !== 'channels_ops' && (
-            <div className="max-w-5xl rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]">
-              <button
-                type="button"
-                aria-expanded={showActionDesk}
-                onClick={() => setShowActionDesk((v) => !v)}
-                className="w-full px-4 py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer"
-              >
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="font-semibold text-slate-900 dark:text-slate-100">
-                    Today&apos;s Priority Sales Actions
-                  </span>
-                  <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                    ({nextActions.length})
-                  </span>
+            <div className="max-w-5xl rounded-xl border border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B]">
+              <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-1.5 text-xs">
+                  <button
+                    type="button"
+                    aria-expanded={showActionDesk}
+                    onClick={() => setShowActionDesk((v) => !v)}
+                    className="inline-flex items-center gap-1.5 text-left cursor-pointer"
+                  >
+                    <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                      Priority Queue
+                    </span>
+                    <span className="font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
+                      ({nextActions.length})
+                    </span>
+                  </button>
+                  <DetailHint
+                    title="Today's Priority Sales Actions"
+                    detail="Ranked next actions for your pipeline based on verified emails, replies, and deal qualification readiness. Hover any item's * for details."
+                  />
                 </div>
-                {showActionDesk ? (
-                  <ChevronUp className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                ) : (
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                )}
-              </button>
+                <button
+                  type="button"
+                  aria-expanded={showActionDesk}
+                  aria-label={showActionDesk ? 'Collapse priority queue' : 'Expand priority queue'}
+                  onClick={() => setShowActionDesk((v) => !v)}
+                  className="p-0.5 text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
+                >
+                  {showActionDesk ? (
+                    <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
               {showActionDesk && (
-                <div className="border-t border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+                <div className="border-t border-zinc-100 dark:border-white/[0.06] divide-y divide-zinc-100 dark:divide-white/[0.06]">
                   {nextActions.slice(0, 3).map((act) => (
                     <div
                       key={act.id}
-                      className="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                      className="px-4 py-2 flex items-center justify-between gap-3 text-xs"
                     >
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`font-mono text-[10px] font-semibold uppercase ${
-                              act.priority === 'urgent'
-                                ? 'text-red-600 dark:text-red-400'
-                                : act.priority === 'high'
-                                  ? 'text-amber-700 dark:text-amber-400'
-                                  : 'text-slate-500 dark:text-slate-400'
-                            }`}
-                          >
-                            {act.priority}
-                          </span>
-                          <span className="font-medium text-slate-900 dark:text-slate-100 truncate">
-                            {act.title}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                          {act.detail}
-                        </p>
+                      <div className="min-w-0 flex items-center gap-2">
+                        <span
+                          className={`font-mono text-[10px] font-semibold uppercase shrink-0 ${
+                            act.priority === 'urgent'
+                              ? 'text-red-600 dark:text-red-400'
+                              : act.priority === 'high'
+                                ? 'text-amber-700 dark:text-amber-400'
+                                : 'text-zinc-500 dark:text-zinc-400'
+                          }`}
+                        >
+                          {act.priority}
+                        </span>
+                        <span className="font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                          {act.title}
+                        </span>
+                        <DetailHint title={act.title} detail={act.detail} />
                       </div>
                       <button
                         type="button"
@@ -2878,29 +2898,33 @@ export function SalesAgentView({
           )}
 
           {(activeTab === 'research' || activeTab === 'outreach' || activeTab === 'closing') && !selectedLead && (
-            <div className="max-w-2xl mx-auto py-12 text-center space-y-4">
-              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-                Cross-Industry Autonomous Sales Agent
-              </h2>
-              <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Start by telling Kova about your product website, then search for target companies or paste any business URL on the left. Kova crawls real public business emails, researches how your product helps them, sends outreach via your custom domain email or Gmail, reads replies, and drafts closing responses.
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <div className="max-w-xl mx-auto py-14 text-center space-y-4">
+              <div className="inline-flex items-center justify-center gap-1">
+                <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+                  Select or Add a Company Lead
+                </h2>
+                <DetailHint
+                  align="center"
+                  title="How Lead Workflows Start"
+                  detail="Start in Step 1 (My Product) to configure your offer, then search target businesses or paste any company URL on the left to crawl verified emails, draft pitches, and qualify deals."
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
                 <button
                   type="button"
                   onClick={() => setActiveTab('offer')}
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer whitespace-nowrap"
                 >
                   <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-                  1. Set Up My Product &amp; Site
+                  1. My Product Setup
                 </button>
                 <button
                   type="button"
                   onClick={() => directUrlRef.current?.focus()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-white/[0.12] hover:bg-zinc-100 dark:hover:bg-white/[0.06] rounded-lg cursor-pointer whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  2. Add First Company Website
+                  Add Company URL
                 </button>
               </div>
             </div>

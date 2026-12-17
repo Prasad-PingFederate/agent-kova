@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Globe, Loader2, Save, Sparkles } from 'lucide-react';
 import type { SalesOfferProfile } from '../../lib/types';
+import { DetailHint } from './DetailHint';
 
 interface SalesOfferPanelProps {
   offer: SalesOfferProfile;
@@ -30,32 +31,34 @@ export function SalesOfferPanel({
   };
 
   return (
-    <div className="max-w-3xl space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+    <div className="max-w-3xl space-y-5">
+      <div className="flex items-center gap-1">
+        <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
           Your Business, Product &amp; Website
         </h2>
-        <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-          Point the Sales Agent at your own website so every company search, pitch email, and reply accurately explains how your product helps buyers and links back to your site.
-        </p>
+        <DetailHint
+          title="Why Set Up Your Product First"
+          detail="Point the Sales Agent at your own website and value proposition so every company search, pitch email, and closing reply explains how your product helps buyers."
+        />
       </div>
 
       {/* 1-Click Auto-Fill from User's Own Website */}
       <form
         onSubmit={(e) => void handleAnalyze(e)}
-        className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-3"
+        className="p-4 rounded-xl border border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B] space-y-3"
       >
         <div className="flex items-center justify-between gap-2">
           <label
             htmlFor="sales-own-site-url"
-            className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5"
+            className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5"
           >
             <Globe className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
-            Auto-Learn Product &amp; Pricing From Your Website
+            <span>Auto-Learn From Website</span>
+            <DetailHint
+              title="Live Site Analysis"
+              detail="Reads your live public website to extract your product name, pricing model, value proposition, and target audience automatically."
+            />
           </label>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
-            Reads your live public site
-          </span>
         </div>
         <div className="flex flex-col sm:flex-row gap-2">
           <input

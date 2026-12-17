@@ -29,6 +29,7 @@ import {
 import { runLocalWorkflowPrompt } from '../../lib/localLlmClient.ts';
 import { getLocalAuthToken } from '../../lib/llmConfigStore.ts';
 import type { LlmRuntimeConfig, SalesLead, SalesOfferProfile, SalesStage } from '../../lib/types.ts';
+import { DetailHint } from './DetailHint';
 
 interface SalesCrmCrewPanelProps {
   leads: SalesLead[];
@@ -481,15 +482,14 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
       {/* 2. CrewAI + LangGraph Stateful 4-Agent SDR Squad */}
       {subTab === 'crew' && (
         <div className="space-y-4">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                4-Agent Stateful SDR Squad {activeLead ? `· ${activeLead.companyName}` : ''}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Runs ICP Researcher → LangGraph Qualifier → SDR Copywriter → QA Deliverability Critic using Mem0 + Firecrawl intelligence.
-              </p>
-            </div>
+          <div className="rounded-xl border border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B] p-4 flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 inline-flex items-center gap-1">
+              <span>4-Agent Stateful SDR Squad {activeLead ? `· ${activeLead.companyName}` : ''}</span>
+              <DetailHint
+                title="4-Agent SDR Workflow"
+                detail="Runs ICP Researcher → LangGraph Qualifier → SDR Copywriter → QA Deliverability Critic using persisted prospect memory and web crawl intelligence."
+              />
+            </h3>
             <button
               type="button"
               disabled={!activeLead || runningCrew}
@@ -568,14 +568,13 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
             className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Firecrawl Site-to-Markdown Engine
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Converts any public prospect site (plus /about, /pricing, /contact) into clean LLM-ready Markdown, pricing signals, and contact links.
-                </p>
-              </div>
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 inline-flex items-center gap-1">
+                <span>Site-to-Markdown Crawler</span>
+                <DetailHint
+                  title="Deep Website-to-Markdown Engine"
+                  detail="Converts any public prospect site (including /about, /pricing, and /contact) into clean LLM-ready Markdown, pricing signals, and contact links."
+                />
+              </h3>
               <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
                 <input
                   type="checkbox"

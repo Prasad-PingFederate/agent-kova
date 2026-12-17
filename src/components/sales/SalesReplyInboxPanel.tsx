@@ -15,6 +15,7 @@ import { extractSenderEmail, rankGoodDeals } from '../../lib/salesEngine';
 import type { SalesMailStatus } from '../../lib/salesMailEngine';
 import type { SalesLead, SalesReplyIntent, SalesStage } from '../../lib/types';
 import { GoogleSignInButton } from '../GoogleSignInButton';
+import { DetailHint } from './DetailHint';
 
 interface SalesReplyInboxPanelProps {
   leads: SalesLead[];
@@ -151,18 +152,21 @@ export function SalesReplyInboxPanel({
   return (
     <div className="space-y-6">
       {/* Inbox Sync Control Bar (IMAP + Gmail) */}
-      <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Inbox Reply Reader &amp; Deal Qualification Desk
+      <div className="p-4 rounded-xl border border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0 flex items-center gap-1.5">
+          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            Replies &amp; Deal Reader
           </h2>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-            {mailStatus?.imapConfigured
-              ? `Open-source IMAP inbox ready (${mailStatus.imapHostLabel ?? 'TLS'}) — sync prospect replies with zero OAuth approval, or use Gmail.`
-              : gmailConnected
-                ? 'Gmail connected — sync replies from prospects, spot hot deals, and send threaded closing replies.'
-                : 'Sync replies via open-source IMAP (add IMAP_HOST, IMAP_USER, IMAP_PASS in Settings → Secrets) or connect Gmail — or paste any reply below.'}
-          </p>
+          <DetailHint
+            title="How Reply Sync Works"
+            detail={
+              mailStatus?.imapConfigured
+                ? `Open-source IMAP inbox ready (${mailStatus.imapHostLabel ?? 'TLS'}) — sync prospect replies with zero OAuth approval, or use Gmail.`
+                : gmailConnected
+                  ? 'Gmail connected — sync replies from prospects, spot hot deals, and send threaded closing replies.'
+                  : 'Sync replies via open-source IMAP (add IMAP_HOST, IMAP_USER, IMAP_PASS in Settings → Secrets) or connect Gmail — or paste any reply manually below.'
+            }
+          />
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button

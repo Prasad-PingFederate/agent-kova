@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { formatProposalAsMarkdown } from '../../lib/salesEngine';
 import type { SalesLead, SalesOfferProfile, SalesStage } from '../../lib/types';
+import { DetailHint } from './DetailHint';
 
 interface SalesDealRoomPanelProps {
   lead: SalesLead;
@@ -140,17 +141,16 @@ export function SalesDealRoomPanel({
       </div>
 
       {/* SECTION 1: MEDDIC / BANT QUALIFICATION SCORECARD */}
-      <section className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-4">
+      <section className="p-5 rounded-xl border border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B] space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-0.5">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-              <ClipboardCheck className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
-              MEDDIC &amp; BANT Deal Qualification Scorecard
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Audit pain, economic buyer, ROI budget, urgency, champion path, and red flags before investing closing time.
-            </p>
-          </div>
+          <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
+            <ClipboardCheck className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
+            <span>MEDDIC &amp; BANT Deal Qualification</span>
+            <DetailHint
+              title="Deal Qualification Audit"
+              detail="Evaluates buyer pain, economic buyer authority, ROI budget, timeline urgency, internal champion path, and deal red flags before closing."
+            />
+          </h3>
           <button
             type="button"
             disabled={runningAction !== null}

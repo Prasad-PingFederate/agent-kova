@@ -31,6 +31,7 @@ import {
   type ResearchedTargetCompany,
 } from '../../lib/salesResearchEngine';
 import type { LlmRuntimeConfig, SalesLead, SalesOfferProfile } from '../../lib/types';
+import { DetailHint } from './DetailHint';
 
 const RESEARCH_REPORT_STORAGE_KEY = 'kova_sales_complete_research_v1';
 
@@ -597,18 +598,17 @@ export function SalesResearchLabPanel({
   return (
     <div className="max-w-5xl space-y-5">
       {/* Research Setup Card */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Compass className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
-              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                Complete Target Market, Company & All-Email Research Tool
-              </h2>
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
-              Researches your custom product&apos;s highest-converting market segments, discovers real target companies in your chosen geography, crawls their public websites to extract <strong className="text-slate-800 dark:text-slate-200">all verified emails</strong> ranked by decision-maker role, and drafts tailored outreach in one workflow.
-            </p>
+      <div className="rounded-xl border border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B] p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Compass className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
+            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 inline-flex items-center gap-1">
+              <span>Market &amp; Email Research</span>
+              <DetailHint
+                title="Target Market & All-Email Research"
+                detail="Researches your product's highest-converting segments, discovers real target companies in your chosen geography, crawls public websites to extract all verified decision-maker emails, and drafts tailored outreach."
+              />
+            </h2>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {(hasRealUserOfferName || Boolean(offer.productUrl?.trim()) || hasRealUserIcp) && (
@@ -644,33 +644,40 @@ export function SalesResearchLabPanel({
 
         {/* Preset Strategy Selectors */}
         <div className="space-y-1.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            Quick-Start Market Templates (Or Type Any Custom Product Below)
+          <div className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+            <span>Market Templates</span>
+            <DetailHint
+              title="Quick-Start Market Templates"
+              detail="Pick a market template to pre-fill your search parameters, or customize your brand, geography, and search brief below."
+            />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {activePresetList.map((preset) => {
               const selected = activePresetId === preset.id;
               return (
-                <button
+                <div
                   key={preset.id}
-                  type="button"
-                  onClick={() => {
-                    setActivePresetId(preset.id);
-                    setNicheQuery(preset.nicheQuery);
-                    setGeography(preset.geography);
-                    setTargetCount(preset.targetCount);
-                  }}
-                  className={`text-left px-3 py-2 rounded-lg border text-xs transition-colors cursor-pointer ${
+                  className={`px-3 py-2 rounded-lg border text-xs transition-colors flex items-center justify-between gap-2 ${
                     selected
-                      ? 'border-[#1D4ED8] dark:border-[#60A5FA] bg-blue-50/70 dark:bg-blue-950/30 text-slate-900 dark:text-slate-100'
-                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-700 dark:text-slate-300'
+                      ? 'border-[#1D4ED8] dark:border-[#60A5FA] bg-blue-50/70 dark:bg-blue-950/30 text-zinc-900 dark:text-zinc-100'
+                      : 'border-zinc-200 dark:border-white/[0.08] hover:border-zinc-300 dark:hover:border-white/[0.16] text-zinc-700 dark:text-zinc-300'
                   }`}
                 >
-                  <div className="font-semibold truncate">{preset.label}</div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 mt-0.5">
-                    {preset.description}
-                  </div>
-                </button>
+                  <button
+                    type="button"
+                    title={preset.description}
+                    onClick={() => {
+                      setActivePresetId(preset.id);
+                      setNicheQuery(preset.nicheQuery);
+                      setGeography(preset.geography);
+                      setTargetCount(preset.targetCount);
+                    }}
+                    className="flex-1 min-w-0 text-left font-semibold truncate cursor-pointer"
+                  >
+                    {preset.label}
+                  </button>
+                  <DetailHint title={preset.label} detail={preset.description} align="right" />
+                </div>
               );
             })}
           </div>

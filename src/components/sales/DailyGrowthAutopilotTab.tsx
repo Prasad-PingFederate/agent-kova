@@ -22,6 +22,7 @@ import {
   type GrowthDailyRunRecord,
   type GrowthMailDeliveryMode,
 } from '../../lib/growthAutomationEngine.ts';
+import { DetailHint } from './DetailHint';
 
 interface ServerGrowthStatus {
   mailConfigured: boolean;
@@ -111,28 +112,27 @@ export const DailyGrowthAutopilotTab: React.FC<DailyGrowthAutopilotTabProps> = (
   return (
     <div className="space-y-4">
       {/* Top Status & Primary Actions Bar */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1 min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <CalendarClock className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400 shrink-0" aria-hidden="true" />
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Multi-User Daily Growth Autopilot
-              </h3>
-              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-              <span
-                className={`font-mono text-[11px] font-semibold uppercase ${
-                  profile.dailyAutomationEnabled
-                    ? 'text-emerald-700 dark:text-emerald-400'
-                    : 'text-slate-500 dark:text-slate-400'
-                }`}
-              >
-                {profile.dailyAutomationEnabled ? 'Daily Active' : 'Paused'}
-              </span>
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
-              Every signed-in <span className="font-mono">agentkova.com</span> user gets their own cloud-saved niche, live site audit, daily offers, Reel script, and email/webhook brief.
-            </p>
+      <div className="rounded-xl border border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B] p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <CalendarClock className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400 shrink-0" aria-hidden="true" />
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 inline-flex items-center gap-1">
+              <span>Daily Growth Autopilot</span>
+              <DetailHint
+                title="Per-User Cloud Growth Automation"
+                detail="Every signed-in user gets a cloud-saved niche, live site conversion audit, daily offer kit, Reel script, and email or webhook brief."
+              />
+            </h3>
+            <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
+            <span
+              className={`font-mono text-[11px] font-semibold uppercase ${
+                profile.dailyAutomationEnabled
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-zinc-500 dark:text-zinc-400'
+              }`}
+            >
+              {profile.dailyAutomationEnabled ? 'Daily Active' : 'Paused'}
+            </span>
           </div>
 
           <button
@@ -196,16 +196,15 @@ export const DailyGrowthAutopilotTab: React.FC<DailyGrowthAutopilotTabProps> = (
       {/* Main 2-Column Configuration Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Card 1: User's Own Niche, Website & Schedule */}
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3.5">
+        <div className="rounded-xl border border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B] p-4 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
-            <div>
-              <h4 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                1. Your Business, Website &amp; Niche
-              </h4>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Works for any store, affiliate site, SaaS, agency, or creator niche worldwide.
-              </p>
-            </div>
+            <h4 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 inline-flex items-center gap-1">
+              <span>1. Business, Website &amp; Niche</span>
+              <DetailHint
+                title="Universal Business Setup"
+                detail="Works for any e-commerce store, affiliate site, SaaS product, agency, or creator niche worldwide."
+              />
+            </h4>
             <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer shrink-0">
               <input
                 type="checkbox"
@@ -583,16 +582,15 @@ export const DailyGrowthAutopilotTab: React.FC<DailyGrowthAutopilotTabProps> = (
       )}
 
       {/* Daily Run History Table */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-          <div>
-            <h4 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-              Daily Automation Run History ({runs.length})
-            </h4>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Automatically runs once per day when due (via scheduled cron or automatic catch-up on sign-in).
-            </p>
-          </div>
+      <div className="rounded-xl border border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B] overflow-hidden">
+        <div className="px-4 py-3 border-b border-zinc-200/80 dark:border-white/[0.08] flex items-center justify-between gap-2">
+          <h4 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 inline-flex items-center gap-1">
+            <span>Daily Automation Run History ({runs.length})</span>
+            <DetailHint
+              title="Run Schedule"
+              detail="Runs automatically once per day when due via scheduled cron or automatic catch-up on sign-in."
+            />
+          </h4>
         </div>
 
         {runs.length === 0 ? (

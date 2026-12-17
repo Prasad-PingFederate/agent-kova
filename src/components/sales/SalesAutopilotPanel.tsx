@@ -38,6 +38,7 @@ import type { AutonomousCycleResult } from '../../lib/autonomousSalesLoopEngine'
 import type { GmailMessageSummary } from '../../lib/googleWorkspace';
 import type { LlmRuntimeConfig, SalesLead, SalesOfferProfile } from '../../lib/types';
 import { AutonomousSalesLoopPanel } from './AutonomousSalesLoopPanel';
+import { DetailHint } from './DetailHint';
 
 const AUTOPILOT_CONFIG_KEY = 'kova_sales_autopilot_config_v1';
 const AUTOPILOT_HISTORY_KEY = 'kova_sales_autopilot_history_v1';
@@ -846,15 +847,20 @@ export function SalesAutopilotPanel({
             className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
               subView === 'discovery_batch'
                 ? 'bg-[#1D4ED8] text-white'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
             }`}
           >
             Daily Discovery &amp; Outbound Batch
           </button>
         </div>
-        <span className="text-[11px] text-slate-500 dark:text-slate-400">
-          Research -&gt; Send -&gt; Receive Replies -&gt; Extract D2C Deals -&gt; Auto-Reply
-        </span>
+        <div className="inline-flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+          <span>Closed-loop pipeline</span>
+          <DetailHint
+            align="right"
+            title="Autonomous Pipeline Cycle"
+            detail="Research target companies → Send personalized outreach → Read incoming replies → Extract D2C deals & coupons → Auto-draft or send replies."
+          />
+        </div>
       </div>
 
       {subView === 'autonomous_loop' ? (
@@ -872,22 +878,17 @@ export function SalesAutopilotPanel({
       ) : (
         <>
       {/* Header & KPI Summary */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Store className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
-              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                Daily Outreach &amp; Partnership Autopilot
-              </h2>
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
-              Automatically discovers target companies for your custom product via Google Search, crawls their official websites for verified business emails, drafts tailored pitches for{' '}
-              <span className="font-medium text-slate-900 dark:text-slate-200">
-                {config.platformName || 'your business'}
-              </span>
-              , and sends daily outreach via your connected Gmail or mail provider while logging every lead into your CRM pipeline.
-            </p>
+      <div className="rounded-xl border border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B] p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Store className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
+            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 inline-flex items-center gap-1">
+              <span>Daily Outreach &amp; Partnership Autopilot</span>
+              <DetailHint
+                title="How Daily Batch Autopilot Works"
+                detail={`Discovers target companies for ${config.platformName || 'your business'} via web search, crawls official sites for verified emails, drafts tailored pitches, sends outreach via Gmail or custom mail, and logs leads to your CRM.`}
+              />
+            </h2>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {effectiveIsOwner && (

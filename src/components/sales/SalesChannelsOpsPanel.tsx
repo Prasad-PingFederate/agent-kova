@@ -26,6 +26,7 @@ import {
   type SalesWebhookRule,
 } from '../../lib/salesOsEngine.ts';
 import type { SalesLead, SalesOfferProfile, SalesStage } from '../../lib/types.ts';
+import { DetailHint } from './DetailHint';
 
 interface SalesChannelsOpsPanelProps {
   leads: SalesLead[];
@@ -251,16 +252,15 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
 
       {/* 1. OpenClaw Omnichannel (WhatsApp / LinkedIn / SMS / Slack) */}
       {subTab === 'openclaw' && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-4">
+        <div className="rounded-xl border border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B] p-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                OpenClaw Omnichannel Outreach {activeLead ? `· ${activeLead.companyName}` : ''}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Instant WhatsApp, LinkedIn DM, SMS, and Slack pitches with pre-filled deep links and Cal.com booking slots.
-              </p>
-            </div>
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 inline-flex items-center gap-1">
+              <span>Omnichannel Outreach {activeLead ? `· ${activeLead.companyName}` : ''}</span>
+              <DetailHint
+                title="Multi-Channel Deep Links"
+                detail="Generates pre-filled WhatsApp, LinkedIn DM, SMS, and Slack outreach messages with your Cal.com booking link."
+              />
+            </h3>
             <div className="flex items-center gap-1">
               {(['whatsapp', 'linkedin', 'sms', 'slack'] as OmnichannelType[]).map((ch) => (
                 <button
@@ -287,9 +287,13 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
               <div>
                 <label
                   htmlFor="wa-phone-input"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  className="inline-flex items-center gap-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                 >
-                  Recipient WhatsApp Number (with country code, e.g. +919876543210)
+                  <span>Recipient WhatsApp Number</span>
+                  <DetailHint
+                    title="International Format"
+                    detail="Include country code without spaces, e.g. +919876543210 or +14155551234."
+                  />
                 </label>
                 <input
                   id="wa-phone-input"
