@@ -912,8 +912,8 @@ export function TerminalView({
           appendEntry({
             kind: 'output',
             text: [
-              `Active engine : ${llmConfig.engine === 'cloud_gemini' ? 'Gemini 4 Cloud' : llmConfig.engine === 'cloud_open' ? `Cloud Open (${llmConfig.cloudProvider ?? 'huggingface'})` : `Local LLM (${llmConfig.provider})`}`,
-              `Selected model: ${llmConfig.engine === 'cloud_gemini' ? 'gemini-3.1-pro / gemini-2.5-flash' : llmConfig.engine === 'cloud_open' ? (llmConfig.cloudModel || 'nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16') : llmConfig.model}`,
+              `Active engine : ${llmConfig.engine === 'cloud_gemini' ? 'Gemini 4 Cloud' : llmConfig.engine === 'cloud_open' ? `Cloud Open (${llmConfig.cloudProvider ?? 'nvidia'})` : `Local LLM (${llmConfig.provider})`}`,
+              `Selected model: ${llmConfig.engine === 'cloud_gemini' ? 'gemini-3.1-pro / gemini-2.5-flash' : llmConfig.engine === 'cloud_open' ? (llmConfig.cloudModel || 'nvidia/nemotron-3.5-super-vl-120b-a12b') : llmConfig.model}`,
               `Endpoint      : ${llmConfig.engine === 'cloud_gemini' ? 'Managed Cloud API' : llmConfig.engine === 'cloud_open' ? 'Server Proxy (HF / NVIDIA NIM / OpenRouter)' : llmConfig.baseUrl}`,
               '',
               'Switch anytime:',
@@ -955,7 +955,7 @@ export function TerminalView({
           return;
         }
         if (sub === 'nvidia' || sub === 'nim') {
-          const requestedModel = args[1]?.trim() || 'nvidia/nemotron-3-super-120b-a12b';
+          const requestedModel = args[1]?.trim() || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
           const next: LlmRuntimeConfig = {
             ...llmConfig,
             engine: 'cloud_open',

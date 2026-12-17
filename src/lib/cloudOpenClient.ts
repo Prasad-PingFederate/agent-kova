@@ -114,7 +114,7 @@ function resolveActiveProviderAndModel(config: LlmRuntimeConfig): {
   model: string;
   resolvedModel: string;
 } {
-  const provider: CloudOpenProviderId = config.cloudProvider ?? 'huggingface';
+  const provider: CloudOpenProviderId = config.cloudProvider ?? 'nvidia';
   const spec = getCloudOpenProviderSpec(provider);
   const model = (config.cloudModel || spec.defaultModel).trim();
   const resolvedModel =

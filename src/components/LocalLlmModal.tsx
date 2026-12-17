@@ -30,8 +30,10 @@ import {
 import {
   CLOUD_OPEN_PROVIDERS,
   CURATED_NVIDIA_AND_FREE_MODELS,
+  detectCloudProviderFromApiKey,
   getCloudOpenProviderSpec,
   getDefaultCloudModel,
+  mapHfModelToNvidiaNimId,
   mergeAndRankCloudModels,
   validateCloudModelId,
   type CuratedCloudModel,
@@ -116,6 +118,8 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
   const [cloudLiveCount, setCloudLiveCount] = useState<number | null>(null);
   const [cloudSearch, setCloudSearch] = useState('');
   const [nvidiaOnly, setNvidiaOnly] = useState(true);
+  const cloudSessionKeyRef = useRef(cloudSessionKey);
+  cloudSessionKeyRef.current = cloudSessionKey;
 
   const loadCloudModels = useCallback(
     async (provider: CloudOpenProviderId, queryText = '', keyOverride?: string) => {
@@ -125,7 +129,7 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
         const res = await discoverCloudOpenModels({
           provider,
           search: queryText.trim() || undefined,
-          sessionApiKey: keyOverride ?? cloudSessionKey,
+          sessionApiKey: keyOverride ?? cloudSessionKeyRef.current,
         });
         setCloudDiscoveredModels(res.models);
         setCloudLiveCount(res.liveDiscoveredCount);
@@ -135,7 +139,7 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
         setCloudLoading(false);
       }
     },
-    [cloudSessionKey],
+    [],
   );
 
   const runProviderScan = async (
@@ -193,10 +197,20 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
     if (open) {
       const token = getLocalAuthToken();
       const cloudKey = getCloudOpenSessionKey();
+      const detectedKeyProvider = detectCloudProviderFromApiKey(cloudKey);
+      const initialProvider: CloudOpenProviderId =
+        detectedKeyProvider ?? config.cloudProvider ?? 'nvidia';
+      const initialModel =
+        detectedKeyProvider && detectedKeyProvider !== config.cloudProvider
+          ? detectedKeyProvider === 'nvidia'
+            ? mapHfModelToNvidiaNimId(config.cloudModel ?? '')
+            : getDefaultCloudModel(detectedKeyProvider)
+          : config.cloudModel || getDefaultCloudModel(initialProvider);
+
       setDraft({
         ...config,
-        cloudProvider: config.cloudProvider ?? 'huggingface',
-        cloudModel: config.cloudModel || getDefaultCloudModel(config.cloudProvider ?? 'huggingface'),
+        cloudProvider: initialProvider,
+        cloudModel: initialModel,
         cloudRoutingPreference: config.cloudRoutingPreference ?? 'default',
       });
       setAuthToken(token);
@@ -209,13 +223,35 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
       void fetchCloudOpenStatus()
         .then((status) => {
           setCloudStatus(status);
+          // If the active provider has no server key & no session key, automatically switch
+          // to a configured server provider (preferring NVIDIA NIM when NVIDIA_API_KEY is set).
+          if (
+            !cloudKey.trim() &&
+            !status.configuredMap[initialProvider] &&
+            status.configuredMap[status.defaultProvider]
+          ) {
+            const nextProvider = status.defaultProvider;
+            const nextModel =
+              nextProvider === 'nvidia'
+                ? mapHfModelToNvidiaNimId(initialModel)
+                : getDefaultCloudModel(nextProvider);
+            setDraft((prev) => ({
+              ...prev,
+              cloudProvider: nextProvider,
+              cloudModel: nextModel,
+            }));
+            setNvidiaOnly(nextProvider !== 'groq');
+            if (config.engine === 'cloud_open') {
+              void loadCloudModels(nextProvider, '', cloudKey);
+            }
+          }
         })
         .catch(() => {
           // Non-fatal if status check unavailable
         });
 
       if (config.engine === 'cloud_open') {
-        void loadCloudModels(config.cloudProvider ?? 'huggingface', '', cloudKey);
+        void loadCloudModels(initialProvider, '', cloudKey);
       } else if (config.engine === 'local_llm' && !autoScannedOnOpenRef.current) {
         autoScannedOnOpenRef.current = true;
         void runProviderScan(config.provider, config.baseUrl, token, config.model);
@@ -240,7 +276,7 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
     return () => window.removeEventListener('focus', handleFocus);
   }, [open, draft.engine, draft.provider, draft.baseUrl, draft.model, authToken, probeStatus, scanning]);
 
-  const activeCloudProvider: CloudOpenProviderId = draft.cloudProvider ?? 'huggingface';
+  const activeCloudProvider: CloudOpenProviderId = draft.cloudProvider ?? 'nvidia';
   const activeCloudSpec = getCloudOpenProviderSpec(activeCloudProvider);
 
   const visibleCloudModels = useMemo(() => {
@@ -402,7 +438,7 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
 
   const handleSave = () => {
     if (draft.engine === 'cloud_open') {
-      const provider = draft.cloudProvider ?? 'huggingface';
+      const provider = draft.cloudProvider ?? 'nvidia';
       const checked = validateCloudModelId(
         draft.cloudModel || getDefaultCloudModel(provider),
       );
@@ -519,14 +555,29 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
             <button
               type="button"
               onClick={() => {
-                const provider = draft.cloudProvider ?? 'huggingface';
+                const currentProv = draft.cloudProvider ?? 'nvidia';
+                const detectedKeyProv = detectCloudProviderFromApiKey(cloudSessionKey);
+                const preferredServerProv =
+                  cloudStatus?.defaultProvider && cloudStatus.configuredMap[cloudStatus.defaultProvider]
+                    ? cloudStatus.defaultProvider
+                    : 'nvidia';
+                const provider: CloudOpenProviderId =
+                  detectedKeyProv ??
+                  (cloudStatus?.configuredMap[currentProv] ? currentProv : preferredServerProv);
+                const nextModel =
+                  provider !== currentProv || !draft.cloudModel
+                    ? provider === 'nvidia' && draft.cloudModel
+                      ? mapHfModelToNvidiaNimId(draft.cloudModel)
+                      : getDefaultCloudModel(provider)
+                    : draft.cloudModel;
                 setDraft((prev) => ({
                   ...prev,
                   engine: 'cloud_open',
                   cloudProvider: provider,
-                  cloudModel: prev.cloudModel || getDefaultCloudModel(provider),
+                  cloudModel: nextModel,
                 }));
-                if (cloudDiscoveredModels.length === 0 && !cloudLoading) {
+                setNvidiaOnly(provider !== 'groq');
+                if (provider !== currentProv || (cloudDiscoveredModels.length === 0 && !cloudLoading)) {
                   void loadCloudModels(provider, cloudSearch);
                 }
               }}
@@ -545,14 +596,17 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
                   <span className="text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
                     Active
                   </span>
-                ) : cloudStatus?.configuredMap.huggingface || cloudStatus?.configuredMap.nvidia ? (
+                ) : cloudStatus?.configuredMap.nvidia ||
+                  cloudStatus?.configuredMap.huggingface ||
+                  cloudStatus?.configuredMap.openrouter ||
+                  cloudStatus?.configuredMap.groq ? (
                   <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
                     Key Ready
                   </span>
                 ) : null}
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                Nemotron 3.5 / v3 models via <span className="font-mono">HF_TOKEN</span>, NVIDIA NIM &amp; OpenRouter <span className="font-mono">:free</span>.
+                Nemotron 3.5 / v3 via <span className="font-mono">NVIDIA_API_KEY</span>, <span className="font-mono">HF_TOKEN</span> &amp; OpenRouter <span className="font-mono">:free</span>.
               </p>
             </button>
 
@@ -667,6 +721,17 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
                     <ExternalLink className="w-2.5 h-2.5 opacity-75" aria-hidden="true" />
                   </a>
                 </div>
+
+                {cloudStatus && !cloudStatus.configuredMap[activeCloudProvider] && !cloudSessionKey.trim() && (
+                  <div className="mt-2 rounded-lg bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 px-3 py-2 flex items-start gap-2">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                    <p className="text-[11px] text-amber-900 dark:text-amber-200 leading-snug">
+                      <strong>{activeCloudSpec.envVar}</strong> is not set on this server runtime yet. For live Vercel deployments, add{' '}
+                      <span className="font-mono font-semibold">{activeCloudSpec.envVar}</span> in{' '}
+                      <strong>Vercel → Settings → Environment Variables</strong> (GitHub Actions secrets do not reach the live app), or paste your key in <strong>Session Key</strong> below right now.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Active Model Input + Routing + Optional Memory-Only Fallback Token */}
@@ -727,7 +792,27 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
                     id="cloud-session-key"
                     type="password"
                     value={cloudSessionKey}
-                    onChange={(e) => setCloudSessionKeyState(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      cloudSessionKeyRef.current = val;
+                      setCloudSessionKeyState(val);
+                      const detected = detectCloudProviderFromApiKey(val);
+                      if (detected && detected !== activeCloudProvider) {
+                        const mappedModel =
+                          detected === 'nvidia'
+                            ? mapHfModelToNvidiaNimId(draft.cloudModel ?? '')
+                            : getDefaultCloudModel(detected);
+                        setDraft((prev) => ({
+                          ...prev,
+                          engine: 'cloud_open',
+                          cloudProvider: detected,
+                          cloudModel: mappedModel,
+                        }));
+                        setNvidiaOnly(detected !== 'groq');
+                        setCloudError(null);
+                        void loadCloudModels(detected, cloudSearch, val);
+                      }
+                    }}
                     placeholder={
                       cloudStatus?.configuredMap[activeCloudProvider]
                         ? `Using server ${activeCloudSpec.envVar}`

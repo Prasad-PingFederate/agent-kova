@@ -64,11 +64,11 @@ export const CLOUD_OPEN_PROVIDERS: CloudOpenProviderSpec[] = [
     modelsUrl: 'https://integrate.api.nvidia.com/v1/models',
     chatCompletionsUrl: 'https://integrate.api.nvidia.com/v1/chat/completions',
     allowedHost: 'integrate.api.nvidia.com',
-    defaultModel: 'nvidia/nemotron-3-super-120b-a12b',
+    defaultModel: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
     keySetupUrl: 'https://build.nvidia.com/',
     catalogUrl: 'https://build.nvidia.com/models',
     freeTierHint:
-      'Official NVIDIA NIM serverless endpoint with free trial credits for Nemotron 3.5 / v3, DeepSeek, Llama & Qwen.',
+      'Official NVIDIA NIM serverless endpoint using NVIDIA_API_KEY (nvapi-…) for Nemotron 3.5 / v3, Qwen 4, Kimi K3.1 & Cosmos.',
   },
   {
     id: 'openrouter',
@@ -274,21 +274,7 @@ export const CURATED_NVIDIA_AND_FREE_MODELS: CuratedCloudModel[] = [
     supportsChat: true,
   },
 
-  // ── NVIDIA NIM Free Serverless API (build.nvidia.com) ──
-  {
-    id: 'nvidia/nemotron-3-super-120b-a12b',
-    name: 'NVIDIA Nemotron 3 Super 120B-A12B (NIM)',
-    provider: 'nvidia',
-    family: 'nemotron-3',
-    modality: 'text',
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: 'NIM Free · Flagship',
-    contextLength: 262144,
-    description: 'NVIDIA NIM serverless endpoint for Nemotron 3 Super 120B-A12B.',
-    supportsChat: true,
-  },
+  // ── NVIDIA NIM Free Serverless API (integrate.api.nvidia.com) ──
   {
     id: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
     name: 'NVIDIA Nemotron 3.5 Super VL 120B (NIM)',
@@ -298,121 +284,107 @@ export const CURATED_NVIDIA_AND_FREE_MODELS: CuratedCloudModel[] = [
     isFreeTier: true,
     isNvidia: true,
     inferenceReady: true,
-    badge: 'NIM Free · Vision + Text',
+    badge: 'NIM Free · Flagship VL',
     contextLength: 131072,
-    description: 'Multimodal Nemotron 3.5 Super VL hosted on NVIDIA NIM.',
+    description: 'Flagship multimodal Nemotron 3.5 Super VL 120B-A12B live on NVIDIA NIM.',
     supportsChat: true,
   },
   {
-    id: 'nvidia/nemotron-3-nano-30b-a3b',
-    name: 'NVIDIA Nemotron 3 Nano 30B-A3B (NIM)',
+    id: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+    name: 'NVIDIA Nemotron 3.5 Lightning 30B (NIM)',
     provider: 'nvidia',
-    family: 'nemotron-3',
+    family: 'nemotron-3.5',
     modality: 'text',
     isFreeTier: true,
     isNvidia: true,
     inferenceReady: true,
     badge: 'NIM Free · Fast MoE',
-    contextLength: 262144,
-    description: 'Fast NVIDIA Nemotron 3 Nano MoE on build.nvidia.com.',
+    contextLength: 131072,
+    description: 'High-speed NVIDIA Nemotron 3.5 Lightning 30B-A3B hosted on NVIDIA NIM.',
     supportsChat: true,
   },
   {
-    id: 'nvidia/nvidia-nemotron-nano-9b-v2',
-    name: 'NVIDIA Nemotron Nano 9B v2 (NIM)',
+    id: 'nvidia/nemotron-3-ultra-550b-a55b',
+    name: 'NVIDIA Nemotron 3 Ultra 550B (NIM)',
     provider: 'nvidia',
     family: 'nemotron-3',
     modality: 'text',
     isFreeTier: true,
     isNvidia: true,
     inferenceReady: true,
-    badge: 'NIM Free · Nano',
-    contextLength: 131072,
-    description: 'Ultra-low-latency NVIDIA Nemotron Nano 9B v2.',
+    badge: 'NIM Free · 550B Ultra',
+    contextLength: 262144,
+    description: 'Frontier 550B MoE (55B active) NVIDIA Nemotron 3 Ultra on build.nvidia.com.',
     supportsChat: true,
   },
   {
-    id: 'nvidia/llama-3.3-nemotron-super-49b-v1.5',
-    name: 'Llama 3.3 Nemotron Super 49B v1.5 (NIM)',
+    id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+    name: 'NVIDIA Nemotron 3 Nano Omni Reasoning (NIM)',
     provider: 'nvidia',
-    family: 'nemotron-llama',
+    family: 'nemotron-3',
     modality: 'text',
     isFreeTier: true,
     isNvidia: true,
-    inferenceReady: true,
-    badge: 'NIM Free · 49B',
-    contextLength: 131072,
-    description: 'NVIDIA NIM hosted Llama 3.3 Nemotron Super 49B v1.5.',
-    supportsChat: true,
-  },
-  {
-    id: 'nvidia/llama-3.1-nemotron-ultra-253b-v1',
-    name: 'Llama 3.1 Nemotron Ultra 253B v1 (NIM)',
-    provider: 'nvidia',
-    family: 'nemotron-llama',
-    modality: 'text',
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: 'NIM Free · 253B',
-    contextLength: 131072,
-    description: 'NVIDIA NIM frontier 253B reasoning model.',
-    supportsChat: true,
-  },
-  {
-    id: 'nvidia/llama-3.1-nemotron-70b-instruct',
-    name: 'Llama 3.1 Nemotron 70B Instruct (NIM)',
-    provider: 'nvidia',
-    family: 'nemotron-llama',
-    modality: 'text',
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: 'NIM Free · 70B',
-    contextLength: 131072,
-    description: 'Classic NVIDIA Nemotron 70B Instruct on build.nvidia.com.',
-    supportsChat: true,
-  },
-  {
-    id: 'nvidia/llama-3.1-nemotron-nano-8b-v1',
-    name: 'Llama 3.1 Nemotron Nano 8B v1 (NIM)',
-    provider: 'nvidia',
-    family: 'nemotron-llama',
-    modality: 'text',
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: 'NIM Free · 8B',
-    contextLength: 131072,
-    description: 'Fast 8B NVIDIA Nemotron model with free NIM credits.',
-    supportsChat: true,
-  },
-  {
-    id: 'qwen/qwen2.5-coder-32b-instruct',
-    name: 'Qwen 2.5 Coder 32B Instruct (NIM Free)',
-    provider: 'nvidia',
-    family: 'open-free',
-    modality: 'text',
-    isFreeTier: true,
-    isNvidia: false,
-    inferenceReady: true,
-    badge: 'NIM Free · Coding',
-    contextLength: 32768,
-    description: 'Fast coding model hosted free on NVIDIA NIM.',
-    supportsChat: true,
-  },
-  {
-    id: 'deepseek-ai/deepseek-r1',
-    name: 'DeepSeek R1 (NIM Free)',
-    provider: 'nvidia',
-    family: 'open-free',
-    modality: 'text',
-    isFreeTier: true,
-    isNvidia: false,
     inferenceReady: true,
     badge: 'NIM Free · Reasoning',
     contextLength: 131072,
-    description: 'DeepSeek R1 hosted on NVIDIA NIM infrastructure.',
+    description: 'Multimodal reasoning NVIDIA Nemotron 3 Nano Omni 30B-A3B on NVIDIA NIM.',
+    supportsChat: true,
+  },
+  {
+    id: 'nvidia/nemotron-3.5-bolt-e4b',
+    name: 'NVIDIA Nemotron 3.5 Bolt E4B (NIM)',
+    provider: 'nvidia',
+    family: 'nemotron-3.5',
+    modality: 'text',
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: true,
+    badge: 'NIM Free · Ultra-Fast',
+    contextLength: 131072,
+    description: 'Ultra-low-latency NVIDIA Nemotron 3.5 Bolt E4B on build.nvidia.com.',
+    supportsChat: true,
+  },
+  {
+    id: 'nvidia/cosmos-reason2-8b',
+    name: 'NVIDIA Cosmos Reason 2 8B (NIM)',
+    provider: 'nvidia',
+    family: 'nemotron-3',
+    modality: 'vision-language',
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: true,
+    badge: 'NIM Free · Physical AI',
+    contextLength: 131072,
+    description: 'NVIDIA Cosmos Reason 2 multimodal spatial reasoning model on NIM.',
+    supportsChat: true,
+  },
+  {
+    id: 'qwen/qwen4-35b-a3b',
+    name: 'Qwen 4 35B-A3B (NIM Free · 1M Context)',
+    provider: 'nvidia',
+    family: 'open-free',
+    modality: 'vision-language',
+    isFreeTier: true,
+    isNvidia: false,
+    inferenceReady: true,
+    badge: 'NIM Free · Tools + 1M',
+    contextLength: 1048576,
+    description: '1M-context multimodal & tool-calling Qwen 4 hosted free on NVIDIA NIM.',
+    supportsChat: true,
+  },
+  {
+    id: 'moonshotai/kimi-k3.1-pro',
+    name: 'Kimi K3.1 Pro (NIM Free · 1M Context)',
+    provider: 'nvidia',
+    family: 'open-free',
+    modality: 'vision-language',
+    isFreeTier: true,
+    isNvidia: false,
+    inferenceReady: true,
+    badge: 'NIM Free · Tools + 1M',
+    contextLength: 1048576,
+    description: '1M-context reasoning & coding model hosted free on NVIDIA NIM.',
     supportsChat: true,
   },
 
@@ -515,6 +487,56 @@ export function getDefaultCloudModel(provider: CloudOpenProviderId): string {
   return getCloudOpenProviderSpec(provider).defaultModel;
 }
 
+/**
+ * Infers cloud provider from well-known API key prefixes (`nvapi-`, `hf_`, `sk-or-`, `gsk_`).
+ */
+export function detectCloudProviderFromApiKey(rawKey: string): CloudOpenProviderId | null {
+  const key = rawKey.trim();
+  if (!key) return null;
+  if (key.startsWith('nvapi-')) return 'nvidia';
+  if (key.startsWith('hf_')) return 'huggingface';
+  if (key.startsWith('sk-or-')) return 'openrouter';
+  if (key.startsWith('gsk_')) return 'groq';
+  return null;
+}
+
+/**
+ * Maps a Hugging Face NVIDIA model ID (or generic ID) onto its equivalent live NVIDIA NIM ID
+ * when routing via NVIDIA_API_KEY (`integrate.api.nvidia.com`).
+ */
+export function mapHfModelToNvidiaNimId(rawModelId: string): string {
+  const clean = rawModelId.trim().replace(/:(fastest|cheapest)$/i, '');
+  const lower = clean.toLowerCase();
+  if (!clean) return 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+
+  if (lower.includes('3.5') && lower.includes('lightning')) {
+    return 'nvidia/nemotron-3.5-lightning-30b-a3b';
+  }
+  if (lower.includes('3.5') && lower.includes('bolt')) {
+    return 'nvidia/nemotron-3.5-bolt-e4b';
+  }
+  if (lower.includes('3.5') && lower.includes('super')) {
+    return 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+  }
+  if (lower.includes('ultra') && lower.includes('550b')) {
+    return 'nvidia/nemotron-3-ultra-550b-a55b';
+  }
+  if (lower.includes('nano') && (lower.includes('omni') || lower.includes('30b'))) {
+    return 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning';
+  }
+  if (lower.includes('cosmos-reason2-8b')) {
+    return 'nvidia/cosmos-reason2-8b';
+  }
+  if (
+    lower.startsWith('nvidia/') &&
+    !/-bf16$|-fp8$|-nvfp4|-lilicorr|-hf$/i.test(lower) &&
+    lower === clean
+  ) {
+    return clean;
+  }
+  return 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+}
+
 export function isNvidiaModelId(modelId: string): boolean {
   const lower = modelId.trim().toLowerCase();
   return lower.startsWith('nvidia/') || lower.includes('nemotron');
@@ -537,7 +559,7 @@ export function validateCloudModelId(
 ): { ok: true; model: string } | { ok: false; error: string } {
   const trimmed = raw.trim();
   if (!trimmed) {
-    return { ok: false, error: 'Select or enter a cloud model ID (e.g. nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16).' };
+    return { ok: false, error: 'Select or enter a cloud model ID (e.g. nvidia/nemotron-3.5-super-vl-120b-a12b).' };
   }
   if (trimmed.length > 180) {
     return { ok: false, error: 'Model ID exceeds maximum length of 180 characters.' };
@@ -558,28 +580,68 @@ export function resolveHfRoutedModelId(
   return `${clean}:${preference}`;
 }
 
-function inferModalityFromIdAndTag(id: string, pipelineTag?: string): CloudModelModality {
+function inferModalityFromIdAndTag(
+  id: string,
+  pipelineTag?: string,
+  modelType?: string,
+  supportedEndpoints?: unknown,
+): CloudModelModality {
   const lowerId = id.toLowerCase();
   const lowerTag = (pipelineTag ?? '').toLowerCase();
-  if (lowerTag.includes('feature-extraction') || lowerId.includes('embed') || lowerId.includes('retriever')) {
-    return 'embedding';
-  }
-  if (lowerTag.includes('audio') || lowerTag.includes('speech') || lowerId.includes('transcribe') || lowerId.includes('asr')) {
-    return 'audio';
-  }
-  if (lowerId.includes('decision')) {
+  const lowerType = (modelType ?? '').toLowerCase();
+  const endpoints = Array.isArray(supportedEndpoints)
+    ? supportedEndpoints.map((e) => String(e).toLowerCase())
+    : [];
+
+  if (endpoints.includes('/v1/decisions') || lowerId.includes('decision')) {
     return 'decision';
   }
   if (
+    lowerTag.includes('feature-extraction') ||
+    lowerId.includes('embed') ||
+    lowerId.includes('retriever') ||
+    lowerId.includes('nvclip') ||
+    lowerId.includes('rerank')
+  ) {
+    return 'embedding';
+  }
+  if (
+    lowerTag.includes('audio') ||
+    lowerTag.includes('speech') ||
+    lowerId.includes('transcribe') ||
+    lowerId.includes('asr') ||
+    lowerId.includes('riva-translate')
+  ) {
+    return 'audio';
+  }
+  if (
+    lowerType === 'vlm' ||
     lowerTag.includes('image-text') ||
     lowerTag.includes('visual') ||
     lowerId.includes('-vl-') ||
     lowerId.endsWith('-vl') ||
-    lowerId.includes('vision')
+    lowerId.includes('vision') ||
+    lowerId.includes('cosmos-reason')
   ) {
     return 'vision-language';
   }
   return 'text';
+}
+
+function isNonChatSpecialNvidiaId(id: string, supportedEndpoints?: unknown): boolean {
+  const lower = id.toLowerCase();
+  if (Array.isArray(supportedEndpoints) && supportedEndpoints.includes('/v1/decisions')) {
+    return true;
+  }
+  return (
+    lower.includes('embed') ||
+    lower.includes('nvclip') ||
+    lower.includes('gliner') ||
+    lower.includes('detector') ||
+    lower.includes('guard') ||
+    lower.includes('ising-calibration') ||
+    lower.includes('riva-translate')
+  );
 }
 
 /**
@@ -615,15 +677,24 @@ export function normalizeOpenAiModelsResponse(
     const modality = inferModalityFromIdAndTag(
       id,
       typeof obj.pipeline_tag === 'string' ? obj.pipeline_tag : undefined,
+      typeof obj.model_type === 'string' ? obj.model_type : undefined,
+      obj.supported_endpoints,
     );
     const contextLength =
       typeof obj.context_length === 'number'
         ? obj.context_length
-        : typeof obj.top_provider === 'object' &&
-            obj.top_provider &&
-            typeof (obj.top_provider as Record<string, unknown>).context_length === 'number'
-          ? ((obj.top_provider as Record<string, unknown>).context_length as number)
-          : undefined;
+        : typeof obj.context_window === 'number'
+          ? obj.context_window
+          : typeof obj.top_provider === 'object' &&
+              obj.top_provider &&
+              typeof (obj.top_provider as Record<string, unknown>).context_length === 'number'
+            ? ((obj.top_provider as Record<string, unknown>).context_length as number)
+            : undefined;
+    const supportsChat =
+      modality !== 'embedding' &&
+      modality !== 'audio' &&
+      modality !== 'decision' &&
+      !isNonChatSpecialNvidiaId(id, obj.supported_endpoints);
 
     out.push({
       id,
@@ -638,19 +709,23 @@ export function normalizeOpenAiModelsResponse(
       isFreeTier: isFree,
       isNvidia,
       inferenceReady: true,
-      badge: isNvidia
-        ? isFree
-          ? 'NVIDIA · Live'
-          : 'NVIDIA'
-        : isFree
-          ? 'Live Free'
-          : 'Live Cloud',
+      badge: !supportsChat
+        ? modality === 'decision'
+          ? 'Decisions Endpoint'
+          : 'Specialized / Embed'
+        : isNvidia
+          ? isFree
+            ? 'NVIDIA · Live'
+            : 'NVIDIA'
+          : isFree
+            ? 'Live Free'
+            : 'Live Cloud',
       contextLength,
       description:
         typeof obj.description === 'string' && obj.description.trim()
           ? obj.description.trim().slice(0, 180)
           : `Live model discovered from ${getCloudOpenProviderSpec(provider).shortName}.`,
-      supportsChat: modality !== 'embedding' && modality !== 'audio',
+      supportsChat,
     });
   }
 

@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import {
   CLOUD_OPEN_PROVIDERS,
   CURATED_NVIDIA_AND_FREE_MODELS,
+  detectCloudProviderFromApiKey,
   formatCloudOpenErrorHint,
   getCloudOpenProviderSpec,
   isFreeCloudModelId,
   isNvidiaModelId,
+  mapHfModelToNvidiaNimId,
   mergeAndRankCloudModels,
   normalizeHfHubNvidiaModels,
   normalizeOpenAiModelsResponse,
@@ -27,6 +29,7 @@ describe('cloudOpenModels catalog and helpers', () => {
     const nv = getCloudOpenProviderSpec('nvidia');
     assert.equal(nv.envVar, 'NVIDIA_API_KEY');
     assert.equal(nv.allowedHost, 'integrate.api.nvidia.com');
+    assert.equal(nv.defaultModel, 'nvidia/nemotron-3.5-super-vl-120b-a12b');
   });
 
   it('includes NVIDIA Nemotron 3.5 Super VL and Nemotron v3 curated models', () => {
@@ -37,12 +40,44 @@ describe('cloudOpenModels catalog and helpers', () => {
     assert.equal(vl.isNvidia, true);
     assert.equal(vl.modality, 'vision-language');
 
+    const nimVl = CURATED_NVIDIA_AND_FREE_MODELS.find(
+      (m) => m.id === 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    );
+    assert.ok(nimVl);
+    assert.equal(nimVl.provider, 'nvidia');
+    assert.equal(nimVl.supportsChat, true);
+
     const orFree = CURATED_NVIDIA_AND_FREE_MODELS.find(
       (m) => m.id === 'nvidia/nemotron-3-super-120b-a12b:free',
     );
     assert.ok(orFree);
     assert.equal(orFree.provider, 'openrouter');
     assert.equal(orFree.isFreeTier, true);
+  });
+
+  it('detects provider from key prefix and maps HF Nemotron IDs to live NVIDIA NIM IDs', () => {
+    assert.equal(detectCloudProviderFromApiKey('nvapi-xyz123'), 'nvidia');
+    assert.equal(detectCloudProviderFromApiKey('hf_xyz123'), 'huggingface');
+    assert.equal(detectCloudProviderFromApiKey('sk-or-v1-xyz123'), 'openrouter');
+    assert.equal(detectCloudProviderFromApiKey('gsk_xyz123'), 'groq');
+    assert.equal(detectCloudProviderFromApiKey('unknown-token'), null);
+
+    assert.equal(
+      mapHfModelToNvidiaNimId('nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16'),
+      'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    );
+    assert.equal(
+      mapHfModelToNvidiaNimId('nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4:fastest'),
+      'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    );
+    assert.equal(
+      mapHfModelToNvidiaNimId('nvidia/nemotron-3.5-lightning-30b-a3b'),
+      'nvidia/nemotron-3.5-lightning-30b-a3b',
+    );
+    assert.equal(
+      mapHfModelToNvidiaNimId('nvidia/cosmos-reason2-8b'),
+      'nvidia/cosmos-reason2-8b',
+    );
   });
 
   it('detects NVIDIA and free-tier model IDs accurately', () => {
@@ -89,6 +124,34 @@ describe('cloudOpenModels catalog and helpers', () => {
     assert.equal(openAiModels[0].isNvidia, true);
     assert.equal(openAiModels[0].isFreeTier, true);
     assert.equal(openAiModels[1].isFreeTier, false);
+
+    const nimModels = normalizeOpenAiModelsResponse('nvidia', {
+      data: [
+        {
+          id: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+          context_window: 131072,
+        },
+        {
+          id: 'nvidia/nemotron-3.5-decision-8b',
+          supported_endpoints: ['/v1/decisions', '/v1/systemone'],
+        },
+        {
+          id: 'nvidia/nvclip',
+        },
+        {
+          id: 'qwen/qwen4-35b-a3b',
+          context_window: 1048576,
+        },
+      ],
+    });
+    assert.equal(nimModels.length, 4);
+    assert.equal(nimModels[0].supportsChat, true);
+    assert.equal(nimModels[0].contextLength, 131072);
+    assert.equal(nimModels[1].supportsChat, false);
+    assert.equal(nimModels[1].modality, 'decision');
+    assert.equal(nimModels[2].supportsChat, false);
+    assert.equal(nimModels[3].supportsChat, true);
+    assert.equal(nimModels[3].contextLength, 1048576);
 
     const hfHub = normalizeHfHubNvidiaModels([
       {

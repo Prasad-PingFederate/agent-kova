@@ -376,8 +376,8 @@ export const LOCAL_LLM_PROVIDERS: LocalLlmProviderPreset[] = [
 
 export const DEFAULT_LLM_RUNTIME_CONFIG: LlmRuntimeConfig = {
   engine: 'cloud_gemini',
-  cloudProvider: 'huggingface',
-  cloudModel: 'nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16',
+  cloudProvider: 'nvidia',
+  cloudModel: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   cloudRoutingPreference: 'default',
   provider: 'ollama',
   baseUrl: 'http://localhost:11434',

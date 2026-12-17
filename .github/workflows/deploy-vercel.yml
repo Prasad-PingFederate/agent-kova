@@ -35,7 +35,7 @@ jobs:
         run: npm run lint
 
       - name: Unit tests
-        run: npx tsx --test src/lib/localLlm.test.ts src/lib/windowsDesktopKit.test.ts src/lib/salesEngine.test.ts
+        run: npx tsx --test src/lib/localLlm.test.ts src/lib/cloudOpenModels.test.ts src/lib/secretsCatalog.test.ts src/lib/workspaceControls.test.ts src/lib/windowsDesktopKit.test.ts src/lib/salesEngine.test.ts server/secretsProxy.test.ts
 
       - name: Build production bundle
         run: npm run build

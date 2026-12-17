@@ -91,7 +91,26 @@ export interface BudgetConfigState {
   totalThoughtTokens: number;
   requestCount: number;
   usdToInr: number;
+  openrouterMaxUsd?: number;
+  openrouterSpentUsd?: number;
+  openrouterRequests?: number;
+  openrouterLocked?: boolean;
   updatedAt: string;
+}
+
+export interface OpenRouterModelInfo {
+  id: string;
+  name: string;
+  description?: string;
+  contextLength: number;
+  promptUsdPer1M: number;
+  completionUsdPer1M: number;
+  inputPricePerToken: number;
+  outputPricePerToken: number;
+  isFree: boolean;
+  supportsTools: boolean;
+  supportsReasoning: boolean;
+  featuredRank: number;
 }
 
 export interface DecisionRoutingSummary {
@@ -369,6 +388,8 @@ export interface AgentRunRequest {
   executionMode?: ExecutionMode;
   contextBrief?: string;
   approvedActionIds?: string[];
+  engine?: LlmEngineMode;
+  openrouterModel?: string;
 }
 
 export interface AgentRunResponse {
@@ -543,6 +564,17 @@ export interface CodeProjectMessage {
   createdAt: string;
 }
 
+export interface CodeProjectGitHubLink {
+  owner: string;
+  repo: string;
+  branch: string;
+  defaultBranch?: string;
+  subdir?: string;
+  lastCommitSha?: string;
+  lastSyncedAt?: string;
+  repoUrl?: string;
+}
+
 export interface CodeProject {
   id: string;
   name: string;
@@ -552,6 +584,7 @@ export interface CodeProject {
   baselineFiles: VirtualProjectFile[];
   checkpoints: CodeProjectCheckpoint[];
   messages: CodeProjectMessage[];
+  githubLink?: CodeProjectGitHubLink;
   createdAt: string;
   updatedAt: string;
 }
@@ -567,6 +600,8 @@ export interface CodeAgentRequest {
   referenceUrls?: string[];
   attachments?: ChatAttachment[];
   autoRunTests?: boolean;
+  engine?: LlmEngineMode;
+  openrouterModel?: string;
 }
 
 export type CodeDefectSeverity = 'critical' | 'warning' | 'info';
@@ -630,7 +665,7 @@ export interface CodeAgentResponse {
   thinkingTrace?: string;
 }
 
-export type LlmEngineMode = 'cloud_gemini' | 'cloud_open' | 'local_llm';
+export type LlmEngineMode = 'cloud_gemini' | 'cloud_open' | 'local_llm' | 'openrouter';
 
 export type CloudOpenProviderId = 'huggingface' | 'nvidia' | 'openrouter' | 'groq';
 
@@ -659,6 +694,8 @@ export interface LlmRuntimeConfig {
   cloudProvider?: CloudOpenProviderId;
   cloudModel?: string;
   cloudRoutingPreference?: 'default' | 'fastest' | 'cheapest';
+  openrouterModel?: string;
+  openrouterMaxUsd?: number;
   provider: LocalLlmProviderId;
   baseUrl: string;
   model: string;

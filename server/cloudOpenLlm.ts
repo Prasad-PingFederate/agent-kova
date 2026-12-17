@@ -2,8 +2,11 @@ import type { Request, Response } from 'express';
 import {
   CLOUD_OPEN_PROVIDERS,
   CURATED_NVIDIA_AND_FREE_MODELS,
+  detectCloudProviderFromApiKey,
   formatCloudOpenErrorHint,
   getCloudOpenProviderSpec,
+  isNvidiaModelId,
+  mapHfModelToNvidiaNimId,
   mergeAndRankCloudModels,
   normalizeHfHubNvidiaModels,
   normalizeOpenAiModelsResponse,
@@ -34,12 +37,92 @@ function resolveServerOrSessionApiKey(
       ? req.headers['x-cloud-api-key'].trim()
       : '';
   if (headerVal && headerVal.length >= 8 && headerVal.length <= 512) {
-    return { apiKey: headerVal, source: 'session_header' };
+    const detected = detectCloudProviderFromApiKey(headerVal);
+    if (!detected || detected === provider) {
+      return { apiKey: headerVal, source: 'session_header' };
+    }
   }
   if (envVal) {
     return { apiKey: envVal, source: 'server_env' };
   }
   return { apiKey: '', source: 'none' };
+}
+
+function resolveExecutionTarget(
+  requestedProvider: CloudOpenProviderId,
+  requestedModel: string,
+  req: Request,
+): {
+  provider: CloudOpenProviderId;
+  model: string;
+  apiKey: string;
+  source: 'server_env' | 'session_header' | 'none';
+  reroutedFrom?: CloudOpenProviderId;
+} {
+  const headerVal =
+    typeof req.headers['x-cloud-api-key'] === 'string'
+      ? req.headers['x-cloud-api-key'].trim()
+      : '';
+  const detectedFromHeader =
+    headerVal.length >= 8 && headerVal.length <= 512
+      ? detectCloudProviderFromApiKey(headerVal)
+      : null;
+
+  const direct = resolveServerOrSessionApiKey(requestedProvider, req);
+  if (direct.apiKey) {
+    return {
+      provider: requestedProvider,
+      model: requestedModel,
+      apiKey: direct.apiKey,
+      source: direct.source,
+    };
+  }
+
+  // If user pasted an nvapi-/hf_/sk-or-/gsk_ key into Session Key while on another tab, honor its real provider
+  if (detectedFromHeader && detectedFromHeader !== requestedProvider) {
+    const mappedModel =
+      detectedFromHeader === 'nvidia'
+        ? mapHfModelToNvidiaNimId(requestedModel)
+        : getCloudOpenProviderSpec(detectedFromHeader).defaultModel;
+    return {
+      provider: detectedFromHeader,
+      model: mappedModel,
+      apiKey: headerVal,
+      source: 'session_header',
+      reroutedFrom: requestedProvider,
+    };
+  }
+
+  // Smart server fallback: if client cached HF · Nemotron but only NVIDIA_API_KEY is configured, bridge to NVIDIA NIM
+  const nvidiaKey = (process.env.NVIDIA_API_KEY ?? '').trim();
+  if (requestedProvider === 'huggingface' && nvidiaKey && (!requestedModel || isNvidiaModelId(requestedModel))) {
+    return {
+      provider: 'nvidia',
+      model: mapHfModelToNvidiaNimId(requestedModel),
+      apiKey: nvidiaKey,
+      source: 'server_env',
+      reroutedFrom: 'huggingface',
+    };
+  }
+
+  // Inverse fallback: if user selected NVIDIA NIM without NVIDIA_API_KEY but HF_TOKEN is configured
+  const hfKey = (process.env.HF_TOKEN ?? '').trim();
+  if (requestedProvider === 'nvidia' && hfKey) {
+    return {
+      provider: 'huggingface',
+      model: getCloudOpenProviderSpec('huggingface').defaultModel,
+      apiKey: hfKey,
+      source: 'server_env',
+      reroutedFrom: 'nvidia',
+    };
+  }
+
+  return {
+    provider: requestedProvider,
+    model: requestedModel,
+    apiKey: '',
+    source: 'none',
+  };
 }
 
 export function getCloudOpenStatusPayload(): {
@@ -64,15 +147,16 @@ export function getCloudOpenStatusPayload(): {
     groq: Boolean(process.env.GROQ_API_KEY?.trim()),
   };
 
-  const defaultProvider: CloudOpenProviderId = configuredMap.huggingface
-    ? 'huggingface'
-    : configuredMap.nvidia
-      ? 'nvidia'
+  // Prefer direct NVIDIA NIM when NVIDIA_API_KEY is configured, otherwise Hugging Face / OpenRouter / Groq
+  const defaultProvider: CloudOpenProviderId = configuredMap.nvidia
+    ? 'nvidia'
+    : configuredMap.huggingface
+      ? 'huggingface'
       : configuredMap.openrouter
         ? 'openrouter'
         : configuredMap.groq
           ? 'groq'
-          : 'huggingface';
+          : 'nvidia';
 
   return {
     providers: CLOUD_OPEN_PROVIDERS.map((spec) => ({
@@ -179,7 +263,7 @@ export async function handleCloudOpenModelsRoute(req: Request, res: Response): P
   };
   const provider: CloudOpenProviderId = isValidProviderId(body.provider)
     ? body.provider
-    : 'huggingface';
+    : 'nvidia';
   const spec = getCloudOpenProviderSpec(provider);
   const { apiKey, source } = resolveServerOrSessionApiKey(provider, req);
   const search = typeof body.search === 'string' ? body.search.trim().slice(0, 80) : '';
@@ -213,13 +297,14 @@ export async function handleCloudOpenModelsRoute(req: Request, res: Response): P
     if (routerList) {
       discovered.push(...normalizeOpenAiModelsResponse('huggingface', routerList));
     }
-  } else if (provider === 'openrouter') {
-    const orList = await fetchJsonWithTimeout(
+  } else if (provider === 'nvidia' || provider === 'openrouter') {
+    // Both integrate.api.nvidia.com/v1/models and openrouter.ai/api/v1/models support public GET discovery
+    const liveList = await fetchJsonWithTimeout(
       spec.modelsUrl,
       apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
     );
-    if (orList) {
-      discovered.push(...normalizeOpenAiModelsResponse('openrouter', orList));
+    if (liveList) {
+      discovered.push(...normalizeOpenAiModelsResponse(provider, liveList));
     }
   } else if (apiKey) {
     const liveList = await fetchJsonWithTimeout(spec.modelsUrl, {
@@ -263,23 +348,29 @@ export async function handleCloudOpenChatOrStreamRoute(
     jsonMode?: unknown;
   };
 
-  const provider: CloudOpenProviderId = isValidProviderId(body.provider)
+  const requestedProvider: CloudOpenProviderId = isValidProviderId(body.provider)
     ? body.provider
-    : 'huggingface';
+    : 'nvidia';
+  const requestedRawModel =
+    typeof body.model === 'string' && body.model.trim()
+      ? body.model.trim()
+      : getCloudOpenProviderSpec(requestedProvider).defaultModel;
+
+  const target = resolveExecutionTarget(requestedProvider, requestedRawModel, req);
+  const provider = target.provider;
   const spec = getCloudOpenProviderSpec(provider);
-  const { apiKey } = resolveServerOrSessionApiKey(provider, req);
+  const apiKey = target.apiKey;
 
   if (!apiKey) {
-    res.status(400).json({
-      error: `${spec.shortName} requires ${spec.envVar} on the server (or enter a session-only key in Model Engine).`,
-    });
+    const hint =
+      requestedProvider === 'nvidia'
+        ? 'NVIDIA NIM requires NVIDIA_API_KEY in Vercel Environment Variables (not GitHub Actions secrets) or pasted in Session Key inside Model Engine.'
+        : `${spec.shortName} requires ${spec.envVar} on the server (or paste your nvapi-/hf_ key in Model Engine → Session Key).`;
+    res.status(400).json({ error: hint });
     return;
   }
 
-  const rawModel = typeof body.model === 'string' && body.model.trim()
-    ? body.model.trim()
-    : spec.defaultModel;
-  const checkedModel = validateCloudModelId(rawModel);
+  const checkedModel = validateCloudModelId(target.model || spec.defaultModel);
   if (!checkedModel.ok) {
     res.status(400).json({ error: checkedModel.error });
     return;

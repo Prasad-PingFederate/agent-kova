@@ -439,7 +439,7 @@ export async function invokeExternalCloudLlm(input: {
     defaultModel = 'nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16';
   } else if (envVar === 'NVIDIA_API_KEY') {
     endpoint = 'https://integrate.api.nvidia.com/v1/chat/completions';
-    defaultModel = 'nvidia/nemotron-3-super-120b-a12b';
+    defaultModel = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
   } else if (envVar === 'CUSTOM_API_KEY') {
     const rawBase = process.env.CUSTOM_API_BASE_URL?.trim();
     if (!rawBase) {
