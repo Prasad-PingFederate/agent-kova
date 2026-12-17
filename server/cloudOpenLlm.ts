@@ -48,7 +48,7 @@ function resolveServerOrSessionApiKey(
   return { apiKey: '', source: 'none' };
 }
 
-function resolveExecutionTarget(
+export function resolveExecutionTarget(
   requestedProvider: CloudOpenProviderId,
   requestedModel: string,
   req: Request,
@@ -417,9 +417,17 @@ export async function handleCloudOpenChatOrStreamRoute(
   }
 
   const controller = new AbortController();
+  let clientDisconnected = false;
+  let responseCompleted = false;
   const timeout = setTimeout(() => controller.abort(), 55_000);
-  req.on('close', () => {
-    controller.abort();
+  // On Node 18+/22 and Vercel serverless adapters, `req.on('close')` fires as soon as the
+  // POST body finishes reading (causing premature aborts & empty 200 responses). Track `res.on('close')`
+  // only when the response has not finished writing.
+  res.on('close', () => {
+    if (!responseCompleted && !res.writableFinished && !res.writableEnded) {
+      clientDisconnected = true;
+      controller.abort();
+    }
   });
 
   try {
@@ -434,18 +442,23 @@ export async function handleCloudOpenChatOrStreamRoute(
     if (!upstream.ok) {
       const rawErr = await upstream.text().catch(() => upstream.statusText);
       const masked = maskSecretOccurrences(rawErr, apiKey);
+      responseCompleted = true;
       res.status(upstream.status >= 400 && upstream.status < 500 ? upstream.status : 502).json({
         error: formatCloudOpenErrorHint(provider, upstream.status, masked, resolvedModel),
       });
       return;
     }
 
+    res.setHeader('X-Cloud-Provider', provider);
+    res.setHeader('X-Cloud-Model', resolvedModel);
+
     if (!stream) {
       const rawText = await upstream.text();
       const masked = maskSecretOccurrences(rawText, apiKey);
+      responseCompleted = true;
       try {
         const parsed = JSON.parse(masked) as Record<string, unknown>;
-        res.json({ ...parsed, resolvedModel });
+        res.json({ ...parsed, resolvedProvider: provider, resolvedModel });
       } catch {
         res.status(502).json({ error: `${spec.shortName} returned invalid JSON.` });
       }
@@ -456,7 +469,12 @@ export async function handleCloudOpenChatOrStreamRoute(
     if (!upstream.body || contentType.includes('application/json')) {
       const rawJson = await upstream.text();
       const masked = maskSecretOccurrences(rawJson, apiKey);
-      res.json(JSON.parse(masked));
+      responseCompleted = true;
+      try {
+        res.json(JSON.parse(masked));
+      } catch {
+        res.status(502).json({ error: `${spec.shortName} returned invalid JSON.` });
+      }
       return;
     }
 
@@ -475,23 +493,32 @@ export async function handleCloudOpenChatOrStreamRoute(
         res.write(chunk);
       }
     }
+    const tail = maskSecretOccurrences(decoder.decode(), apiKey);
+    if (tail) {
+      res.write(tail);
+    }
+    responseCompleted = true;
     res.end();
   } catch (err) {
     clearTimeout(timeout);
-    if (controller.signal.aborted && req.destroyed) {
-      res.end();
+    if (clientDisconnected && controller.signal.aborted) {
+      responseCompleted = true;
+      if (!res.writableEnded) {
+        res.end();
+      }
       return;
     }
     const rawMsg = err instanceof Error ? err.message : 'Upstream cloud LLM request failed.';
     const safeMsg = maskSecretOccurrences(rawMsg, apiKey);
     const isTimeout = err instanceof Error && err.name === 'AbortError';
+    responseCompleted = true;
     if (!res.headersSent) {
       res.status(isTimeout ? 504 : 502).json({
         error: isTimeout
           ? `${spec.shortName} timed out waiting for ${resolvedModel}. Try a smaller/faster NVIDIA Nemotron model or retry.`
           : safeMsg,
       });
-    } else {
+    } else if (!res.writableEnded) {
       res.end();
     }
   }

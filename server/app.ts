@@ -188,10 +188,12 @@ import type {
   WebSearchMode,
 } from '../src/lib/types.ts';
 
-function beginNdjsonStream(req: express.Request, res: express.Response) {
+function beginNdjsonStream(_req: express.Request, res: express.Response) {
   let closed = false;
-  req.on('close', () => {
-    closed = true;
+  res.on('close', () => {
+    if (!res.writableFinished && !res.writableEnded) {
+      closed = true;
+    }
   });
   res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -3663,8 +3665,10 @@ export function createApiApp(): express.Express {
       }
     });
 
-    req.on('close', () => {
-      unsub?.();
+    res.on('close', () => {
+      if (!res.writableFinished && !res.writableEnded) {
+        unsub?.();
+      }
     });
   });
 

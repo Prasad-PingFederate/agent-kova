@@ -200,9 +200,21 @@ export async function runCloudOpenWorkspaceChat(params: {
     throw new Error(errJson?.error || `${spec.shortName} request failed (HTTP ${res.status}).`);
   }
 
+  const headerProvider = res.headers.get('x-cloud-provider');
+  const effectiveProvider: CloudOpenProviderId =
+    headerProvider === 'nvidia' ||
+    headerProvider === 'huggingface' ||
+    headerProvider === 'openrouter' ||
+    headerProvider === 'groq'
+      ? headerProvider
+      : provider;
+  const effectiveSpec = getCloudOpenProviderSpec(effectiveProvider);
+  const effectiveModel = res.headers.get('x-cloud-model')?.trim() || resolvedModel;
+
   const contentType = res.headers.get('content-type') || '';
   if (!res.body || contentType.includes('application/json')) {
     const json = (await res.json()) as {
+      resolvedModel?: string;
       choices?: Array<{ message?: { content?: string; reasoning_content?: string; reasoning?: string } }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
@@ -210,6 +222,7 @@ export async function runCloudOpenWorkspaceChat(params: {
     const thinkSplit = extractThinkBlocks(rawContent);
     const rawThink = json.choices?.[0]?.message?.reasoning_content ?? json.choices?.[0]?.message?.reasoning;
     const combinedThink = [rawThink, thinkSplit.thinkingTrace].filter(Boolean).join('\n\n') || undefined;
+    const finalModel = json.resolvedModel || effectiveModel;
     const promptTokens =
       typeof json.usage?.prompt_tokens === 'number'
         ? json.usage.prompt_tokens
@@ -219,9 +232,12 @@ export async function runCloudOpenWorkspaceChat(params: {
         ? json.usage.completion_tokens
         : estimateTextTokens(rawContent);
     return {
-      reply: thinkSplit.cleanText || `${spec.shortName} returned an empty response.`,
+      reply:
+        thinkSplit.cleanText ||
+        combinedThink ||
+        `${effectiveSpec.shortName} returned an empty response.`,
       thinkingTrace: combinedThink,
-      modelUsed: `${provider}:${resolvedModel}`,
+      modelUsed: `${effectiveProvider}:${finalModel}`,
       durationMs: Math.round(performance.now() - startedAt),
       tokenUsage: {
         promptTokens,
@@ -283,7 +299,7 @@ export async function runCloudOpenWorkspaceChat(params: {
           thinkingTrace: rawThinking || thinkSplit.thinkingTrace,
           tokensPerSec: Number((estTokens / elapsed).toFixed(1)),
           outputTokens: estTokens,
-          model: resolvedModel,
+          model: effectiveModel,
         });
       }
     }
@@ -320,9 +336,11 @@ export async function runCloudOpenWorkspaceChat(params: {
       ? baseReply
         ? `${baseReply}\n\n*(Generation stopped)*`
         : ''
-      : baseReply || `${spec.shortName} returned an empty response.`,
+      : baseReply ||
+        combinedThinking ||
+        `${effectiveSpec.shortName} returned an empty response.`,
     thinkingTrace: combinedThinking,
-    modelUsed: `${provider}:${resolvedModel}`,
+    modelUsed: `${effectiveProvider}:${effectiveModel}`,
     durationMs: Math.round(performance.now() - startedAt),
     tokenUsage: {
       promptTokens: finalPromptTokens,
