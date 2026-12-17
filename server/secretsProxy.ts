@@ -430,10 +430,16 @@ export async function invokeExternalCloudLlm(input: {
   let defaultModel = 'gpt-4o-mini';
   if (envVar === 'OPENROUTER_API_KEY') {
     endpoint = 'https://openrouter.ai/api/v1/chat/completions';
-    defaultModel = 'openai/gpt-4o-mini';
+    defaultModel = 'nvidia/nemotron-3-super-120b-a12b:free';
   } else if (envVar === 'GROQ_API_KEY') {
     endpoint = 'https://api.groq.com/openai/v1/chat/completions';
     defaultModel = 'llama-3.3-70b-versatile';
+  } else if (envVar === 'HF_TOKEN') {
+    endpoint = 'https://router.huggingface.co/v1/chat/completions';
+    defaultModel = 'nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16';
+  } else if (envVar === 'NVIDIA_API_KEY') {
+    endpoint = 'https://integrate.api.nvidia.com/v1/chat/completions';
+    defaultModel = 'nvidia/nemotron-3-super-120b-a12b';
   } else if (envVar === 'CUSTOM_API_KEY') {
     const rawBase = process.env.CUSTOM_API_BASE_URL?.trim();
     if (!rawBase) {

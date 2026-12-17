@@ -38,7 +38,7 @@ import {
   compactMessageHistory,
 } from '../lib/contextCompactor';
 import {
-  buildOpenRouterRequestHeaders,
+  getCloudOpenSessionKey,
   getLocalAuthToken,
   loadLlmRuntimeConfig,
 } from '../lib/llmConfigStore';
@@ -53,6 +53,7 @@ import {
   sanitizeChatAttachments,
   toAttachmentRefs,
 } from '../lib/chatAttachments';
+import { runCloudOpenCompaction, runCloudOpenWorkspaceChat } from '../lib/cloudOpenClient';
 import { runLocalCompaction, runLocalWorkspaceChat } from '../lib/localLlmClient';
 import { createInitialWorkspace, type WorkspaceSnapshot } from '../lib/seedData';
 import type {
@@ -973,6 +974,116 @@ export function useKovaWorkspace() {
           return { ok: true, sessionId: targetSessionId };
         }
 
+        if (runtimeConfig.engine === 'cloud_open') {
+          const streamStartedAt = Date.now();
+          const activeCloudModel =
+            runtimeConfig.cloudModel || 'nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16';
+          setStreamingReply({
+            sessionId: targetSessionId,
+            text: '',
+            model: activeCloudModel,
+            outputTokens: 0,
+            startedAt: streamStartedAt,
+          });
+          setLiveActivity({
+            sessionId: targetSessionId,
+            ...createInitialLiveActivity(
+              `Sending prompt to ${activeCloudModel}…`,
+              activeCloudModel,
+              streamStartedAt,
+            ),
+          });
+          const openRes = await runCloudOpenWorkspaceChat({
+            config: runtimeConfig,
+            sessionApiKey: getCloudOpenSessionKey(),
+            soulMarkdown: workspace.soul.soulMarkdown,
+            prompt: effectivePrompt,
+            history: serializedHistory,
+            attachments: safeAttachments.length > 0 ? safeAttachments : undefined,
+            contextBrief: params.contextBrief,
+            thinkingLevel: params.thinkingLevel ?? workspace.soul.defaultThinkingLevel,
+            signal: abortController.signal,
+            onDelta: (update) => {
+              setStreamingReply({
+                sessionId: targetSessionId,
+                text: update.text,
+                thinkingTrace: update.thinkingTrace,
+                model: update.model,
+                tokensPerSec: update.tokensPerSec,
+                outputTokens: update.outputTokens,
+                startedAt: streamStartedAt,
+              });
+              setLiveActivity((prev) => {
+                const base =
+                  prev && prev.sessionId === targetSessionId
+                    ? prev
+                    : {
+                        sessionId: targetSessionId,
+                        ...createInitialLiveActivity(
+                          `Streaming from ${update.model}…`,
+                          update.model,
+                          streamStartedAt,
+                        ),
+                      };
+                const phaseLabel = update.text
+                  ? `Streaming answer from ${update.model}…`
+                  : update.thinkingTrace
+                    ? `Reasoning on ${update.model}…`
+                    : `Connecting to ${update.model}…`;
+                return {
+                  ...base,
+                  phase: phaseLabel,
+                  model: update.model,
+                  thinkingText: update.thinkingTrace ?? base.thinkingText,
+                  streamedText: update.text,
+                  tokensPerSec: update.tokensPerSec,
+                  outputTokens: update.outputTokens,
+                };
+              });
+            },
+          });
+          if (openRes.stoppedByUser && !openRes.reply.trim()) {
+            return { ok: true, sessionId: targetSessionId };
+          }
+          const replyTime = new Date().toISOString();
+          const assistantMessage: AgentMessage = {
+            id: generateEntityId('msg'),
+            sessionId: targetSessionId,
+            role: 'assistant',
+            content: openRes.reply,
+            thinkingTrace: openRes.thinkingTrace,
+            modelUsed: openRes.modelUsed,
+            durationMs: openRes.durationMs,
+            tokenUsage: openRes.tokenUsage,
+            createdAt: replyTime,
+          };
+          setWorkspace((prev) => ({
+            ...prev,
+            sessions: prev.sessions.map((s) =>
+              s.id === targetSessionId
+                ? {
+                    ...s,
+                    title: derivedTitle,
+                    summary: openRes.reply.replace(/[#*_`]/g, '').slice(0, 160),
+                    messageCount: (prev.messagesBySession[targetSessionId]?.length ?? 0) + 1,
+                    updatedAt: replyTime,
+                  }
+                : s,
+            ),
+            messagesBySession: {
+              ...prev.messagesBySession,
+              [targetSessionId]: [
+                ...(prev.messagesBySession[targetSessionId] ?? []),
+                assistantMessage,
+              ],
+            },
+          }));
+          if (user?.emailVerified && cloudSynced) {
+            void saveMessageToCloud(user.uid, assistantMessage);
+          }
+          return { ok: true, sessionId: targetSessionId };
+        }
+
         const cloudStartedAt = Date.now();
         const modeStartPhase =
           params.executionMode === 'harness'
@@ -987,7 +1098,7 @@ export function useKovaWorkspace() {
 
         const res = await fetch('/api/agent/stream', {
           method: 'POST',
-          headers: buildOpenRouterRequestHeaders({ 'Content-Type': 'application/json' }),
+          headers: { 'Content-Type': 'application/json' },
           signal: abortController.signal,
           body: JSON.stringify({
             sessionId: targetSessionId,
@@ -1010,8 +1121,6 @@ export function useKovaWorkspace() {
             executionMode: params.executionMode ?? 'standard',
             contextBrief: params.contextBrief,
             approvedActionIds: params.approvedActionIds,
-            engine: runtimeConfig.engine === 'openrouter' ? 'openrouter' : undefined,
-            openrouterModel: runtimeConfig.openrouterModel,
           }),
         });
 
@@ -1227,17 +1336,24 @@ export function useKovaWorkspace() {
           });
           summaryText = localRes.summary;
           modelUsed = localRes.modelUsed;
+        } else if (runtimeConfig.engine === 'cloud_open') {
+          const openRes = await runCloudOpenCompaction({
+            config: runtimeConfig,
+            sessionApiKey: getCloudOpenSessionKey(),
+            messages: plainHistory,
+            focus,
+          });
+          summaryText = openRes.summary;
+          modelUsed = openRes.modelUsed;
         } else {
           try {
             const res = await fetch('/api/code/compact', {
               method: 'POST',
-              headers: buildOpenRouterRequestHeaders({ 'Content-Type': 'application/json' }),
+              headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 messages: plainHistory,
                 focus,
                 projectName: workspace.sessions.find((s) => s.id === sessionId)?.title,
-                engine: runtimeConfig.engine === 'openrouter' ? 'openrouter' : undefined,
-                openrouterModel: runtimeConfig.openrouterModel,
               }),
             });
             if (res.ok) {

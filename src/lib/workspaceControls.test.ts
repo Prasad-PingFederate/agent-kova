@@ -73,5 +73,18 @@ describe('workspaceControls helpers', () => {
       formatCompactModelChip({ ...baseCloudConfig, engine: 'local_llm' }, 'no_models'),
       { label: 'Ollama · No model', tone: 'warn' },
     );
+
+    assert.deepEqual(
+      formatCompactModelChip(
+        {
+          ...baseCloudConfig,
+          engine: 'cloud_open',
+          cloudProvider: 'huggingface',
+          cloudModel: 'nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16',
+        },
+        'idle',
+      ),
+      { label: 'HF · Nemotron-3.5-Super-V…', tone: 'cloud' },
+    );
   });
 });

@@ -202,10 +202,12 @@ export function SecretsHubPanel() {
 
   const externalLlmSecrets = secrets.filter(
     (s) =>
-      s.envVar === 'OPENAI_API_KEY' ||
-      s.envVar === 'ANTHROPIC_API_KEY' ||
+      s.envVar === 'HF_TOKEN' ||
+      s.envVar === 'NVIDIA_API_KEY' ||
       s.envVar === 'OPENROUTER_API_KEY' ||
       s.envVar === 'GROQ_API_KEY' ||
+      s.envVar === 'OPENAI_API_KEY' ||
+      s.envVar === 'ANTHROPIC_API_KEY' ||
       s.envVar === 'CUSTOM_API_KEY',
   );
 
@@ -483,7 +485,7 @@ export function SecretsHubPanel() {
             </h3>
           </div>
           <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-            No Endpoint URL needed — pick OpenRouter, OpenAI, Anthropic, or Groq and send a prompt directly whenever that connection is active.
+            No Endpoint URL needed — pick Hugging Face (<code className="font-mono">HF_TOKEN</code>), NVIDIA NIM (<code className="font-mono">NVIDIA_API_KEY</code>), OpenRouter, Groq, OpenAI, or Anthropic and run directly whenever active.
           </p>
 
           <div>
@@ -519,7 +521,7 @@ export function SecretsHubPanel() {
               type="text"
               value={llmModel}
               onChange={(e) => setLlmModel(e.target.value)}
-              placeholder="e.g. gpt-4o-mini, claude-sonnet-4-20250514"
+              placeholder="e.g. nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16"
               className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-[#111827] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
             />
           </div>

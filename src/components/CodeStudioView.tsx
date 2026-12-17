@@ -16,7 +16,6 @@ import {
   FileCode2,
   FilePlus2,
   Folder,
-  FolderGit2,
   FolderInput,
   FolderOpen,
   FolderPlus,
@@ -84,15 +83,18 @@ import {
   type LiveActivityState,
 } from '../lib/liveActivity';
 import { LiveThinkingCard } from './LiveThinkingCard';
-import {
-  buildOpenRouterRequestHeaders,
-  getLocalAuthToken,
-} from '../lib/llmConfigStore';
+import { getCloudOpenSessionKey, getLocalAuthToken } from '../lib/llmConfigStore';
 import { formatActiveModelBadge } from '../lib/localLlm';
+import { runCloudOpenCodeAgent, runCloudOpenCompaction } from '../lib/cloudOpenClient';
 import { runLocalCodeAgent, runLocalCompaction } from '../lib/localLlmClient';
 import { buildWindowsFixOllamaCorsCmd } from '../lib/windowsDesktopKit';
-import type { GitHubImportResponse, GitHubPushResult } from '../lib/githubSync';
-import { GitHubSyncModal } from './GitHubSyncModal';
+import {
+  pushProjectToGitHub,
+  validateGitBranchName,
+  validateGitHubRepoSlug,
+  type GitHubPushResult,
+} from '../lib/githubSync';
+import { ConfirmActionModal } from './ConfirmActionModal';
 import type {
   AgentArtifact,
   ChatAttachment,
@@ -303,9 +305,18 @@ export function CodeStudioView({
   const [isAuditing, setIsAuditing] = useState(false);
   const [verifyResult, setVerifyResult] = useState<CodeVerifyResult | null>(null);
 
-  // GitHub Studio Sync modal state (OAuth cookie / session PAT)
+  // GitHub Push & PR Modal state (PAT stays strictly in memory for session only)
   const [githubModalOpen, setGithubModalOpen] = useState(false);
-  const [githubModalTab, setGithubModalTab] = useState<'push' | 'import'>('push');
+  const [githubRepoSlug, setGithubRepoSlug] = useState('');
+  const [githubBranch, setGithubBranch] = useState('kova/update');
+  const [githubBaseBranch, setGithubBaseBranch] = useState('main');
+  const [githubCommitMsg, setGithubCommitMsg] = useState('Update project via Kova Code Studio');
+  const [githubCreatePr, setGithubCreatePr] = useState(true);
+  const [githubPat, setGithubPat] = useState('');
+  const [githubConfirmOpen, setGithubConfirmOpen] = useState(false);
+  const [githubBusy, setGithubBusy] = useState(false);
+  const [githubError, setGithubError] = useState<string | null>(null);
+  const [githubResult, setGithubResult] = useState<GitHubPushResult | null>(null);
 
   // Coding Agent state
   const [agentPrompt, setAgentPrompt] = useState('');
@@ -960,76 +971,52 @@ export function CodeStudioView({
     URL.revokeObjectURL(url);
   };
 
-  const handleGitHubImported = (
-    imported: GitHubImportResponse,
-    mode: 'new_project' | 'replace_current',
-  ) => {
-    const now = new Date().toISOString();
-    if (mode === 'new_project') {
-      const hasHtml = imported.files.some((f) => f.path.toLowerCase().endsWith('.html'));
-      const created: CodeProject = {
-        id: generateEntityId('proj'),
-        name: imported.projectName.slice(0, 64),
-        description: `Linked GitHub repo ${imported.githubLink.owner}/${imported.githubLink.repo}@${imported.githubLink.branch} (${imported.files.length} files).`,
-        template: hasHtml ? 'webapp' : 'typescript',
-        files: imported.files,
-        baselineFiles: imported.files.map((f) => ({ ...f })),
-        githubLink: imported.githubLink,
-        checkpoints: [],
-        messages: [],
-        createdAt: now,
-        updatedAt: now,
-      };
-      setProjects((prev) => [created, ...prev]);
-      setActiveProjectId(created.id);
-      setActiveFilePath(imported.files[0]?.path ?? '');
-      setCenterTab('code');
-      setVerifyResult(null);
-      setImportNotice(
-        `Pulled ${imported.files.length} file${imported.files.length === 1 ? '' : 's'} from ${imported.githubLink.owner}/${imported.githubLink.repo}${imported.truncated ? ` (top ${imported.files.length} of ${imported.totalMatchingFiles} matching files)` : ''}.`,
-      );
+  const handleRequestGitHubPush = (e: React.FormEvent) => {
+    e.preventDefault();
+    setGithubError(null);
+    setGithubResult(null);
+    const repoCheck = validateGitHubRepoSlug(githubRepoSlug);
+    if (!repoCheck.ok) {
+      setGithubError(repoCheck.error || 'Enter a valid GitHub repository.');
       return;
     }
-
-    updateActiveProject((proj) => ({
-      ...proj,
-      files: imported.files,
-      baselineFiles: imported.files.map((f) => ({ ...f })),
-      githubLink: imported.githubLink,
-      updatedAt: now,
-    }));
-    setActiveFilePath(imported.files[0]?.path ?? '');
-    setCenterTab('code');
-    setImportNotice(
-      `Synced ${imported.files.length} files from ${imported.githubLink.owner}/${imported.githubLink.repo}@${imported.githubLink.branch}.`,
-    );
+    const branchCheck = validateGitBranchName(githubBranch);
+    if (!branchCheck.ok) {
+      setGithubError(branchCheck.error || 'Enter a valid target branch.');
+      return;
+    }
+    if (!githubPat.trim()) {
+      setGithubError('Enter a GitHub Personal Access Token (session memory only).');
+      return;
+    }
+    setGithubConfirmOpen(true);
   };
 
-  const handleGitHubPushComplete = (
-    result: GitHubPushResult,
-    pushedBranch: string,
-    owner: string,
-    repo: string,
-  ) => {
-    const now = new Date().toISOString();
-    updateActiveProject((proj) => ({
-      ...proj,
-      baselineFiles: proj.files.map((f) => ({ ...f })),
-      githubLink: {
-        owner,
-        repo,
-        branch: pushedBranch,
-        defaultBranch: proj.githubLink?.defaultBranch || 'main',
-        subdir: proj.githubLink?.subdir,
-        lastCommitSha: result.commitSha,
-        lastSyncedAt: now,
-        repoUrl: result.repoUrl,
-      },
-      updatedAt: now,
-    }));
-    setImportNotice(
-      `Pushed ${result.filesCommitted} files to ${owner}/${repo}@${pushedBranch} (${result.commitSha.slice(0, 7)}).`,
-    );
+  const handleConfirmGitHubPush = async () => {
+    const repoCheck = validateGitHubRepoSlug(githubRepoSlug);
+    if (!repoCheck.ok || !repoCheck.owner || !repoCheck.repo) {
+      setGithubConfirmOpen(false);
+      return;
+    }
+    setGithubBusy(true);
+    setGithubError(null);
+    try {
+      const result = await pushProjectToGitHub(githubPat, activeProject.files, {
+        owner: repoCheck.owner,
+        repo: repoCheck.repo,
+        branch: githubBranch.trim(),
+        baseBranch: githubBaseBranch.trim() || 'main',
+        commitMessage: githubCommitMsg.trim() || `Update ${activeProject.name} from Kova Code Studio`,
+        createPullRequest: githubCreatePr,
+      });
+      setGithubResult(result);
+      setGithubConfirmOpen(false);
+    } catch (err) {
+      setGithubError(err instanceof Error ? err.message : 'GitHub push failed.');
+      setGithubConfirmOpen(false);
+    } finally {
+      setGithubBusy(false);
+    }
   };
 
   const handleReAuditProject = async () => {
@@ -1167,18 +1154,26 @@ export function CodeStudioView({
         });
         summaryText = localRes.summary;
         modelUsed = localRes.modelUsed;
+      } else if (llmConfig.engine === 'cloud_open') {
+        const openRes = await runCloudOpenCompaction({
+          config: llmConfig,
+          sessionApiKey: getCloudOpenSessionKey(),
+          messages: plainHistory,
+          files: activeProject.files,
+          focus,
+        });
+        summaryText = openRes.summary;
+        modelUsed = openRes.modelUsed;
       } else {
         try {
           const res = await fetch('/api/code/compact', {
             method: 'POST',
-            headers: buildOpenRouterRequestHeaders({ 'Content-Type': 'application/json' }),
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               projectName: activeProject.name,
               messages: plainHistory,
               files: activeProject.files,
               focus,
-              engine: llmConfig.engine === 'openrouter' ? 'openrouter' : undefined,
-              openrouterModel: llmConfig.openrouterModel,
             }),
           });
           if (res.ok) {
@@ -1386,16 +1381,22 @@ export function CodeStudioView({
     const initialPhase =
       llmConfig.engine === 'local_llm'
         ? `Thinking locally on ${llmConfig.model}…`
-        : effectiveMode === 'plan'
-          ? 'Inspecting project files & drafting plan…'
-          : 'Thinking & inspecting project files…';
+        : llmConfig.engine === 'cloud_open'
+          ? `Running on ${llmConfig.cloudModel || 'NVIDIA Nemotron'}…`
+          : effectiveMode === 'plan'
+            ? 'Inspecting project files & drafting plan…'
+            : 'Thinking & inspecting project files…';
 
     setAgentError(null);
     setIsRunningAgent(true);
     setLiveCodeActivity(
       createInitialLiveActivity(
         initialPhase,
-        llmConfig.engine === 'local_llm' ? `${llmConfig.provider}/${llmConfig.model}` : undefined,
+        llmConfig.engine === 'local_llm'
+          ? `${llmConfig.provider}/${llmConfig.model}`
+          : llmConfig.engine === 'cloud_open'
+            ? `${llmConfig.cloudProvider ?? 'huggingface'}:${llmConfig.cloudModel || 'nvidia-nemotron'}`
+            : undefined,
       ),
     );
     setAgentPrompt('');
@@ -1451,10 +1452,28 @@ export function CodeStudioView({
             );
           },
         });
+      } else if (llmConfig.engine === 'cloud_open') {
+        payload = await runCloudOpenCodeAgent({
+          config: llmConfig,
+          sessionApiKey: getCloudOpenSessionKey(),
+          projectName: activeProject.name,
+          prompt: enrichedPrompt,
+          files: preRunFiles,
+          history: priorHistory,
+          attachments: pendingAttachments.length > 0 ? pendingAttachments : undefined,
+          mode: effectiveMode,
+          autoRunTests: true,
+          signal: abortController.signal,
+          onEvent: (evt) => {
+            setLiveCodeActivity((prev) =>
+              applyLiveEvent(prev ?? createInitialLiveActivity(initialPhase), evt),
+            );
+          },
+        });
       } else {
         const res = await fetch('/api/code/agent/stream', {
           method: 'POST',
-          headers: buildOpenRouterRequestHeaders({ 'Content-Type': 'application/json' }),
+          headers: { 'Content-Type': 'application/json' },
           signal: abortController.signal,
           body: JSON.stringify({
             projectName: activeProject.name,
@@ -1467,8 +1486,6 @@ export function CodeStudioView({
             referenceUrls: referenceUrls.length > 0 ? referenceUrls : undefined,
             attachments: pendingAttachments.length > 0 ? pendingAttachments : undefined,
             autoRunTests: true,
-            engine: llmConfig.engine === 'openrouter' ? 'openrouter' : undefined,
-            openrouterModel: llmConfig.openrouterModel,
           }),
         });
 
@@ -1795,18 +1812,6 @@ export function CodeStudioView({
                   className="p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded cursor-pointer"
                 >
                   <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGithubModalTab('import');
-                    setGithubModalOpen(true);
-                  }}
-                  aria-label="Pull or import repository from GitHub"
-                  title="Pull / Import Repo from GitHub"
-                  className="p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded cursor-pointer"
-                >
-                  <FolderGit2 className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -2147,15 +2152,14 @@ export function CodeStudioView({
             <button
               type="button"
               onClick={() => {
-                setGithubModalTab('push');
+                setGithubError(null);
+                setGithubResult(null);
                 setGithubModalOpen(true);
               }}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
               <GitBranch className="w-3.5 h-3.5" aria-hidden="true" />
-              {activeProject.githubLink
-                ? `${activeProject.githubLink.repo}@${activeProject.githubLink.branch}`
-                : 'GitHub Sync'}
+              Push GitHub
             </button>
             <button
               type="button"
@@ -2755,9 +2759,7 @@ export function CodeStudioView({
                   ? localLlmStatus === 'offline' || localLlmStatus === 'no_models'
                     ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
                     : 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
-                  : llmConfig.engine === 'openrouter'
-                    ? 'border-violet-300 dark:border-violet-800 bg-violet-50 dark:bg-violet-950/40 text-violet-800 dark:text-violet-300'
-                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F19] text-slate-700 dark:text-slate-300 hover:border-[#1D4ED8]/50'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F19] text-slate-700 dark:text-slate-300 hover:border-[#1D4ED8]/50'
               }`}
             >
               <Cpu className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -3532,17 +3534,205 @@ export function CodeStudioView({
         </div>
       )}
 
-      <GitHubSyncModal
-        open={githubModalOpen}
-        initialTab={githubModalTab}
-        activeProject={activeProject}
-        projectDiffs={projectDiffs}
-        deletedBaselinePaths={(activeProject.baselineFiles ?? [])
-          .filter((bf) => !activeProject.files.some((f) => f.path === bf.path))
-          .map((bf) => bf.path)}
-        onClose={() => setGithubModalOpen(false)}
-        onImportedProject={handleGitHubImported}
-        onPushComplete={handleGitHubPushComplete}
+      {/* GitHub Push & Pull Request Modal */}
+      {githubModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="github-push-modal-title"
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xl">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <h2
+                  id="github-push-modal-title"
+                  className="text-base font-semibold text-slate-900 dark:text-slate-100"
+                >
+                  Push to GitHub &amp; Open PR
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Commit {activeProject.files.length} files from {activeProject.name} to a GitHub branch.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGithubModalOpen(false)}
+                aria-label="Close GitHub push dialog"
+                className="p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <form onSubmit={handleRequestGitHubPush} className="p-5 space-y-3.5">
+              {githubError && (
+                <div className="px-3 py-2 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
+                  {githubError}
+                </div>
+              )}
+
+              {githubResult && (
+                <div className="px-3 py-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-800 dark:text-emerald-300 space-y-1">
+                  <div className="font-semibold">
+                    Committed {githubResult.filesCommitted} files ({githubResult.commitSha.slice(0, 7)})
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    <a
+                      href={githubResult.branchUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 underline font-medium"
+                    >
+                      View Branch
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    </a>
+                    {githubResult.prUrl && (
+                      <a
+                        href={githubResult.prUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 underline font-medium"
+                      >
+                        Open Pull Request
+                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="github-repo-input"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  Repository (owner/repo or URL)
+                </label>
+                <input
+                  id="github-repo-input"
+                  type="text"
+                  value={githubRepoSlug}
+                  onChange={(e) => setGithubRepoSlug(e.target.value)}
+                  placeholder="acme/kova-project"
+                  className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label
+                    htmlFor="github-branch-input"
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  >
+                    Target Branch
+                  </label>
+                  <input
+                    id="github-branch-input"
+                    type="text"
+                    value={githubBranch}
+                    onChange={(e) => setGithubBranch(e.target.value)}
+                    placeholder="kova/update"
+                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="github-base-input"
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  >
+                    Base Branch
+                  </label>
+                  <input
+                    id="github-base-input"
+                    type="text"
+                    value={githubBaseBranch}
+                    onChange={(e) => setGithubBaseBranch(e.target.value)}
+                    placeholder="main"
+                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="github-commit-input"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  Commit Message
+                </label>
+                <input
+                  id="github-commit-input"
+                  type="text"
+                  value={githubCommitMsg}
+                  onChange={(e) => setGithubCommitMsg(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="github-pat-input"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  GitHub Personal Access Token (session memory only)
+                </label>
+                <input
+                  id="github-pat-input"
+                  type="password"
+                  value={githubPat}
+                  onChange={(e) => setGithubPat(e.target.value)}
+                  placeholder="github_pat_..."
+                  autoComplete="off"
+                  className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={githubCreatePr}
+                  onChange={(e) => setGithubCreatePr(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-[#1D4ED8]"
+                />
+                <span>Open a Pull Request against {githubBaseBranch || 'main'}</span>
+              </label>
+
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setGithubModalOpen(false)}
+                  className="px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer"
+                >
+                  <GitBranch className="w-3.5 h-3.5" aria-hidden="true" />
+                  Review &amp; Push
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <ConfirmActionModal
+        open={githubConfirmOpen}
+        title="Confirm Push to GitHub"
+        description={`Confirm committing ${activeProject.files.length} files to ${githubRepoSlug.trim()} (${githubBranch.trim()})?`}
+        details={[
+          `Repository: ${githubRepoSlug.trim()}`,
+          `Branch: ${githubBranch.trim()} (base: ${githubBaseBranch.trim() || 'main'})`,
+          `Commit: ${githubCommitMsg.trim() || 'Update project via Kova Code Studio'}`,
+          `Pull Request: ${githubCreatePr && githubBranch.trim() !== (githubBaseBranch.trim() || 'main') ? 'Yes, open PR automatically' : 'Branch commit only'}`,
+        ]}
+        confirmLabel="Push to GitHub"
+        busy={githubBusy}
+        onConfirm={() => void handleConfirmGitHubPush()}
+        onCancel={() => setGithubConfirmOpen(false)}
       />
     </div>
   );

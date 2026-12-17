@@ -124,6 +124,11 @@ import {
   invokeExternalCloudLlm,
 } from './secretsProxy.ts';
 import {
+  getCloudOpenStatusPayload,
+  handleCloudOpenChatOrStreamRoute,
+  handleCloudOpenModelsRoute,
+} from './cloudOpenLlm.ts';
+import {
   appendRunEvent,
   createManagedRun,
   getManagedRun,
@@ -3456,6 +3461,23 @@ export function createApiApp(): express.Express {
         msg.includes('CUSTOM_API_BASE_URL');
       res.status(isClientError ? 400 : 502).json({ error: msg });
     }
+  });
+
+  // Hugging Face Inference Router, NVIDIA NIM, OpenRouter Free & Groq Cloud Open-Weights Routes
+  app.get('/api/cloud-llm/status', (_req, res) => {
+    res.json(getCloudOpenStatusPayload());
+  });
+
+  app.post('/api/cloud-llm/models', async (req, res) => {
+    await handleCloudOpenModelsRoute(req, res);
+  });
+
+  app.post('/api/cloud-llm/chat', async (req, res) => {
+    await handleCloudOpenChatOrStreamRoute(req, res, false);
+  });
+
+  app.post('/api/cloud-llm/stream', async (req, res) => {
+    await handleCloudOpenChatOrStreamRoute(req, res, true);
   });
 
   // Free Resumable Run Enqueue + SSE Stream (Last-Event-ID replay) + Supervised Approval Resume

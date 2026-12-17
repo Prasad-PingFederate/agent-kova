@@ -104,7 +104,7 @@ function toOllamaWireMessages(messages: OpenAiChatMessage[]): Array<Record<strin
   });
 }
 
-const LOCAL_CODE_TOOLS_SCHEMA = [
+export const LOCAL_CODE_TOOLS_SCHEMA = [
   {
     type: 'function',
     function: {
@@ -209,7 +209,7 @@ const LOCAL_CODE_TOOLS_SCHEMA = [
   },
 ];
 
-const ALLOWED_LOCAL_TOOL_NAMES = new Set(
+export const ALLOWED_LOCAL_TOOL_NAMES = new Set(
   LOCAL_CODE_TOOLS_SCHEMA.map((t) => t.function.name),
 );
 
@@ -1014,7 +1014,7 @@ async function callLocalChatCompletion(params: {
   };
 }
 
-function executeLocalProjectTool(
+export function executeLocalProjectTool(
   toolCall: ParsedToolCall,
   fileMap: Map<string, VirtualProjectFile>,
   mode: CodeAgentMode,
