@@ -1,4 +1,46 @@
-import type { VirtualProjectFile } from './types';
+import type { CodeProjectGitHubLink, VirtualProjectFile } from './types';
+
+export interface GitHubUserSummary {
+  login: string;
+  name?: string;
+  avatarUrl?: string;
+}
+
+export interface GitHubAuthStatusResponse {
+  connected: boolean;
+  source: 'oauth_cookie' | 'pat_session' | 'server_env' | 'none';
+  oauthAppConfigured: boolean;
+  serverTokenConfigured: boolean;
+  user: GitHubUserSummary | null;
+  error?: string;
+}
+
+export interface GitHubRepoSummary {
+  fullName: string;
+  owner: string;
+  repo: string;
+  defaultBranch: string;
+  isPrivate: boolean;
+  description: string;
+  htmlUrl: string;
+  updatedAt: string;
+  canPush: boolean;
+}
+
+export interface GitHubBranchSummary {
+  name: string;
+  commitSha: string;
+  isProtected: boolean;
+}
+
+export interface GitHubImportResponse {
+  projectName: string;
+  files: VirtualProjectFile[];
+  truncated: boolean;
+  totalMatchingFiles: number;
+  totalRepoFiles: number;
+  githubLink: CodeProjectGitHubLink;
+}
 
 export interface GitHubPushTarget {
   owner: string;
@@ -202,4 +244,210 @@ export async function pushProjectToGitHub(
     prUrl,
     filesCommitted: treeItems.length,
   };
+}
+
+function buildOptionalPatHeaders(patToken?: string): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (patToken?.trim()) {
+    headers['X-GitHub-Token'] = patToken.trim();
+  }
+  return headers;
+}
+
+export async function fetchGitHubAuthStatus(idToken?: string | null): Promise<GitHubAuthStatusResponse> {
+  const headers: Record<string, string> = {};
+  if (idToken) headers.Authorization = `Bearer ${idToken}`;
+  const res = await fetch('/api/github/auth/status', { headers });
+  const data = (await res.json().catch(() => ({}))) as GitHubAuthStatusResponse;
+  if (!res.ok) {
+    throw new Error(data.error || `Unable to check GitHub status (${res.status}).`);
+  }
+  return data;
+}
+
+export async function connectGitHubWithPatSession(
+  token: string,
+): Promise<{ connected: boolean; source: 'pat_session'; user: GitHubUserSummary }> {
+  const res = await fetch('/api/github/auth/pat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: token.trim() }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    connected?: boolean;
+    source?: 'pat_session';
+    user?: GitHubUserSummary;
+    error?: string;
+  };
+  if (!res.ok || !data.user) {
+    throw new Error(data.error || `Failed to verify GitHub token (${res.status}).`);
+  }
+  return { connected: true, source: 'pat_session', user: data.user };
+}
+
+export async function disconnectGitHubSession(): Promise<void> {
+  await fetch('/api/github/auth/disconnect', { method: 'POST' });
+}
+
+export function openGitHubOAuthPopup(): Promise<{ ok: boolean; user?: GitHubUserSummary; error?: string }> {
+  return new Promise((resolve) => {
+    const w = 620;
+    const h = 720;
+    const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - w) / 2));
+    const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - h) / 2));
+    const popup = window.open(
+      '/api/github/auth/start',
+      'kova_github_oauth',
+      `width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`,
+    );
+    if (!popup) {
+      resolve({ ok: false, error: 'Popup blocked by browser. Allow popups for Kova or paste a PAT token.' });
+      return;
+    }
+
+    let settled = false;
+    const cleanup = () => {
+      window.removeEventListener('message', onMsg);
+      window.clearInterval(pollTimer);
+      window.clearTimeout(timeoutTimer);
+    };
+    const onMsg = (evt: MessageEvent) => {
+      if (evt.origin !== window.location.origin) return;
+      const d = evt.data as { type?: string; ok?: boolean; user?: GitHubUserSummary; error?: string };
+      if (!d || d.type !== 'kova:github-oauth') return;
+      settled = true;
+      cleanup();
+      resolve({ ok: Boolean(d.ok), user: d.user, error: d.error });
+    };
+    window.addEventListener('message', onMsg);
+
+    const pollTimer = window.setInterval(() => {
+      if (popup.closed && !settled) {
+        settled = true;
+        cleanup();
+        resolve({ ok: true });
+      }
+    }, 500);
+
+    const timeoutTimer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        cleanup();
+        resolve({ ok: false, error: 'GitHub OAuth window timed out.' });
+      }
+    }, 180_000);
+  });
+}
+
+export async function fetchGitHubRepos(options?: {
+  query?: string;
+  patToken?: string;
+  idToken?: string | null;
+}): Promise<{ repos: GitHubRepoSummary[]; source: string; user: GitHubUserSummary | null }> {
+  const headers: Record<string, string> = {};
+  if (options?.patToken?.trim()) headers['X-GitHub-Token'] = options.patToken.trim();
+  if (options?.idToken) headers.Authorization = `Bearer ${options.idToken}`;
+  const qs = options?.query?.trim() ? `?q=${encodeURIComponent(options.query.trim())}` : '';
+  const res = await fetch(`/api/github/repos${qs}`, { headers });
+  const data = (await res.json().catch(() => ({}))) as {
+    repos?: GitHubRepoSummary[];
+    source?: string;
+    user?: GitHubUserSummary | null;
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to load GitHub repositories (${res.status}).`);
+  }
+  return {
+    repos: Array.isArray(data.repos) ? data.repos : [],
+    source: data.source || 'none',
+    user: data.user ?? null,
+  };
+}
+
+export async function fetchGitHubBranches(options: {
+  owner: string;
+  repo: string;
+  patToken?: string;
+  idToken?: string | null;
+}): Promise<GitHubBranchSummary[]> {
+  const headers: Record<string, string> = {};
+  if (options.patToken?.trim()) headers['X-GitHub-Token'] = options.patToken.trim();
+  if (options.idToken) headers.Authorization = `Bearer ${options.idToken}`;
+  const res = await fetch(
+    `/api/github/repos/${encodeURIComponent(options.owner)}/${encodeURIComponent(options.repo)}/branches`,
+    { headers },
+  );
+  const data = (await res.json().catch(() => ({}))) as {
+    branches?: GitHubBranchSummary[];
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to load branches (${res.status}).`);
+  }
+  return Array.isArray(data.branches) ? data.branches : [];
+}
+
+export async function importGitHubRepoIntoStudio(options: {
+  ownerRepo: string;
+  branch?: string;
+  subdir?: string;
+  paths?: string[];
+  patToken?: string;
+  idToken?: string | null;
+}): Promise<GitHubImportResponse> {
+  const headers = buildOptionalPatHeaders(options.patToken);
+  if (options.idToken) headers.Authorization = `Bearer ${options.idToken}`;
+  const res = await fetch('/api/github/import', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      ownerRepo: options.ownerRepo,
+      branch: options.branch,
+      subdir: options.subdir,
+      paths: options.paths,
+    }),
+  });
+  const data = (await res.json().catch(() => ({}))) as GitHubImportResponse & { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || `GitHub import failed (${res.status}).`);
+  }
+  return data;
+}
+
+export async function pushStudioProjectViaServer(options: {
+  ownerRepo: string;
+  branch: string;
+  baseBranch?: string;
+  commitMessage: string;
+  createPullRequest?: boolean;
+  prTitle?: string;
+  subdir?: string;
+  files: VirtualProjectFile[];
+  deletedPaths?: string[];
+  patToken?: string;
+  idToken?: string | null;
+}): Promise<GitHubPushResult> {
+  const headers = buildOptionalPatHeaders(options.patToken);
+  if (options.idToken) headers.Authorization = `Bearer ${options.idToken}`;
+  const res = await fetch('/api/github/push', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      ownerRepo: options.ownerRepo,
+      branch: options.branch,
+      baseBranch: options.baseBranch || 'main',
+      commitMessage: options.commitMessage,
+      createPullRequest: Boolean(options.createPullRequest),
+      prTitle: options.prTitle,
+      subdir: options.subdir,
+      files: options.files,
+      deletedPaths: options.deletedPaths,
+    }),
+  });
+  const data = (await res.json().catch(() => ({}))) as GitHubPushResult & { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || `GitHub push failed (${res.status}).`);
+  }
+  return data;
 }

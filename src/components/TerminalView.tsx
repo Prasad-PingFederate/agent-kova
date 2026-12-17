@@ -885,12 +885,32 @@ export function TerminalView({
           appendEntry({
             kind: 'output',
             text: [
-              `Active engine : ${llmConfig.engine === 'cloud_gemini' ? 'Gemini 4 Cloud' : `Local LLM (${llmConfig.provider})`}`,
-              `Selected model: ${llmConfig.engine === 'cloud_gemini' ? 'gemini-3.1-pro / gemini-2.5-flash' : llmConfig.model}`,
-              `Endpoint      : ${llmConfig.engine === 'cloud_gemini' ? 'Managed Cloud API' : llmConfig.baseUrl}`,
+              `Active engine : ${
+                llmConfig.engine === 'cloud_gemini'
+                  ? 'Gemini 4 Cloud'
+                  : llmConfig.engine === 'openrouter'
+                    ? 'OpenRouter Cloud ($5 cap · :free unlimited)'
+                    : `Local LLM (${llmConfig.provider})`
+              }`,
+              `Selected model: ${
+                llmConfig.engine === 'cloud_gemini'
+                  ? 'gemini-4-hydrogen / gemini-3.5-flash-lite'
+                  : llmConfig.engine === 'openrouter'
+                    ? llmConfig.openrouterModel || 'amazon/ergo-1.0'
+                    : llmConfig.model
+              }`,
+              `Endpoint      : ${
+                llmConfig.engine === 'cloud_gemini'
+                  ? 'Managed Cloud API'
+                  : llmConfig.engine === 'openrouter'
+                    ? 'https://openrouter.ai/api/v1'
+                    : llmConfig.baseUrl
+              }`,
               '',
               'Switch anytime:',
               '  model cloud                         Switch to fast Gemini 4 Cloud',
+              '  model openrouter [model_slug]       Switch to OpenRouter (default: amazon/ergo-1.0)',
+              '  model free                          Switch to OpenRouter Free Router (openrouter/free · $0)',
               '  model local [model_name]            Switch to local Ollama model',
               '  model ergo [bedrock|vllm|sglang]    Switch to Amazon Ergo 1.0 DIY route',
             ].join('\n'),
@@ -904,6 +924,24 @@ export function TerminalView({
           appendEntry({
             kind: 'success',
             text: 'Switched Kova to Gemini 4 Cloud (fast cloud compute with full tool & web search support).',
+          });
+          return;
+        }
+        if (sub === 'openrouter' || sub === 'free') {
+          const requestedModel =
+            sub === 'free'
+              ? 'openrouter/free'
+              : args[1]?.trim() || llmConfig.openrouterModel || 'amazon/ergo-1.0';
+          const next: LlmRuntimeConfig = {
+            ...llmConfig,
+            engine: 'openrouter',
+            openrouterModel: requestedModel,
+          };
+          saveLlmRuntimeConfig(next);
+          onUpdateLlmConfig(next);
+          appendEntry({
+            kind: 'success',
+            text: `Switched Kova to OpenRouter (${requestedModel}). Paid cap: $${(next.openrouterMaxUsd ?? 5).toFixed(2)}; openrouter/free & :free models run at $0.`,
           });
           return;
         }

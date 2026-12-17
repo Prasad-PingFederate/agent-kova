@@ -48,8 +48,16 @@ export function formatCompactModelChip(
   llmConfig: LlmRuntimeConfig,
   localLlmStatus: 'idle' | 'checking' | 'connected' | 'no_models' | 'offline',
 ): { label: string; tone: 'cloud' | 'ready' | 'warn' } {
-  if (llmConfig.engine !== 'local_llm') {
+  if (llmConfig.engine === 'cloud_gemini') {
     return { label: 'Gemini 4', tone: 'cloud' };
+  }
+  if (llmConfig.engine === 'openrouter') {
+    const raw = (llmConfig.openrouterModel || 'amazon/ergo-1.0').trim();
+    const short = raw.includes('/') ? raw.split('/')[1] : raw;
+    return {
+      label: `OR · ${short.length > 18 ? `${short.slice(0, 16)}…` : short}`,
+      tone: 'cloud',
+    };
   }
   if (localLlmStatus === 'no_models') {
     return {

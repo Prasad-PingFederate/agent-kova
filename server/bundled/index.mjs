@@ -859,6 +859,7 @@ import path from "path";
 
 // src/lib/budgetMath.ts
 var DEFAULT_BUDGET_INR = 6e3;
+var DEFAULT_OPENROUTER_BUDGET_USD = 5;
 var DEFAULT_USD_TO_INR = 87;
 var CONSERVATIVE_PRO_RATES = {
   inputUsdPer1M: 1.5,
@@ -904,11 +905,49 @@ function shouldBlockForBudget(state) {
   if (!Number.isFinite(state.spentInr) || state.spentInr < 0) return false;
   return state.spentInr >= state.maxInr;
 }
+function isFreeOpenRouterPricing(inputPricePerToken, outputPricePerToken, modelId, requestPriceUsd) {
+  const reqRate = Number(requestPriceUsd ?? 0);
+  if (Number.isFinite(reqRate) && reqRate > 0) return false;
+  if (modelId && (/^openrouter\/free$/i.test(modelId.trim()) || /:free\b/i.test(modelId))) {
+    return true;
+  }
+  const promptRate = Number(inputPricePerToken ?? 0);
+  const outputRate = Number(outputPricePerToken ?? 0);
+  if (Number.isFinite(promptRate) && Number.isFinite(outputRate)) {
+    return promptRate === 0 && outputRate === 0;
+  }
+  return false;
+}
+function estimateOpenRouterUsdCost(params) {
+  if (typeof params.actualCostUsd === "number" && Number.isFinite(params.actualCostUsd) && params.actualCostUsd >= 0) {
+    return Number(params.actualCostUsd.toFixed(6));
+  }
+  const promptTokens = Math.max(0, Number(params.promptTokens) || 0);
+  const completionTokens = Math.max(0, Number(params.completionTokens) || 0);
+  const reasoningTokens = Math.max(0, Number(params.reasoningTokens) || 0);
+  const inRate = Math.max(0, Number(params.inputPricePerToken) || 0);
+  const outRate = Math.max(0, Number(params.outputPricePerToken) || 0);
+  const usd = promptTokens * inRate + (completionTokens + reasoningTokens) * outRate;
+  if (!Number.isFinite(usd) || usd < 0) return 0;
+  return Number(usd.toFixed(6));
+}
+function shouldBlockForOpenRouterBudget(state) {
+  if (state.isFreeModel) return false;
+  if (!state.hardStopEnabled) return false;
+  if (!Number.isFinite(state.maxUsd) || state.maxUsd <= 0) return true;
+  if (!Number.isFinite(state.spentUsd) || state.spentUsd < 0) return false;
+  return state.spentUsd >= state.maxUsd;
+}
 
 // server/budgetGuard.ts
 var IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 var BUDGET_FILE_PATH = IS_SERVERLESS ? path.join(os.tmpdir(), ".kova-budget.json") : path.resolve(process.cwd(), ".kova-budget.json");
 var memoryBudgetCache = null;
+function getDefaultOpenRouterCapUsd() {
+  const raw = process.env.OPENROUTER_MAX_USD;
+  if (raw === void 0 || raw === "") return DEFAULT_OPENROUTER_BUDGET_USD;
+  return Number(sanitizeNumber(raw, DEFAULT_OPENROUTER_BUDGET_USD, 0, 1e4).toFixed(2));
+}
 function defaultPersistedBudget() {
   return {
     maxInr: DEFAULT_BUDGET_INR,
@@ -919,6 +958,9 @@ function defaultPersistedBudget() {
     totalThoughtTokens: 0,
     requestCount: 0,
     usdToInr: DEFAULT_USD_TO_INR,
+    openrouterMaxUsd: getDefaultOpenRouterCapUsd(),
+    openrouterSpentUsd: 0,
+    openrouterRequests: 0,
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
 }
@@ -946,6 +988,13 @@ function readPersistedBudget() {
       totalThoughtTokens: Math.round(sanitizeNumber(parsed.totalThoughtTokens, 0)),
       requestCount: Math.round(sanitizeNumber(parsed.requestCount, 0)),
       usdToInr: sanitizeNumber(parsed.usdToInr, defaults.usdToInr, 1, 1e3),
+      openrouterMaxUsd: Number(
+        sanitizeNumber(parsed.openrouterMaxUsd, defaults.openrouterMaxUsd, 0, 1e4).toFixed(2)
+      ),
+      openrouterSpentUsd: Number(
+        sanitizeNumber(parsed.openrouterSpentUsd, 0, 0, 1e5).toFixed(6)
+      ),
+      openrouterRequests: Math.round(sanitizeNumber(parsed.openrouterRequests, 0)),
       updatedAt: typeof parsed.updatedAt === "string" && parsed.updatedAt.trim() ? parsed.updatedAt : defaults.updatedAt
     };
     memoryBudgetCache = hydrated;
@@ -966,7 +1015,13 @@ function writePersistedBudget(data) {
 function toPublicBudgetState(data) {
   return {
     ...data,
-    locked: shouldBlockForBudget(data)
+    locked: shouldBlockForBudget(data),
+    openrouterLocked: shouldBlockForOpenRouterBudget({
+      maxUsd: data.openrouterMaxUsd,
+      spentUsd: data.openrouterSpentUsd,
+      hardStopEnabled: data.hardStopEnabled,
+      isFreeModel: false
+    })
   };
 }
 function getBudgetState() {
@@ -978,6 +1033,7 @@ function updateBudgetSettings(input) {
     ...current,
     maxInr: input.maxInr !== void 0 ? Number(sanitizeNumber(input.maxInr, current.maxInr, 0, 1e6).toFixed(2)) : current.maxInr,
     hardStopEnabled: typeof input.hardStopEnabled === "boolean" ? input.hardStopEnabled : current.hardStopEnabled,
+    openrouterMaxUsd: input.openrouterMaxUsd !== void 0 ? Number(sanitizeNumber(input.openrouterMaxUsd, current.openrouterMaxUsd, 0, 1e4).toFixed(2)) : current.openrouterMaxUsd,
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
   writePersistedBudget(next);
@@ -992,6 +1048,8 @@ function resetBudgetUsage() {
     totalOutputTokens: 0,
     totalThoughtTokens: 0,
     requestCount: 0,
+    openrouterSpentUsd: 0,
+    openrouterRequests: 0,
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
   writePersistedBudget(next);
@@ -1004,6 +1062,52 @@ function assertWithinBudget() {
       `BUDGET_LIMIT_REACHED: Tracked spend \u20B9${state.spentInr.toFixed(2)} has reached the \u20B9${state.maxInr.toLocaleString("en-IN")} hard cap. All Gemini API calls are blocked to prevent extra charges.`
     );
   }
+}
+function assertWithinOpenRouterBudget(options) {
+  const state = readPersistedBudget();
+  const maxUsd = typeof options?.overrideMaxUsd === "number" && Number.isFinite(options.overrideMaxUsd) && options.overrideMaxUsd >= 0 ? Math.min(options.overrideMaxUsd, state.openrouterMaxUsd) : state.openrouterMaxUsd;
+  if (shouldBlockForOpenRouterBudget({
+    maxUsd,
+    spentUsd: state.openrouterSpentUsd,
+    hardStopEnabled: state.hardStopEnabled,
+    isFreeModel: options?.isFreeModel
+  })) {
+    throw new Error(
+      `BUDGET_LIMIT_REACHED: OpenRouter tracked spend $${state.openrouterSpentUsd.toFixed(4)} has reached the $${maxUsd.toFixed(2)} hard cap. Switch to a :free OpenRouter model or adjust the cap.`
+    );
+  }
+}
+function recordOpenRouterUsage(params) {
+  const current = readPersistedBudget();
+  const promptTokens = Math.max(0, Math.round(Number(params.promptTokens) || 0));
+  const completionTokens = Math.max(0, Math.round(Number(params.completionTokens) || 0));
+  const reasoningTokens = Math.max(0, Math.round(Number(params.reasoningTokens) || 0));
+  const costUsd = estimateOpenRouterUsdCost({
+    promptTokens,
+    completionTokens,
+    reasoningTokens,
+    inputPricePerToken: params.inputPricePerToken,
+    outputPricePerToken: params.outputPricePerToken,
+    actualCostUsd: params.actualCostUsd
+  });
+  const costInr = Number((costUsd * current.usdToInr).toFixed(6));
+  const next = {
+    ...current,
+    spentInr: Number((current.spentInr + costInr).toFixed(6)),
+    openrouterSpentUsd: Number((current.openrouterSpentUsd + costUsd).toFixed(6)),
+    totalPromptTokens: current.totalPromptTokens + promptTokens,
+    totalOutputTokens: current.totalOutputTokens + completionTokens,
+    totalThoughtTokens: current.totalThoughtTokens + reasoningTokens,
+    requestCount: current.requestCount + 1,
+    openrouterRequests: current.openrouterRequests + 1,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  writePersistedBudget(next);
+  return {
+    ...toPublicBudgetState(next),
+    lastCostUsd: costUsd,
+    lastCostInr: costInr
+  };
 }
 function recordGeminiUsage(params) {
   const current = readPersistedBudget();
@@ -1030,6 +1134,519 @@ function recordGeminiUsage(params) {
   return {
     ...toPublicBudgetState(next),
     lastCostInr: costInr
+  };
+}
+
+// src/lib/localLlm.ts
+function extractThinkBlocks(rawText) {
+  if (!rawText) return { cleanText: "" };
+  const thoughts = [];
+  const cleaned = rawText.replace(/<think>([\s\S]*?)<\/think>/gi, (_match, inner) => {
+    const trimmed = inner.trim();
+    if (trimmed) thoughts.push(trimmed);
+    return "";
+  }).trim();
+  return {
+    cleanText: cleaned,
+    thinkingTrace: thoughts.length > 0 ? thoughts.join("\n\n") : void 0
+  };
+}
+function parseFallbackToolCalls(rawText, allowedToolNames) {
+  const toolCalls = [];
+  let remaining = rawText;
+  let seq = 1;
+  const tryParseToolObj = (candidate) => {
+    try {
+      const parsed = JSON.parse(candidate.trim());
+      const name = String(parsed.tool ?? parsed.name ?? "").trim();
+      if (!name || !allowedToolNames.has(name)) return false;
+      const rawArgs = parsed.args ?? parsed.arguments ?? parsed.parameters ?? {};
+      const args = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? rawArgs : {};
+      toolCalls.push({
+        id: `local_call_${seq++}`,
+        name,
+        args
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  remaining = remaining.replace(
+    /```(?:kova_tool|tool_call|json)?\s*\n?(\{[\s\S]*?\})\s*\n?```/gi,
+    (fullMatch, jsonBody) => {
+      return tryParseToolObj(jsonBody) ? "" : fullMatch;
+    }
+  );
+  remaining = remaining.replace(
+    /<tool_call>\s*(\{[\s\S]*?\})\s*<\/tool_call>/gi,
+    (fullMatch, jsonBody) => {
+      return tryParseToolObj(jsonBody) ? "" : fullMatch;
+    }
+  );
+  return {
+    toolCalls,
+    remainingText: remaining.trim()
+  };
+}
+
+// server/openRouterService.ts
+var OPENROUTER_API_BASE = "https://openrouter.ai/api/v1";
+var CATALOG_TTL_MS = 5 * 60 * 1e3;
+var DEFAULT_OPENROUTER_MODEL = "amazon/ergo-1.0";
+var FEATURED_MODEL_RANKS = [
+  [/^amazon\/ergo-1\.0$/i, 1e3],
+  [/^openrouter\/free$/i, 995],
+  [/^amazon\/ergo-1\.0:tee$/i, 980],
+  [/^z-ai\/glm-5\.3:free$/i, 970],
+  [/^nvidia\/nemotron-3-ultra-550b-a55b:free$/i, 965],
+  [/^google\/gemma-4-31b-it:free$/i, 960],
+  [/^anthropic\/claude-sonnet-4/i, 950],
+  [/^anthropic\/claude-opus-4/i, 930],
+  [/^openai\/gpt-4\.1$/i, 920],
+  [/^openai\/gpt-5/i, 910],
+  [/^nvidia\/nemotron-3\.5-super-vl:free$/i, 905],
+  [/^google\/gemma-4-26b-a4b-it:free$/i, 900],
+  [/^recursive\/flint-v1\.1:free$/i, 895],
+  [/^deepseek\/deepseek-r1/i, 890],
+  [/^deepseek\/deepseek-chat/i, 885],
+  [/^google\/gemini-2\.5-pro/i, 880],
+  [/^scaledown\/toolcall:free$/i, 875],
+  [/^mistralai\/devstral/i, 870],
+  [/:free$/i, 840]
+];
+var CURATED_FALLBACK_MODELS = [
+  {
+    id: "amazon/ergo-1.0",
+    name: "Amazon Ergo",
+    description: "Amazon Ergo 1.0 (1M context, native tool calling & reasoning) on OpenRouter.",
+    contextLength: 1048576,
+    promptUsdPer1M: 1,
+    completionUsdPer1M: 3,
+    inputPricePerToken: 1e-6,
+    outputPricePerToken: 3e-6,
+    isFree: false,
+    supportsTools: true,
+    supportsReasoning: true,
+    featuredRank: 1e3
+  },
+  {
+    id: "openrouter/free",
+    name: "Free Models Router",
+    description: "OpenRouter Free Models Router (openrouter/free) \u2014 automatically routes to the best live free model ($0 spend).",
+    contextLength: 2e5,
+    promptUsdPer1M: 0,
+    completionUsdPer1M: 0,
+    inputPricePerToken: 0,
+    outputPricePerToken: 0,
+    isFree: true,
+    supportsTools: true,
+    supportsReasoning: true,
+    featuredRank: 995
+  },
+  {
+    id: "amazon/ergo-1.0:tee",
+    name: "Amazon Ergo (TEE)",
+    description: "Amazon Ergo 1.0 Confidential TEE endpoint with 1M context.",
+    contextLength: 1048576,
+    promptUsdPer1M: 0.6375,
+    completionUsdPer1M: 1.9875,
+    inputPricePerToken: 6375e-10,
+    outputPricePerToken: 19875e-10,
+    isFree: false,
+    supportsTools: true,
+    supportsReasoning: true,
+    featuredRank: 980
+  },
+  {
+    id: "z-ai/glm-5.3:free",
+    name: "Z.ai: GLM 5.3 (free)",
+    description: "Free 1M-context reasoning & tool-calling coding model ($0/token).",
+    contextLength: 1048576,
+    promptUsdPer1M: 0,
+    completionUsdPer1M: 0,
+    inputPricePerToken: 0,
+    outputPricePerToken: 0,
+    isFree: true,
+    supportsTools: true,
+    supportsReasoning: true,
+    featuredRank: 970
+  },
+  {
+    id: "nvidia/nemotron-3-ultra-550b-a55b:free",
+    name: "NVIDIA: Nemotron 3 Ultra (free)",
+    description: "Free 550B Nemotron 3 Ultra model (1M context, tools supported).",
+    contextLength: 1e6,
+    promptUsdPer1M: 0,
+    completionUsdPer1M: 0,
+    inputPricePerToken: 0,
+    outputPricePerToken: 0,
+    isFree: true,
+    supportsTools: true,
+    supportsReasoning: true,
+    featuredRank: 965
+  },
+  {
+    id: "google/gemma-4-31b-it:free",
+    name: "Google: Gemma 4 31B (free)",
+    description: "Free Google Gemma 4 31B instruct & tool-calling tier ($0/token).",
+    contextLength: 262144,
+    promptUsdPer1M: 0,
+    completionUsdPer1M: 0,
+    inputPricePerToken: 0,
+    outputPricePerToken: 0,
+    isFree: true,
+    supportsTools: true,
+    supportsReasoning: false,
+    featuredRank: 960
+  },
+  {
+    id: "nvidia/nemotron-3.5-super-vl:free",
+    name: "NVIDIA: Nemotron 3.5 Super VL (free)",
+    description: "Free 1M-context vision/text model with tool calling ($0/token).",
+    contextLength: 1e6,
+    promptUsdPer1M: 0,
+    completionUsdPer1M: 0,
+    inputPricePerToken: 0,
+    outputPricePerToken: 0,
+    isFree: true,
+    supportsTools: true,
+    supportsReasoning: true,
+    featuredRank: 905
+  },
+  {
+    id: "scaledown/toolcall:free",
+    name: "ScaleDown: Toolcall (free)",
+    description: "Free 1M-context coding & agentic tool-calling model ($0/token).",
+    contextLength: 1e6,
+    promptUsdPer1M: 0,
+    completionUsdPer1M: 0,
+    inputPricePerToken: 0,
+    outputPricePerToken: 0,
+    isFree: true,
+    supportsTools: true,
+    supportsReasoning: false,
+    featuredRank: 875
+  }
+];
+var catalogCache = null;
+function getConfiguredOpenRouterKey(overrideKey) {
+  const override = (overrideKey ?? "").trim();
+  if (override) return override;
+  return (process.env.OPENROUTER_API_KEY ?? "").trim();
+}
+function isOpenRouterConfigured(overrideKey) {
+  return Boolean(getConfiguredOpenRouterKey(overrideKey));
+}
+function computeFeaturedRank(id, isFree, supportsTools) {
+  for (const [pattern, score] of FEATURED_MODEL_RANKS) {
+    if (pattern.test(id)) {
+      return score + (supportsTools ? 15 : 0);
+    }
+  }
+  return (isFree ? 700 : 100) + (supportsTools ? 50 : 0);
+}
+function normalizeOpenRouterCatalogPayload(raw) {
+  const list = Array.isArray(raw?.data) ? raw.data : [];
+  const normalized = [];
+  for (const entry of list) {
+    const id = typeof entry.id === "string" ? entry.id.trim() : "";
+    if (!id) continue;
+    const name = typeof entry.name === "string" && entry.name.trim() ? entry.name.trim() : id;
+    const description = typeof entry.description === "string" ? entry.description.trim().slice(0, 260) : void 0;
+    const contextLength = Math.max(4096, Number(entry.context_length ?? 32768) || 32768);
+    const pricing = entry.pricing ?? {};
+    const inputPricePerToken = Math.max(0, Number(pricing.prompt ?? 0) || 0);
+    const outputPricePerToken = Math.max(0, Number(pricing.completion ?? 0) || 0);
+    const isFree = isFreeOpenRouterPricing(
+      pricing.prompt,
+      pricing.completion,
+      id,
+      pricing.request
+    );
+    const supported = Array.isArray(entry.supported_parameters) ? entry.supported_parameters.map((s) => String(s).toLowerCase()) : [];
+    const supportsTools = supported.includes("tools") || supported.includes("tool_choice");
+    const supportsReasoning = supported.includes("reasoning") || supported.includes("include_reasoning");
+    normalized.push({
+      id,
+      name,
+      description,
+      contextLength,
+      promptUsdPer1M: Number((inputPricePerToken * 1e6).toFixed(4)),
+      completionUsdPer1M: Number((outputPricePerToken * 1e6).toFixed(4)),
+      inputPricePerToken,
+      outputPricePerToken,
+      isFree,
+      supportsTools,
+      supportsReasoning,
+      featuredRank: computeFeaturedRank(id, isFree, supportsTools)
+    });
+  }
+  return normalized.sort((a, b) => {
+    if (b.featuredRank !== a.featuredRank) return b.featuredRank - a.featuredRank;
+    return a.id.localeCompare(b.id);
+  });
+}
+async function fetchOpenRouterModelsCatalog(options) {
+  const now = Date.now();
+  if (!options?.forceRefresh && catalogCache && now < catalogCache.expiresAtMs) {
+    return catalogCache.models;
+  }
+  try {
+    const res = await fetch(`${OPENROUTER_API_BASE}/models`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(12e3)
+    });
+    if (!res.ok) {
+      return catalogCache?.models ?? CURATED_FALLBACK_MODELS;
+    }
+    const json = await res.json();
+    const models = normalizeOpenRouterCatalogPayload(json);
+    if (models.length > 0) {
+      catalogCache = { models, expiresAtMs: now + CATALOG_TTL_MS };
+      return models;
+    }
+  } catch {
+  }
+  return catalogCache?.models ?? CURATED_FALLBACK_MODELS;
+}
+async function resolveOpenRouterModelInfo(modelId) {
+  const target = (modelId || DEFAULT_OPENROUTER_MODEL).trim();
+  const catalog = await fetchOpenRouterModelsCatalog();
+  const exact = catalog.find((m) => m.id.toLowerCase() === target.toLowerCase());
+  if (exact) return exact;
+  const isFree = /^openrouter\/free$/i.test(target) || /:free\b/i.test(target);
+  return {
+    id: target,
+    name: target,
+    contextLength: 131072,
+    promptUsdPer1M: isFree ? 0 : 1,
+    completionUsdPer1M: isFree ? 0 : 3,
+    inputPricePerToken: isFree ? 0 : 1e-6,
+    outputPricePerToken: isFree ? 0 : 3e-6,
+    isFree,
+    supportsTools: true,
+    supportsReasoning: false,
+    featuredRank: 0
+  };
+}
+async function fetchOpenRouterKeyCredits(overrideKey) {
+  const apiKey = getConfiguredOpenRouterKey(overrideKey);
+  if (!apiKey) {
+    return {
+      configured: false,
+      limitUsd: null,
+      usageUsd: null,
+      limitRemainingUsd: null
+    };
+  }
+  try {
+    const res = await fetch(`${OPENROUTER_API_BASE}/key`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        Accept: "application/json"
+      },
+      signal: AbortSignal.timeout(1e4)
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        configured: true,
+        limitUsd: null,
+        usageUsd: null,
+        limitRemainingUsd: null,
+        error: json?.error?.message || `OpenRouter /key HTTP ${res.status}`
+      };
+    }
+    const d = json.data ?? {};
+    return {
+      configured: true,
+      label: typeof d.label === "string" ? d.label : void 0,
+      limitUsd: typeof d.limit === "number" ? d.limit : null,
+      usageUsd: typeof d.usage === "number" ? d.usage : null,
+      limitRemainingUsd: typeof d.limit_remaining === "number" ? d.limit_remaining : null,
+      isFreeTier: typeof d.is_free_tier === "boolean" ? d.is_free_tier : void 0
+    };
+  } catch (err) {
+    return {
+      configured: true,
+      limitUsd: null,
+      usageUsd: null,
+      limitRemainingUsd: null,
+      error: err instanceof Error ? err.message : "Unable to reach OpenRouter."
+    };
+  }
+}
+function toJsonSchemaNode(schema) {
+  if (!schema || typeof schema !== "object") return {};
+  const src = schema;
+  const out = {};
+  if (src.type !== void 0) {
+    out.type = String(src.type).toLowerCase();
+  }
+  if (typeof src.description === "string") {
+    out.description = src.description;
+  }
+  if (Array.isArray(src.enum)) {
+    out.enum = src.enum;
+  }
+  if (Array.isArray(src.required)) {
+    out.required = src.required;
+  }
+  if (src.items && typeof src.items === "object") {
+    out.items = toJsonSchemaNode(src.items);
+  }
+  if (src.properties && typeof src.properties === "object") {
+    const props = {};
+    for (const [k, v] of Object.entries(src.properties)) {
+      props[k] = toJsonSchemaNode(v);
+    }
+    out.properties = props;
+  }
+  return out;
+}
+function geminiDeclarationsToOpenAiTools(declarations) {
+  return declarations.map((d) => ({
+    type: "function",
+    function: {
+      name: d.name ?? "tool",
+      description: d.description ?? "",
+      parameters: d.parameters ? toJsonSchemaNode(d.parameters) : { type: "object", properties: {} }
+    }
+  }));
+}
+async function invokeOpenRouterChat(params) {
+  const apiKey = getConfiguredOpenRouterKey(params.apiKeyOverride);
+  if (!apiKey) {
+    throw new Error(
+      "OPENROUTER_API_KEY is not configured on the server. Add OPENROUTER_API_KEY in .env or Settings > Secrets."
+    );
+  }
+  const modelInfo = await resolveOpenRouterModelInfo(params.model || DEFAULT_OPENROUTER_MODEL);
+  if (params.enforceBudget !== false) {
+    assertWithinOpenRouterBudget({
+      isFreeModel: modelInfo.isFree,
+      overrideMaxUsd: params.overrideMaxUsd
+    });
+  }
+  const payload = {
+    model: modelInfo.id,
+    messages: params.messages,
+    temperature: typeof params.temperature === "number" ? params.temperature : 0.2,
+    max_tokens: typeof params.maxTokens === "number" ? params.maxTokens : 4096
+  };
+  if (params.tools && params.tools.length > 0 && modelInfo.supportsTools) {
+    payload.tools = params.tools;
+    payload.tool_choice = "auto";
+  }
+  const res = await fetch(`${OPENROUTER_API_BASE}/chat/completions`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+      "HTTP-Referer": "https://www.agentkova.com",
+      "X-Title": "Agent Kova Code Studio"
+    },
+    body: JSON.stringify(payload),
+    signal: params.signal ?? AbortSignal.timeout(55e3)
+  });
+  const rawText = await res.text();
+  let json = {};
+  try {
+    json = JSON.parse(rawText);
+  } catch {
+    throw new Error(`OpenRouter returned non-JSON (HTTP ${res.status}): ${rawText.slice(0, 220)}`);
+  }
+  if (!res.ok) {
+    const errMsg = typeof json.error?.message === "string" ? json.error.message : rawText.slice(0, 280);
+    throw new Error(`OpenRouter (${modelInfo.id}) HTTP ${res.status}: ${errMsg}`);
+  }
+  const choice = Array.isArray(json.choices) ? json.choices[0] : void 0;
+  const msg = choice?.message ?? {};
+  const rawContent = typeof msg.content === "string" ? msg.content : "";
+  const { thinkingTrace: taggedThink, cleanText: cleanContent } = extractThinkBlocks(rawContent);
+  const directReasoning = typeof msg.reasoning_content === "string" ? msg.reasoning_content : typeof msg.reasoning === "string" ? msg.reasoning : "";
+  const thinking = [directReasoning.trim(), (taggedThink || "").trim()].filter(Boolean).join("\n\n");
+  const parsedToolCalls = [];
+  const rawNativeToolCalls = [];
+  if (Array.isArray(msg.tool_calls)) {
+    msg.tool_calls.forEach((tc, idx) => {
+      const name = tc.function?.name?.trim() || "";
+      const rawArgs = tc.function?.arguments ?? "{}";
+      if (!name) return;
+      let argsObj = {};
+      try {
+        argsObj = JSON.parse(rawArgs) || {};
+      } catch {
+        argsObj = {};
+      }
+      const id = tc.id || `or_tc_${Date.now()}_${idx + 1}`;
+      parsedToolCalls.push({ id, name, args: argsObj });
+      rawNativeToolCalls.push({
+        id,
+        type: "function",
+        function: { name, arguments: typeof rawArgs === "string" ? rawArgs : JSON.stringify(argsObj) }
+      });
+    });
+  }
+  let finalText = cleanContent;
+  const allowedToolNames = new Set((params.tools ?? []).map((t) => t.function.name));
+  if (parsedToolCalls.length === 0 && cleanContent && allowedToolNames.size > 0) {
+    const fallback = parseFallbackToolCalls(cleanContent, allowedToolNames);
+    if (fallback.toolCalls.length > 0) {
+      finalText = fallback.remainingText;
+      fallback.toolCalls.forEach((fc, idx) => {
+        parsedToolCalls.push({
+          id: fc.id || `or_fb_${Date.now()}_${idx + 1}`,
+          name: fc.name,
+          args: fc.args
+        });
+      });
+    }
+  }
+  const usage = json.usage ?? {};
+  const promptTokens = Math.max(0, Number(usage.prompt_tokens ?? 0) || 0);
+  const completionTokens = Math.max(0, Number(usage.completion_tokens ?? 0) || 0);
+  const reasoningTokens = Math.max(
+    0,
+    Number(usage.completion_tokens_details?.reasoning_tokens ?? 0) || 0
+  );
+  const reportedCostUsd = typeof usage.cost === "number" && Number.isFinite(usage.cost) && usage.cost >= 0 ? usage.cost : void 0;
+  const costUsd = estimateOpenRouterUsdCost({
+    promptTokens,
+    completionTokens,
+    reasoningTokens,
+    inputPricePerToken: modelInfo.inputPricePerToken,
+    outputPricePerToken: modelInfo.outputPricePerToken,
+    actualCostUsd: reportedCostUsd
+  });
+  const recorded = recordOpenRouterUsage({
+    model: modelInfo.id,
+    promptTokens,
+    completionTokens,
+    reasoningTokens,
+    inputPricePerToken: modelInfo.inputPricePerToken,
+    outputPricePerToken: modelInfo.outputPricePerToken,
+    actualCostUsd: reportedCostUsd
+  });
+  const modelUsed = typeof json.model === "string" && json.model.trim() ? json.model.trim() : modelInfo.id;
+  return {
+    modelUsed,
+    content: finalText.trim(),
+    thinking,
+    toolCalls: parsedToolCalls,
+    rawAssistantMessage: {
+      role: "assistant",
+      content: msg.content ?? (rawNativeToolCalls.length > 0 ? null : finalText),
+      ...rawNativeToolCalls.length > 0 ? { tool_calls: rawNativeToolCalls } : {}
+    },
+    promptTokens,
+    completionTokens,
+    reasoningTokens,
+    costUsd,
+    costInr: recorded.lastCostInr
   };
 }
 
@@ -3164,8 +3781,10 @@ function extractNonThoughtText(response) {
 }
 async function runKovaAgent(req, options = {}) {
   const startedAt = Date.now();
-  assertWithinBudget();
-  const ai = getGeminiClient();
+  const isOpenRouter = req.engine === "openrouter";
+  if (!isOpenRouter) {
+    assertWithinBudget();
+  }
   const thinkingDepth = req.thinkingLevel in THINKING_MAP ? req.thinkingLevel : "HIGH";
   const isSubagent = Boolean(options.isSubagent);
   const webSearchMode = req.webSearchMode === "off" || req.webSearchMode === "live" || req.webSearchMode === "deep" ? req.webSearchMode : req.enableWebSearch ? "live" : "off";
@@ -3179,7 +3798,7 @@ async function runKovaAgent(req, options = {}) {
   ];
   if (!isSubagent) {
     declarations.push(DELEGATE_TASK_DECLARATION);
-    if (webSearchMode !== "off") {
+    if (webSearchMode !== "off" && (!isOpenRouter || Boolean(getGeminiOrGoogleApiKey()))) {
       declarations.push(WEB_RESEARCH_DECLARATION);
     }
   }
@@ -3231,8 +3850,8 @@ ${req.contextBrief.trim().slice(0, 4e3)}` : "";
     costInr: 0
   };
   let finalText = "";
-  let activeModel = PRIMARY_FREE_MODEL;
-  let webSearchActive = webSearchMode !== "off" || referenceUrls.length > 0;
+  let activeModel = isOpenRouter ? req.openrouterModel?.trim() || DEFAULT_OPENROUTER_MODEL : PRIMARY_FREE_MODEL;
+  let webSearchActive = !isOpenRouter && (webSearchMode !== "off" || referenceUrls.length > 0);
   let subagentCalls = 0;
   let webResearchCalls = 0;
   let loopPrevented = false;
@@ -3242,600 +3861,679 @@ ${req.contextBrief.trim().slice(0, 4e3)}` : "";
   const approvedSet = new Set(Array.isArray(req.approvedActionIds) ? req.approvedActionIds : []);
   const thinkingChunks = [];
   const emit = options.onEvent;
-  for (let turn = 0; turn < maxTurns; turn++) {
-    assertWithinBudget();
+  const runWorkspaceTool = async (callName, args) => {
+    const toolStart = Date.now();
+    const stepId = generateEntityId("step");
+    const liveDesc = describeToolStartAction(callName, args);
     emit?.({
-      type: "phase",
-      phase: turn === 0 ? webSearchActive ? "Thinking & grounding with live web search\u2026" : "Thinking through your mission\u2026" : `Step ${turn + 1}: Synthesizing findings & planning next action\u2026`,
-      model: activeModel
+      type: "tool_start",
+      id: stepId,
+      toolName: callName,
+      label: liveDesc.label,
+      detail: liveDesc.detail,
+      targetPath: liveDesc.targetPath
     });
-    const callModel = async (modelName, allowSearch) => {
-      const turnTools = [{ functionDeclarations: declarations }];
-      if (allowSearch) {
-        turnTools.unshift({ googleSearch: {} }, { urlContext: {} });
-      }
-      const isLite = modelName === FALLBACK_FREE_MODEL;
-      return withRetry(
-        () => ai.models.generateContent({
-          model: modelName,
-          contents,
-          config: {
-            systemInstruction,
-            thinkingConfig: isLite ? { thinkingLevel: ThinkingLevel.LOW, includeThoughts: true } : { thinkingLevel: THINKING_MAP[thinkingDepth], includeThoughts: true },
-            tools: turnTools,
-            toolConfig: allowSearch ? { includeServerSideToolInvocations: true } : void 0
-          }
-        })
-      );
-    };
-    let response;
+    let resultPayload;
+    let label = callName;
+    let inputSummary = "";
+    let outputSummary = "";
+    let status = "completed";
     try {
-      response = await callModel(activeModel, webSearchActive);
-    } catch (err) {
-      if (isQuotaExceededError(err) && activeModel === PRIMARY_FREE_MODEL) {
-        activeModel = FALLBACK_FREE_MODEL;
-        webSearchActive = false;
-        emit?.({
-          type: "phase",
-          phase: "Switching to fast fallback model\u2026",
-          model: activeModel
-        });
-        response = await callModel(FALLBACK_FREE_MODEL, false);
-      } else {
-        throw err;
-      }
-    }
-    const turnThought = extractThinkingFromResponse(response);
-    if (turnThought) {
-      thinkingChunks.push(turnThought);
-      emit?.({ type: "thought", text: turnThought });
-    }
-    const grounding = extractGroundingDetails(response);
-    for (const link of grounding.citations) {
-      if (!citationsMap.has(link.uri)) {
-        citationsMap.set(link.uri, link);
-      }
-    }
-    for (const q of grounding.searchQueries) {
-      searchQueriesSet.add(q);
-    }
-    for (const u of grounding.fetchedUrls) {
-      fetchedUrlsSet.add(u);
-    }
-    if (grounding.searchQueries.length > 0 && !isSubagent) {
-      const searchStepId = generateEntityId("step");
-      emit?.({
-        type: "tool_start",
-        id: searchStepId,
-        toolName: "web_research",
-        label: `Searched web: ${grounding.searchQueries.slice(0, 2).join(" \xB7 ").slice(0, 80)}`,
-        detail: `${grounding.citations.length} live source(s)`
-      });
-      emit?.({
-        type: "tool_done",
-        id: searchStepId,
-        toolName: "web_research",
-        label: `Grounded with ${grounding.citations.length} live source${grounding.citations.length === 1 ? "" : "s"}`,
-        status: "completed",
-        durationMs: 1
-      });
-    }
-    const turnUsage = extractUsageMetadata(response);
-    const recorded = recordGeminiUsage({
-      model: activeModel,
-      promptTokens: turnUsage.promptTokens,
-      outputTokens: turnUsage.outputTokens,
-      thoughtTokens: turnUsage.thoughtTokens
-    });
-    turnUsage.costInr = recorded.lastCostInr;
-    addTokenUsage(tokenUsage, turnUsage);
-    const modelContent = response.candidates?.[0]?.content;
-    const functionCalls = response.functionCalls;
-    if (!functionCalls || functionCalls.length === 0) {
-      finalText = extractNonThoughtText(response);
-      emit?.({ type: "phase", phase: "Finalizing response\u2026", model: activeModel });
-      break;
-    }
-    if (modelContent) {
-      contents.push(modelContent);
-    }
-    const functionResponseParts = [];
-    for (const call of functionCalls) {
-      const toolStart = Date.now();
-      const args = call.args ?? {};
-      const callName = call.name ?? "unknown_tool";
-      const stepId = generateEntityId("step");
-      const liveDesc = describeToolStartAction(callName, args);
-      emit?.({
-        type: "tool_start",
-        id: stepId,
-        toolName: callName,
-        label: liveDesc.label,
-        detail: liveDesc.detail,
-        targetPath: liveDesc.targetPath
-      });
-      let resultPayload;
-      let label = callName;
-      let inputSummary = "";
-      let outputSummary = "";
-      let status = "completed";
-      try {
-        const callSig = computeToolSignature(callName, args);
-        const loopCheck = detectRepeatedToolLoop(executedSignatures, callSig, 2);
-        if (loopCheck.isLoop) {
-          loopPrevented = true;
-          throw new Error(
-            `Loop detected: "${callName}" was called identically ${loopCheck.repeatCount} times. Synthesize from existing results or choose a different approach.`
-          );
-        }
-        executedSignatures.push(callSig);
-        const approvalCheck = requiresSupervisedApproval(
-          req.soul.autonomyMode,
-          callName,
-          args
+      const callSig = computeToolSignature(callName, args);
+      const loopCheck = detectRepeatedToolLoop(executedSignatures, callSig, 2);
+      if (loopCheck.isLoop) {
+        loopPrevented = true;
+        throw new Error(
+          `Loop detected: "${callName}" was called identically ${loopCheck.repeatCount} times. Synthesize from existing results or choose a different approach.`
         );
-        if (approvalCheck.required && !approvedSet.has(callSig) && !approvedSet.has(callName)) {
-          const pending = {
-            id: callSig,
-            toolName: callName,
-            actionSummary: approvalCheck.actionSummary,
-            reason: approvalCheck.reason,
-            args
-          };
-          pendingApprovals.push(pending);
-          label = `Awaiting approval: ${approvalCheck.actionSummary}`;
-          inputSummary = approvalCheck.actionSummary;
-          outputSummary = approvalCheck.reason;
-          resultPayload = {
-            awaitingApproval: true,
-            actionSummary: approvalCheck.actionSummary,
-            reason: approvalCheck.reason
-          };
-        } else {
-          switch (callName) {
-            case "memory_recall": {
-              const query = String(args.query ?? "").trim();
-              const rawCat = typeof args.category === "string" ? args.category.toLowerCase() : void 0;
-              const cat = VALID_MEMORY_CATEGORIES.includes(rawCat) ? rawCat : void 0;
-              const ranked = rankRelevantMemories(req.memories, query, cat, 6);
-              for (const item of ranked) {
-                if (!mutations.recalledMemoryIds.includes(item.memory.id)) {
-                  mutations.recalledMemoryIds.push(item.memory.id);
-                }
+      }
+      executedSignatures.push(callSig);
+      const approvalCheck = requiresSupervisedApproval(
+        req.soul.autonomyMode,
+        callName,
+        args
+      );
+      if (approvalCheck.required && !approvedSet.has(callSig) && !approvedSet.has(callName)) {
+        const pending = {
+          id: callSig,
+          toolName: callName,
+          actionSummary: approvalCheck.actionSummary,
+          reason: approvalCheck.reason,
+          args
+        };
+        pendingApprovals.push(pending);
+        label = `Awaiting approval: ${approvalCheck.actionSummary}`;
+        inputSummary = approvalCheck.actionSummary;
+        outputSummary = approvalCheck.reason;
+        resultPayload = {
+          awaitingApproval: true,
+          actionSummary: approvalCheck.actionSummary,
+          reason: approvalCheck.reason
+        };
+      } else {
+        switch (callName) {
+          case "memory_recall": {
+            const query = String(args.query ?? "").trim();
+            const rawCat = typeof args.category === "string" ? args.category.toLowerCase() : void 0;
+            const cat = VALID_MEMORY_CATEGORIES.includes(rawCat) ? rawCat : void 0;
+            const ranked = rankRelevantMemories(req.memories, query, cat, 6);
+            for (const item of ranked) {
+              if (!mutations.recalledMemoryIds.includes(item.memory.id)) {
+                mutations.recalledMemoryIds.push(item.memory.id);
               }
-              label = `Recalled ${ranked.length} memory ${ranked.length === 1 ? "entry" : "entries"}`;
-              inputSummary = `query: "${query.slice(0, 80)}"${cat ? ` \xB7 category: ${cat}` : ""}`;
-              outputSummary = ranked.length > 0 ? ranked.map((r) => r.memory.title).join(", ").slice(0, 220) : "No matching memories found.";
-              resultPayload = {
-                matches: ranked.map((r) => ({
-                  id: r.memory.id,
-                  title: r.memory.title,
-                  category: r.memory.category,
-                  content: r.memory.content,
-                  tags: r.memory.tags
-                }))
-              };
-              break;
             }
-            case "memory_store": {
-              const title = String(args.title ?? "").trim().slice(0, BLUEPRINT_LIMITS.MEMORY_TITLE_MAX);
-              const content = String(args.content ?? "").trim().slice(0, BLUEPRINT_LIMITS.MEMORY_CONTENT_MAX);
-              const rawCat = String(args.category ?? "fact").toLowerCase();
-              const category = VALID_MEMORY_CATEGORIES.includes(rawCat) ? rawCat : "fact";
-              const tags = normalizeStringArray(
-                args.tags,
-                BLUEPRINT_LIMITS.MEMORY_TAGS_MAX,
-                BLUEPRINT_LIMITS.MEMORY_TAG_LEN_MAX
+            label = `Recalled ${ranked.length} memory ${ranked.length === 1 ? "entry" : "entries"}`;
+            inputSummary = `query: "${query.slice(0, 80)}"${cat ? ` \xB7 category: ${cat}` : ""}`;
+            outputSummary = ranked.length > 0 ? ranked.map((r) => r.memory.title).join(", ").slice(0, 220) : "No matching memories found.";
+            resultPayload = {
+              matches: ranked.map((r) => ({
+                id: r.memory.id,
+                title: r.memory.title,
+                category: r.memory.category,
+                content: r.memory.content,
+                tags: r.memory.tags
+              }))
+            };
+            break;
+          }
+          case "memory_store": {
+            const title = String(args.title ?? "").trim().slice(0, BLUEPRINT_LIMITS.MEMORY_TITLE_MAX);
+            const content = String(args.content ?? "").trim().slice(0, BLUEPRINT_LIMITS.MEMORY_CONTENT_MAX);
+            const rawCat = String(args.category ?? "fact").toLowerCase();
+            const category = VALID_MEMORY_CATEGORIES.includes(rawCat) ? rawCat : "fact";
+            const tags = normalizeStringArray(
+              args.tags,
+              BLUEPRINT_LIMITS.MEMORY_TAGS_MAX,
+              BLUEPRINT_LIMITS.MEMORY_TAG_LEN_MAX
+            );
+            if (!title || !content) {
+              throw new Error("memory_store requires both title and content");
+            }
+            mutations.newMemories.push({ title, content, category, tags });
+            label = `Saved memory: ${title.slice(0, 48)}`;
+            inputSummary = `[${category}] ${title}`;
+            outputSummary = `Queued durable memory (${content.length} chars)`;
+            resultPayload = { saved: true, title, category, tags };
+            break;
+          }
+          case "session_search": {
+            const query = String(args.query ?? "").trim();
+            const index = Array.isArray(req.sessionIndex) ? req.sessionIndex : [];
+            const matches = rankSessionHistory(index, query, 5);
+            label = `Searched past sessions: ${matches.length} ${matches.length === 1 ? "match" : "matches"}`;
+            inputSummary = `query: "${query.slice(0, 80)}"`;
+            outputSummary = matches.length > 0 ? matches.map((m) => m.title).join(" \xB7 ").slice(0, 220) : "No matching past sessions.";
+            resultPayload = { matches };
+            break;
+          }
+          case "skill_load": {
+            const rawSlug = String(args.slug ?? "").trim().toLowerCase();
+            const normalizedSlug = slugifySkillName(rawSlug);
+            const found = req.skills.find(
+              (s) => s.slug.toLowerCase() === rawSlug || s.slug.toLowerCase() === normalizedSlug
+            );
+            if (!found) {
+              throw new Error(`Skill "${rawSlug}" not found in Skills Registry.`);
+            }
+            if (!mutations.loadedSkillSlugs?.includes(found.slug)) {
+              mutations.loadedSkillSlugs?.push(found.slug);
+            }
+            label = `Loaded skill SOP: ${found.name}`;
+            inputSummary = `slug: ${found.slug}`;
+            outputSummary = `Disclosed ${found.instructions.length} chars of SKILL.md`;
+            resultPayload = {
+              slug: found.slug,
+              name: found.name,
+              category: found.category,
+              triggers: found.triggers,
+              instructions: found.instructions
+            };
+            break;
+          }
+          case "skill_create": {
+            const name = String(args.name ?? "").trim().slice(0, BLUEPRINT_LIMITS.SKILL_NAME_MAX);
+            const description = String(args.description ?? "").trim().slice(0, BLUEPRINT_LIMITS.SKILL_DESC_MAX);
+            const instructions = String(args.instructions ?? "").trim().slice(0, BLUEPRINT_LIMITS.SKILL_INSTRUCTIONS_MAX);
+            const rawCat = String(args.category ?? "custom").toLowerCase();
+            const category = VALID_SKILL_CATEGORIES.includes(rawCat) ? rawCat : "custom";
+            const triggers = normalizeStringArray(
+              args.triggers,
+              BLUEPRINT_LIMITS.SKILL_TRIGGERS_MAX,
+              BLUEPRINT_LIMITS.SKILL_TRIGGER_LEN_MAX
+            );
+            if (!name || !description || !instructions) {
+              throw new Error("skill_create requires name, description, and instructions");
+            }
+            mutations.newSkills.push({ name, description, instructions, category, triggers });
+            label = `Registered skill: ${name.slice(0, 48)}`;
+            inputSummary = `${category} \xB7 ${triggers.join(", ") || "auto"}`;
+            outputSummary = `Added "${name}" to Skills Registry`;
+            resultPayload = { created: true, name, category, triggers };
+            break;
+          }
+          case "skill_update": {
+            const rawSlug = String(args.slug ?? "").trim();
+            const targetSlug = slugifySkillName(rawSlug);
+            const existing = req.skills.find(
+              (s) => s.slug.toLowerCase() === rawSlug.toLowerCase() || s.slug.toLowerCase() === targetSlug
+            );
+            const instructions = String(args.instructions ?? "").trim().slice(0, BLUEPRINT_LIMITS.SKILL_INSTRUCTIONS_MAX);
+            if (!existing || !instructions) {
+              throw new Error(
+                existing ? "skill_update requires non-empty updated instructions" : `Skill "${rawSlug}" not found to update`
               );
-              if (!title || !content) {
-                throw new Error("memory_store requires both title and content");
-              }
-              mutations.newMemories.push({ title, content, category, tags });
-              label = `Saved memory: ${title.slice(0, 48)}`;
-              inputSummary = `[${category}] ${title}`;
-              outputSummary = `Queued durable memory (${content.length} chars)`;
-              resultPayload = { saved: true, title, category, tags };
-              break;
             }
-            case "session_search": {
-              const query = String(args.query ?? "").trim();
-              const index = Array.isArray(req.sessionIndex) ? req.sessionIndex : [];
-              const matches = rankSessionHistory(index, query, 5);
-              label = `Searched past sessions: ${matches.length} ${matches.length === 1 ? "match" : "matches"}`;
-              inputSummary = `query: "${query.slice(0, 80)}"`;
-              outputSummary = matches.length > 0 ? matches.map((m) => m.title).join(" \xB7 ").slice(0, 220) : "No matching past sessions.";
-              resultPayload = { matches };
-              break;
+            const description = typeof args.description === "string" && args.description.trim() ? args.description.trim().slice(0, BLUEPRINT_LIMITS.SKILL_DESC_MAX) : void 0;
+            const triggers = Array.isArray(args.triggers) ? normalizeStringArray(
+              args.triggers,
+              BLUEPRINT_LIMITS.SKILL_TRIGGERS_MAX,
+              BLUEPRINT_LIMITS.SKILL_TRIGGER_LEN_MAX
+            ) : void 0;
+            mutations.updatedSkills.push({
+              slug: existing.slug,
+              description,
+              instructions,
+              triggers
+            });
+            label = `Evolved skill: ${existing.name}`;
+            inputSummary = `slug: ${existing.slug}`;
+            outputSummary = `Updated SKILL.md (${instructions.length} chars)`;
+            resultPayload = { updated: true, slug: existing.slug };
+            break;
+          }
+          case "artifact_write": {
+            const title = String(args.title ?? "").trim().slice(0, BLUEPRINT_LIMITS.ARTIFACT_TITLE_MAX);
+            const content = String(args.content ?? "").trim().slice(0, BLUEPRINT_LIMITS.ARTIFACT_CONTENT_MAX);
+            const rawKind = String(args.kind ?? "markdown").toLowerCase();
+            const kind = ["markdown", "code", "table", "plan"].includes(
+              rawKind
+            ) ? rawKind : "markdown";
+            const language = String(args.language ?? (kind === "code" ? "typescript" : "markdown")).trim().slice(0, BLUEPRINT_LIMITS.ARTIFACT_LANG_MAX);
+            if (!title || !content) {
+              throw new Error("artifact_write requires both title and content");
             }
-            case "skill_load": {
-              const rawSlug = String(args.slug ?? "").trim().toLowerCase();
-              const normalizedSlug = slugifySkillName(rawSlug);
-              const found = req.skills.find(
-                (s) => s.slug.toLowerCase() === rawSlug || s.slug.toLowerCase() === normalizedSlug
-              );
-              if (!found) {
-                throw new Error(`Skill "${rawSlug}" not found in Skills Registry.`);
-              }
-              if (!mutations.loadedSkillSlugs?.includes(found.slug)) {
-                mutations.loadedSkillSlugs?.push(found.slug);
-              }
-              label = `Loaded skill SOP: ${found.name}`;
-              inputSummary = `slug: ${found.slug}`;
-              outputSummary = `Disclosed ${found.instructions.length} chars of SKILL.md`;
-              resultPayload = {
-                slug: found.slug,
-                name: found.name,
-                category: found.category,
-                triggers: found.triggers,
-                instructions: found.instructions
-              };
-              break;
-            }
-            case "skill_create": {
-              const name = String(args.name ?? "").trim().slice(0, BLUEPRINT_LIMITS.SKILL_NAME_MAX);
-              const description = String(args.description ?? "").trim().slice(0, BLUEPRINT_LIMITS.SKILL_DESC_MAX);
-              const instructions = String(args.instructions ?? "").trim().slice(0, BLUEPRINT_LIMITS.SKILL_INSTRUCTIONS_MAX);
-              const rawCat = String(args.category ?? "custom").toLowerCase();
-              const category = VALID_SKILL_CATEGORIES.includes(rawCat) ? rawCat : "custom";
-              const triggers = normalizeStringArray(
-                args.triggers,
-                BLUEPRINT_LIMITS.SKILL_TRIGGERS_MAX,
-                BLUEPRINT_LIMITS.SKILL_TRIGGER_LEN_MAX
-              );
-              if (!name || !description || !instructions) {
-                throw new Error("skill_create requires name, description, and instructions");
-              }
-              mutations.newSkills.push({ name, description, instructions, category, triggers });
-              label = `Registered skill: ${name.slice(0, 48)}`;
-              inputSummary = `${category} \xB7 ${triggers.join(", ") || "auto"}`;
-              outputSummary = `Added "${name}" to Skills Registry`;
-              resultPayload = { created: true, name, category, triggers };
-              break;
-            }
-            case "skill_update": {
-              const rawSlug = String(args.slug ?? "").trim();
-              const targetSlug = slugifySkillName(rawSlug);
-              const existing = req.skills.find(
-                (s) => s.slug.toLowerCase() === rawSlug.toLowerCase() || s.slug.toLowerCase() === targetSlug
-              );
-              const instructions = String(args.instructions ?? "").trim().slice(0, BLUEPRINT_LIMITS.SKILL_INSTRUCTIONS_MAX);
-              if (!existing || !instructions) {
-                throw new Error(
-                  existing ? "skill_update requires non-empty updated instructions" : `Skill "${rawSlug}" not found to update`
-                );
-              }
-              const description = typeof args.description === "string" && args.description.trim() ? args.description.trim().slice(0, BLUEPRINT_LIMITS.SKILL_DESC_MAX) : void 0;
-              const triggers = Array.isArray(args.triggers) ? normalizeStringArray(
-                args.triggers,
-                BLUEPRINT_LIMITS.SKILL_TRIGGERS_MAX,
-                BLUEPRINT_LIMITS.SKILL_TRIGGER_LEN_MAX
-              ) : void 0;
-              mutations.updatedSkills.push({
-                slug: existing.slug,
-                description,
-                instructions,
-                triggers
-              });
-              label = `Evolved skill: ${existing.name}`;
-              inputSummary = `slug: ${existing.slug}`;
-              outputSummary = `Updated SKILL.md (${instructions.length} chars)`;
-              resultPayload = { updated: true, slug: existing.slug };
-              break;
-            }
-            case "artifact_write": {
-              const title = String(args.title ?? "").trim().slice(0, BLUEPRINT_LIMITS.ARTIFACT_TITLE_MAX);
-              const content = String(args.content ?? "").trim().slice(0, BLUEPRINT_LIMITS.ARTIFACT_CONTENT_MAX);
-              const rawKind = String(args.kind ?? "markdown").toLowerCase();
-              const kind = ["markdown", "code", "table", "plan"].includes(
-                rawKind
-              ) ? rawKind : "markdown";
-              const language = String(args.language ?? (kind === "code" ? "typescript" : "markdown")).trim().slice(0, BLUEPRINT_LIMITS.ARTIFACT_LANG_MAX);
-              if (!title || !content) {
-                throw new Error("artifact_write requires both title and content");
-              }
-              mutations.newArtifacts.push({ title, kind, language, content });
-              label = `Published artifact: ${title.slice(0, 48)}`;
-              inputSummary = `${kind} (${language}) \xB7 ${title}`;
-              outputSummary = `Published to Artifact Studio (${content.length.toLocaleString("en-US")} chars)`;
-              resultPayload = { published: true, title, kind, language, characters: content.length };
-              break;
-            }
-            case "sandbox_compute": {
+            mutations.newArtifacts.push({ title, kind, language, content });
+            label = `Published artifact: ${title.slice(0, 48)}`;
+            inputSummary = `${kind} (${language}) \xB7 ${title}`;
+            outputSummary = `Published to Artifact Studio (${content.length.toLocaleString("en-US")} chars)`;
+            resultPayload = { published: true, title, kind, language, characters: content.length };
+            break;
+          }
+          case "sandbox_compute": {
+            const expression = String(args.expression ?? "").trim();
+            const calcLabel = typeof args.label === "string" && args.label.trim() ? args.label.trim().slice(0, 80) : "Evaluated formula";
+            const computed = evaluateExpression(expression);
+            label = `${calcLabel}: ${computed.formatted}`;
+            inputSummary = computed.expression.slice(0, 140);
+            outputSummary = `= ${computed.formatted}`;
+            resultPayload = {
+              expression: computed.expression,
+              value: computed.value,
+              formatted: computed.formatted
+            };
+            break;
+          }
+          case "stem_solve": {
+            const op = String(args.operation ?? "").trim().toLowerCase();
+            const variable = typeof args.variable === "string" ? args.variable : "x";
+            if (op === "root") {
               const expression = String(args.expression ?? "").trim();
-              const calcLabel = typeof args.label === "string" && args.label.trim() ? args.label.trim().slice(0, 80) : "Evaluated formula";
-              const computed = evaluateExpression(expression);
-              label = `${calcLabel}: ${computed.formatted}`;
-              inputSummary = computed.expression.slice(0, 140);
-              outputSummary = `= ${computed.formatted}`;
-              resultPayload = {
-                expression: computed.expression,
-                value: computed.value,
-                formatted: computed.formatted
-              };
-              break;
+              const min = Number(args.min ?? args.a);
+              const max = Number(args.max ?? args.b);
+              const solved = solveEquationRoot({ expression, variable, min, max });
+              label = `Root solved: ${variable} = ${solved.formatted}`;
+              inputSummary = `f(${variable}) = ${expression.slice(0, 90)} on [${min}, ${max}]`;
+              outputSummary = `${variable} = ${solved.formatted} (residual ${solved.residual.toExponential(2)}, ${solved.iterations} iters)`;
+              resultPayload = { operation: op, ...solved };
+            } else if (op === "integrate") {
+              const expression = String(args.expression ?? "").trim();
+              const a = Number(args.min ?? args.a);
+              const b = Number(args.max ?? args.b);
+              const solved = integrateDefinite({ expression, variable, a, b });
+              label = `Integral solved: ${solved.formatted}`;
+              inputSummary = `\u222B(${expression.slice(0, 80)}) d${variable} on [${a}, ${b}]`;
+              outputSummary = `= ${solved.formatted} (${solved.steps} Simpson intervals)`;
+              resultPayload = { operation: op, ...solved };
+            } else if (op === "derivative") {
+              const expression = String(args.expression ?? "").trim();
+              const x = Number(args.x);
+              const solved = differentiateAt({ expression, variable, x });
+              label = `Derivative solved: ${solved.formatted}`;
+              inputSummary = `d/d${variable}(${expression.slice(0, 80)}) at ${variable}=${x}`;
+              outputSummary = `= ${solved.formatted}`;
+              resultPayload = { operation: op, ...solved };
+            } else if (op === "linear_system") {
+              const matrix = Array.isArray(args.matrix) ? args.matrix.map((row) => Array.isArray(row) ? row.map(Number) : []) : [];
+              const rhs = Array.isArray(args.rhs) ? args.rhs.map(Number) : [];
+              const solved = solveLinearSystem({ matrix, rhs });
+              label = `Linear system solved (${rhs.length}\xD7${rhs.length})`;
+              inputSummary = `${rhs.length}\xD7${rhs.length} Ax = b`;
+              outputSummary = `[${solved.formatted.join(", ")}]`;
+              resultPayload = { operation: op, ...solved };
+            } else if (op === "quadratic") {
+              const a = Number(args.a);
+              const b = Number(args.b);
+              const c = Number(args.c);
+              const solved = solveQuadratic({ a, b, c });
+              label = `Quadratic solved: ${solved.roots.join(", ")}`;
+              inputSummary = `${a}x\xB2 + ${b}x + ${c} = 0`;
+              outputSummary = `${solved.type}: [${solved.roots.join(", ")}]`;
+              resultPayload = { operation: op, ...solved };
+            } else {
+              throw new Error(
+                `Unsupported stem_solve operation "${op}". Use root, integrate, derivative, linear_system, or quadratic.`
+              );
             }
-            case "stem_solve": {
-              const op = String(args.operation ?? "").trim().toLowerCase();
-              const variable = typeof args.variable === "string" ? args.variable : "x";
-              if (op === "root") {
-                const expression = String(args.expression ?? "").trim();
-                const min = Number(args.min ?? args.a);
-                const max = Number(args.max ?? args.b);
-                const solved = solveEquationRoot({ expression, variable, min, max });
-                label = `Root solved: ${variable} = ${solved.formatted}`;
-                inputSummary = `f(${variable}) = ${expression.slice(0, 90)} on [${min}, ${max}]`;
-                outputSummary = `${variable} = ${solved.formatted} (residual ${solved.residual.toExponential(2)}, ${solved.iterations} iters)`;
-                resultPayload = { operation: op, ...solved };
-              } else if (op === "integrate") {
-                const expression = String(args.expression ?? "").trim();
-                const a = Number(args.min ?? args.a);
-                const b = Number(args.max ?? args.b);
-                const solved = integrateDefinite({ expression, variable, a, b });
-                label = `Integral solved: ${solved.formatted}`;
-                inputSummary = `\u222B(${expression.slice(0, 80)}) d${variable} on [${a}, ${b}]`;
-                outputSummary = `= ${solved.formatted} (${solved.steps} Simpson intervals)`;
-                resultPayload = { operation: op, ...solved };
-              } else if (op === "derivative") {
-                const expression = String(args.expression ?? "").trim();
-                const x = Number(args.x);
-                const solved = differentiateAt({ expression, variable, x });
-                label = `Derivative solved: ${solved.formatted}`;
-                inputSummary = `d/d${variable}(${expression.slice(0, 80)}) at ${variable}=${x}`;
-                outputSummary = `= ${solved.formatted}`;
-                resultPayload = { operation: op, ...solved };
-              } else if (op === "linear_system") {
-                const matrix = Array.isArray(args.matrix) ? args.matrix.map((row) => Array.isArray(row) ? row.map(Number) : []) : [];
-                const rhs = Array.isArray(args.rhs) ? args.rhs.map(Number) : [];
-                const solved = solveLinearSystem({ matrix, rhs });
-                label = `Linear system solved (${rhs.length}\xD7${rhs.length})`;
-                inputSummary = `${rhs.length}\xD7${rhs.length} Ax = b`;
-                outputSummary = `[${solved.formatted.join(", ")}]`;
-                resultPayload = { operation: op, ...solved };
-              } else if (op === "quadratic") {
-                const a = Number(args.a);
-                const b = Number(args.b);
-                const c = Number(args.c);
-                const solved = solveQuadratic({ a, b, c });
-                label = `Quadratic solved: ${solved.roots.join(", ")}`;
-                inputSummary = `${a}x\xB2 + ${b}x + ${c} = 0`;
-                outputSummary = `${solved.type}: [${solved.roots.join(", ")}]`;
-                resultPayload = { operation: op, ...solved };
-              } else {
-                throw new Error(
-                  `Unsupported stem_solve operation "${op}". Use root, integrate, derivative, linear_system, or quadratic.`
-                );
-              }
-              break;
+            break;
+          }
+          case "schedule_create": {
+            const name = String(args.name ?? "").trim().slice(0, BLUEPRINT_LIMITS.AUTOMATION_NAME_MAX);
+            const prompt = String(args.prompt ?? "").trim().slice(0, BLUEPRINT_LIMITS.AUTOMATION_PROMPT_MAX);
+            const rawCadence = String(args.cadence ?? "daily").toLowerCase();
+            const cadence = VALID_CADENCES.includes(rawCadence) ? rawCadence : "daily";
+            const scheduleLabel = typeof args.scheduleLabel === "string" && args.scheduleLabel.trim() ? args.scheduleLabel.trim().slice(0, BLUEPRINT_LIMITS.AUTOMATION_SCHEDULE_MAX) : defaultScheduleLabel(cadence);
+            if (!name || !prompt) {
+              throw new Error("schedule_create requires name and prompt");
             }
-            case "schedule_create": {
-              const name = String(args.name ?? "").trim().slice(0, BLUEPRINT_LIMITS.AUTOMATION_NAME_MAX);
-              const prompt = String(args.prompt ?? "").trim().slice(0, BLUEPRINT_LIMITS.AUTOMATION_PROMPT_MAX);
-              const rawCadence = String(args.cadence ?? "daily").toLowerCase();
-              const cadence = VALID_CADENCES.includes(rawCadence) ? rawCadence : "daily";
-              const scheduleLabel = typeof args.scheduleLabel === "string" && args.scheduleLabel.trim() ? args.scheduleLabel.trim().slice(0, BLUEPRINT_LIMITS.AUTOMATION_SCHEDULE_MAX) : defaultScheduleLabel(cadence);
-              if (!name || !prompt) {
-                throw new Error("schedule_create requires name and prompt");
-              }
-              mutations.newAutomations.push({ name, prompt, cadence, scheduleLabel });
-              label = `Scheduled automation: ${name.slice(0, 48)}`;
-              inputSummary = `${cadence} \xB7 ${scheduleLabel}`;
-              outputSummary = `Added "${name}" to Automations`;
-              resultPayload = { scheduled: true, name, cadence, scheduleLabel };
-              break;
+            mutations.newAutomations.push({ name, prompt, cadence, scheduleLabel });
+            label = `Scheduled automation: ${name.slice(0, 48)}`;
+            inputSummary = `${cadence} \xB7 ${scheduleLabel}`;
+            outputSummary = `Added "${name}" to Automations`;
+            resultPayload = { scheduled: true, name, cadence, scheduleLabel };
+            break;
+          }
+          case "delegate_task": {
+            if (isSubagent) {
+              throw new Error("Nested subagent delegation is blocked to prevent unbounded recursion.");
             }
-            case "delegate_task": {
-              if (isSubagent) {
-                throw new Error("Nested subagent delegation is blocked to prevent unbounded recursion.");
-              }
-              if (subagentCalls >= MAX_SUBAGENT_CALLS) {
-                throw new Error(`Maximum of ${MAX_SUBAGENT_CALLS} isolated subagents per mission reached.`);
-              }
-              subagentCalls += 1;
-              const goal = String(args.goal ?? "").trim().slice(0, 2e3);
-              const context = typeof args.context === "string" ? args.context.trim().slice(0, 2500) : "";
-              const rawDepth = String(args.depth ?? "LOW").toUpperCase();
-              const subDepth = rawDepth === "MEDIUM" ? "MEDIUM" : "LOW";
-              if (!goal) {
-                throw new Error("delegate_task requires a non-empty goal");
-              }
-              const subRes = await runKovaAgent(
-                {
-                  ...req,
-                  prompt: context ? `${goal}
+            if (subagentCalls >= MAX_SUBAGENT_CALLS) {
+              throw new Error(`Maximum of ${MAX_SUBAGENT_CALLS} isolated subagents per mission reached.`);
+            }
+            subagentCalls += 1;
+            const goal = String(args.goal ?? "").trim().slice(0, 2e3);
+            const context = typeof args.context === "string" ? args.context.trim().slice(0, 2500) : "";
+            const rawDepth = String(args.depth ?? "LOW").toUpperCase();
+            const subDepth = rawDepth === "MEDIUM" ? "MEDIUM" : "LOW";
+            if (!goal) {
+              throw new Error("delegate_task requires a non-empty goal");
+            }
+            const subRes = await runKovaAgent(
+              {
+                ...req,
+                prompt: context ? `${goal}
 
 Subtask Context:
 ${context}` : goal,
-                  history: [],
-                  thinkingLevel: subDepth
-                },
-                { isSubagent: true, maxTurns: 3, skipHistory: true }
-              );
-              addTokenUsage(tokenUsage, subRes.tokenUsage);
-              for (const c of subRes.citations) {
-                if (!citationsMap.has(c.uri)) citationsMap.set(c.uri, c);
+                history: [],
+                thinkingLevel: subDepth
+              },
+              {
+                isSubagent: true,
+                maxTurns: 3,
+                skipHistory: true,
+                openrouterApiKeyOverride: options.openrouterApiKeyOverride
               }
-              for (const memId of subRes.mutations.recalledMemoryIds) {
-                if (!mutations.recalledMemoryIds.includes(memId)) {
-                  mutations.recalledMemoryIds.push(memId);
-                }
-              }
-              mutations.newMemories.push(...subRes.mutations.newMemories);
-              const subTok = subRes.tokenUsage?.totalTokens ?? 0;
-              label = `Subagent #${subagentCalls} (${subDepth.toLowerCase()}): ${goal.slice(0, 44)}`;
-              inputSummary = `Isolated context \xB7 ${subDepth} depth`;
-              outputSummary = `${subRes.reply.replace(/\s+/g, " ").slice(0, 160)} (${subTok.toLocaleString("en-US")} tok)`;
-              resultPayload = {
-                subagentId: `sub_${subagentCalls}`,
-                depth: subDepth,
-                modelUsed: subRes.modelUsed,
-                tokensUsed: subTok,
-                findings: subRes.reply,
-                toolStepsCount: subRes.toolTraces.length
-              };
-              break;
+            );
+            addTokenUsage(tokenUsage, subRes.tokenUsage);
+            for (const c of subRes.citations) {
+              if (!citationsMap.has(c.uri)) citationsMap.set(c.uri, c);
             }
-            case "web_research": {
-              if (webResearchCalls >= MAX_WEB_RESEARCH_CALLS) {
-                throw new Error(`Maximum of ${MAX_WEB_RESEARCH_CALLS} web_research calls per mission reached.`);
+            for (const memId of subRes.mutations.recalledMemoryIds) {
+              if (!mutations.recalledMemoryIds.includes(memId)) {
+                mutations.recalledMemoryIds.push(memId);
               }
-              webResearchCalls += 1;
-              const query = String(args.query ?? "").trim();
-              if (!query) {
-                throw new Error("web_research requires a non-empty query");
-              }
-              const focus = typeof args.focus === "string" ? args.focus.trim() : void 0;
-              const urls = Array.isArray(args.urls) ? args.urls.filter((u) => typeof u === "string") : [];
-              const research = await runWebResearchSubquery({ query, urls, focus });
-              addTokenUsage(tokenUsage, research.tokenUsage);
-              for (const c of research.citations) {
-                if (!citationsMap.has(c.uri)) citationsMap.set(c.uri, c);
-              }
-              for (const q of research.searchQueries) {
-                searchQueriesSet.add(q);
-              }
-              for (const u of research.fetchedUrls) {
-                fetchedUrlsSet.add(u);
-              }
-              label = `Web Research #${webResearchCalls}: ${query.slice(0, 56)}`;
-              inputSummary = `${focus ? `[${focus}] ` : ""}${query.slice(0, 100)}`;
-              outputSummary = `${research.citations.length} source(s) \xB7 ${research.summary.replace(/\s+/g, " ").slice(0, 140)}`;
-              resultPayload = {
-                summary: research.summary,
-                citations: research.citations.slice(0, 8),
-                searchQueries: research.searchQueries,
-                fetchedUrls: research.fetchedUrls
-              };
-              break;
             }
-            case "web_extract": {
-              const url = String(args.url ?? "").trim();
-              if (!url) {
-                throw new Error("web_extract requires a public https:// url");
+            mutations.newMemories.push(...subRes.mutations.newMemories);
+            const subTok = subRes.tokenUsage?.totalTokens ?? 0;
+            label = `Subagent #${subagentCalls} (${subDepth.toLowerCase()}): ${goal.slice(0, 44)}`;
+            inputSummary = `Isolated context \xB7 ${subDepth} depth`;
+            outputSummary = `${subRes.reply.replace(/\s+/g, " ").slice(0, 160)} (${subTok.toLocaleString("en-US")} tok)`;
+            resultPayload = {
+              subagentId: `sub_${subagentCalls}`,
+              depth: subDepth,
+              modelUsed: subRes.modelUsed,
+              tokensUsed: subTok,
+              findings: subRes.reply,
+              toolStepsCount: subRes.toolTraces.length
+            };
+            break;
+          }
+          case "web_research": {
+            if (webResearchCalls >= MAX_WEB_RESEARCH_CALLS) {
+              throw new Error(`Maximum of ${MAX_WEB_RESEARCH_CALLS} web_research calls per mission reached.`);
+            }
+            webResearchCalls += 1;
+            const query = String(args.query ?? "").trim();
+            if (!query) {
+              throw new Error("web_research requires a non-empty query");
+            }
+            const focus = typeof args.focus === "string" ? args.focus.trim() : void 0;
+            const urls = Array.isArray(args.urls) ? args.urls.filter((u) => typeof u === "string") : [];
+            const research = await runWebResearchSubquery({ query, urls, focus });
+            addTokenUsage(tokenUsage, research.tokenUsage);
+            for (const c of research.citations) {
+              if (!citationsMap.has(c.uri)) citationsMap.set(c.uri, c);
+            }
+            for (const q of research.searchQueries) {
+              searchQueriesSet.add(q);
+            }
+            for (const u of research.fetchedUrls) {
+              fetchedUrlsSet.add(u);
+            }
+            label = `Web Research #${webResearchCalls}: ${query.slice(0, 56)}`;
+            inputSummary = `${focus ? `[${focus}] ` : ""}${query.slice(0, 100)}`;
+            outputSummary = `${research.citations.length} source(s) \xB7 ${research.summary.replace(/\s+/g, " ").slice(0, 140)}`;
+            resultPayload = {
+              summary: research.summary,
+              citations: research.citations.slice(0, 8),
+              searchQueries: research.searchQueries,
+              fetchedUrls: research.fetchedUrls
+            };
+            break;
+          }
+          case "web_extract": {
+            const url = String(args.url ?? "").trim();
+            if (!url) {
+              throw new Error("web_extract requires a public https:// url");
+            }
+            const extracted = await extractPublicWebpage(url);
+            fetchedUrlsSet.add(extracted.finalUrl);
+            citationsMap.set(extracted.finalUrl, {
+              title: extracted.title || extracted.finalUrl,
+              uri: extracted.finalUrl
+            });
+            label = `Extracted webpage: ${extracted.title.slice(0, 48)}`;
+            inputSummary = extracted.finalUrl;
+            outputSummary = `${extracted.wordCount} words \xB7 ${extracted.links.length} links`;
+            resultPayload = {
+              title: extracted.title,
+              url: extracted.finalUrl,
+              description: extracted.description,
+              headings: extracted.headings.slice(0, 15),
+              links: extracted.links.slice(0, 20),
+              textContent: wrapUntrustedToolOutput(
+                extracted.finalUrl,
+                extracted.textContent.slice(0, 6500)
+              )
+            };
+            break;
+          }
+          case "secrets_list": {
+            const statusSummary = getServerSecretsStatus();
+            label = `Checked server secrets (${statusSummary.configuredCount} configured)`;
+            inputSummary = "server secrets status";
+            outputSummary = `${statusSummary.configuredCount} of ${statusSummary.secrets.length} API secrets configured`;
+            resultPayload = {
+              configuredCount: statusSummary.configuredCount,
+              secrets: statusSummary.secrets.map((s) => ({
+                envVar: s.envVar,
+                label: s.label,
+                category: s.category,
+                authMode: s.authMode,
+                configured: s.configured,
+                defaultBaseUrl: s.defaultBaseUrl
+              }))
+            };
+            break;
+          }
+          case "external_api_call": {
+            const url = String(args.url ?? "").trim();
+            const method = String(args.method ?? "GET").toUpperCase();
+            const secretEnvVar = args.secretEnvVar ? String(args.secretEnvVar).trim() : void 0;
+            const authMode = args.authMode ? String(args.authMode).trim() : void 0;
+            let parsedBody;
+            if (typeof args.bodyJson === "string" && args.bodyJson.trim()) {
+              try {
+                parsedBody = JSON.parse(args.bodyJson);
+              } catch {
+                parsedBody = args.bodyJson;
               }
-              const extracted = await extractPublicWebpage(url);
-              fetchedUrlsSet.add(extracted.finalUrl);
-              citationsMap.set(extracted.finalUrl, {
-                title: extracted.title || extracted.finalUrl,
-                uri: extracted.finalUrl
-              });
-              label = `Extracted webpage: ${extracted.title.slice(0, 48)}`;
-              inputSummary = extracted.finalUrl;
-              outputSummary = `${extracted.wordCount} words \xB7 ${extracted.links.length} links`;
-              resultPayload = {
-                title: extracted.title,
-                url: extracted.finalUrl,
-                description: extracted.description,
-                headings: extracted.headings.slice(0, 15),
-                links: extracted.links.slice(0, 20),
-                textContent: wrapUntrustedToolOutput(
-                  extracted.finalUrl,
-                  extracted.textContent.slice(0, 6500)
-                )
-              };
-              break;
             }
-            case "secrets_list": {
-              const status2 = getServerSecretsStatus();
-              label = `Checked server secrets (${status2.configuredCount} configured)`;
-              inputSummary = "server secrets status";
-              outputSummary = `${status2.configuredCount} of ${status2.secrets.length} API secrets configured`;
-              resultPayload = {
-                configuredCount: status2.configuredCount,
-                secrets: status2.secrets.map((s) => ({
-                  envVar: s.envVar,
-                  label: s.label,
-                  category: s.category,
-                  authMode: s.authMode,
-                  configured: s.configured,
-                  defaultBaseUrl: s.defaultBaseUrl
-                }))
-              };
-              break;
-            }
-            case "external_api_call": {
-              const url = String(args.url ?? "").trim();
-              const method = String(args.method ?? "GET").toUpperCase();
-              const secretEnvVar = args.secretEnvVar ? String(args.secretEnvVar).trim() : void 0;
-              const authMode = args.authMode ? String(args.authMode).trim() : void 0;
-              let parsedBody;
-              if (typeof args.bodyJson === "string" && args.bodyJson.trim()) {
-                try {
-                  parsedBody = JSON.parse(args.bodyJson);
-                } catch {
-                  parsedBody = args.bodyJson;
-                }
-              }
-              const proxyRes = await executeExternalApiProxy({
-                url,
-                method,
-                secretEnvVar,
-                authMode,
-                body: parsedBody
-              });
-              label = `API ${method} ${new URL(proxyRes.url).hostname} (${proxyRes.statusCode})`;
-              inputSummary = `${method} ${url}${secretEnvVar ? ` [${secretEnvVar}]` : ""}`;
-              outputSummary = `HTTP ${proxyRes.statusCode} in ${proxyRes.durationMs}ms`;
-              const rawBody = typeof proxyRes.bodyJson !== "undefined" ? JSON.stringify(proxyRes.bodyJson).slice(0, 8e3) : proxyRes.bodyText.slice(0, 8e3);
-              resultPayload = {
-                ok: proxyRes.ok,
-                statusCode: proxyRes.statusCode,
-                url: proxyRes.url,
-                secretEnvVarUsed: proxyRes.secretEnvVarUsed,
-                body: wrapUntrustedToolOutput(proxyRes.url, rawBody)
-              };
-              break;
-            }
-            default: {
-              status = "error";
-              label = `Unsupported tool: ${callName}`;
-              inputSummary = callName;
-              outputSummary = "Tool is not registered in Kova runtime.";
-              resultPayload = { error: `Unknown tool: ${callName}` };
-            }
+            const proxyRes = await executeExternalApiProxy({
+              url,
+              method,
+              secretEnvVar,
+              authMode,
+              body: parsedBody
+            });
+            label = `API ${method} ${new URL(proxyRes.url).hostname} (${proxyRes.statusCode})`;
+            inputSummary = `${method} ${url}${secretEnvVar ? ` [${secretEnvVar}]` : ""}`;
+            outputSummary = `HTTP ${proxyRes.statusCode} in ${proxyRes.durationMs}ms`;
+            const rawBody = typeof proxyRes.bodyJson !== "undefined" ? JSON.stringify(proxyRes.bodyJson).slice(0, 8e3) : proxyRes.bodyText.slice(0, 8e3);
+            resultPayload = {
+              ok: proxyRes.ok,
+              statusCode: proxyRes.statusCode,
+              url: proxyRes.url,
+              secretEnvVarUsed: proxyRes.secretEnvVarUsed,
+              body: wrapUntrustedToolOutput(proxyRes.url, rawBody)
+            };
+            break;
+          }
+          default: {
+            status = "error";
+            label = `Unsupported tool: ${callName}`;
+            inputSummary = callName;
+            outputSummary = "Tool is not registered in Kova runtime.";
+            resultPayload = { error: `Unknown tool: ${callName}` };
           }
         }
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message.includes("BUDGET_LIMIT_REACHED")) {
+        throw err;
+      }
+      status = "error";
+      label = `Tool error (${callName})`;
+      inputSummary = JSON.stringify(args).slice(0, 120);
+      outputSummary = message.slice(0, 200);
+      resultPayload = { error: message };
+    }
+    const toolDurationMs = Math.max(1, Date.now() - toolStart);
+    toolTraces.push({
+      id: generateEntityId("trace"),
+      toolName: callName,
+      label,
+      inputSummary,
+      outputSummary,
+      status,
+      durationMs: toolDurationMs
+    });
+    emit?.({
+      type: "tool_done",
+      id: stepId,
+      toolName: callName,
+      label,
+      detail: outputSummary,
+      status,
+      durationMs: toolDurationMs
+    });
+    return resultPayload;
+  };
+  if (isOpenRouter) {
+    const modelInfo = await resolveOpenRouterModelInfo(activeModel);
+    activeModel = modelInfo.id;
+    const orTools = geminiDeclarationsToOpenAiTools(declarations);
+    const toolFallbackNote = !modelInfo.supportsTools ? '\n\nWhen calling tools, emit a ```kova_tool JSON block with {"name":"web_extract","arguments":{"url":"..."}}.' : "";
+    const orMessages = [
+      { role: "system", content: `${systemInstruction}${toolFallbackNote}` },
+      ...isSubagent || options.skipHistory ? [] : req.history.slice(-8).map((msg) => ({
+        role: msg.role,
+        content: msg.content.slice(0, 4e3)
+      })),
+      {
+        role: "user",
+        content: [
+          req.prompt.trim(),
+          referenceUrls.length > 0 ? `Reference URLs:
+${referenceUrls.join("\n")}` : ""
+        ].filter(Boolean).join("\n\n")
+      }
+    ];
+    for (let turn = 0; turn < maxTurns; turn++) {
+      emit?.({
+        type: "phase",
+        phase: turn === 0 ? `OpenRouter (${modelInfo.id}): thinking through your mission\u2026` : `Step ${turn + 1} (${modelInfo.id}): synthesizing findings & planning next action\u2026`,
+        model: modelInfo.id
+      });
+      const reply = await invokeOpenRouterChat({
+        model: modelInfo.id,
+        messages: orMessages,
+        tools: modelInfo.supportsTools ? orTools : void 0,
+        apiKeyOverride: options.openrouterApiKeyOverride
+      });
+      activeModel = reply.modelUsed;
+      addTokenUsage(tokenUsage, {
+        promptTokens: reply.promptTokens,
+        outputTokens: reply.completionTokens,
+        thoughtTokens: reply.reasoningTokens,
+        totalTokens: reply.promptTokens + reply.completionTokens,
+        costInr: reply.costInr
+      });
+      if (reply.thinking) {
+        thinkingChunks.push(reply.thinking);
+        emit?.({ type: "thought", text: reply.thinking });
+      }
+      if (reply.toolCalls.length === 0) {
+        finalText = reply.content;
+        emit?.({ type: "phase", phase: "Finalizing response\u2026", model: activeModel });
+        break;
+      }
+      orMessages.push(reply.rawAssistantMessage);
+      for (const tc of reply.toolCalls) {
+        const resultPayload = await runWorkspaceTool(tc.name, tc.args);
+        if (reply.rawAssistantMessage.tool_calls && reply.rawAssistantMessage.tool_calls.length > 0) {
+          orMessages.push({
+            role: "tool",
+            tool_call_id: tc.id,
+            content: JSON.stringify(resultPayload).slice(0, 24e3)
+          });
+        } else {
+          orMessages.push({
+            role: "user",
+            content: `Tool "${tc.name}" output:
+${JSON.stringify(resultPayload).slice(0, 24e3)}`
+          });
+        }
+      }
+    }
+  } else {
+    const ai = getGeminiClient();
+    for (let turn = 0; turn < maxTurns; turn++) {
+      assertWithinBudget();
+      emit?.({
+        type: "phase",
+        phase: turn === 0 ? webSearchActive ? "Thinking & grounding with live web search\u2026" : "Thinking through your mission\u2026" : `Step ${turn + 1}: Synthesizing findings & planning next action\u2026`,
+        model: activeModel
+      });
+      const callModel = async (modelName, allowSearch) => {
+        const turnTools = [{ functionDeclarations: declarations }];
+        if (allowSearch) {
+          turnTools.unshift({ googleSearch: {} }, { urlContext: {} });
+        }
+        const isLite = modelName === FALLBACK_FREE_MODEL;
+        return withRetry(
+          () => ai.models.generateContent({
+            model: modelName,
+            contents,
+            config: {
+              systemInstruction,
+              thinkingConfig: isLite ? { thinkingLevel: ThinkingLevel.LOW, includeThoughts: true } : { thinkingLevel: THINKING_MAP[thinkingDepth], includeThoughts: true },
+              tools: turnTools,
+              toolConfig: allowSearch ? { includeServerSideToolInvocations: true } : void 0
+            }
+          })
+        );
+      };
+      let response;
+      try {
+        response = await callModel(activeModel, webSearchActive);
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        if (message.includes("BUDGET_LIMIT_REACHED")) {
+        if (isQuotaExceededError(err) && activeModel === PRIMARY_FREE_MODEL) {
+          activeModel = FALLBACK_FREE_MODEL;
+          webSearchActive = false;
+          emit?.({
+            type: "phase",
+            phase: "Switching to fast fallback model\u2026",
+            model: activeModel
+          });
+          response = await callModel(FALLBACK_FREE_MODEL, false);
+        } else {
           throw err;
         }
-        status = "error";
-        label = `Tool error (${callName})`;
-        inputSummary = JSON.stringify(args).slice(0, 120);
-        outputSummary = message.slice(0, 200);
-        resultPayload = { error: message };
       }
-      const toolDurationMs = Math.max(1, Date.now() - toolStart);
-      toolTraces.push({
-        id: generateEntityId("trace"),
-        toolName: callName,
-        label,
-        inputSummary,
-        outputSummary,
-        status,
-        durationMs: toolDurationMs
-      });
-      emit?.({
-        type: "tool_done",
-        id: stepId,
-        toolName: callName,
-        label,
-        detail: outputSummary,
-        status,
-        durationMs: toolDurationMs
-      });
-      functionResponseParts.push({
-        functionResponse: {
-          id: call.id,
-          name: callName,
-          response: resultPayload
+      const turnThought = extractThinkingFromResponse(response);
+      if (turnThought) {
+        thinkingChunks.push(turnThought);
+        emit?.({ type: "thought", text: turnThought });
+      }
+      const grounding = extractGroundingDetails(response);
+      for (const link of grounding.citations) {
+        if (!citationsMap.has(link.uri)) {
+          citationsMap.set(link.uri, link);
         }
+      }
+      for (const q of grounding.searchQueries) {
+        searchQueriesSet.add(q);
+      }
+      for (const u of grounding.fetchedUrls) {
+        fetchedUrlsSet.add(u);
+      }
+      if (grounding.searchQueries.length > 0 && !isSubagent) {
+        const searchStepId = generateEntityId("step");
+        emit?.({
+          type: "tool_start",
+          id: searchStepId,
+          toolName: "web_research",
+          label: `Searched web: ${grounding.searchQueries.slice(0, 2).join(" \xB7 ").slice(0, 80)}`,
+          detail: `${grounding.citations.length} live source(s)`
+        });
+        emit?.({
+          type: "tool_done",
+          id: searchStepId,
+          toolName: "web_research",
+          label: `Grounded with ${grounding.citations.length} live source${grounding.citations.length === 1 ? "" : "s"}`,
+          status: "completed",
+          durationMs: 1
+        });
+      }
+      const turnUsage = extractUsageMetadata(response);
+      const recorded = recordGeminiUsage({
+        model: activeModel,
+        promptTokens: turnUsage.promptTokens,
+        outputTokens: turnUsage.outputTokens,
+        thoughtTokens: turnUsage.thoughtTokens
+      });
+      turnUsage.costInr = recorded.lastCostInr;
+      addTokenUsage(tokenUsage, turnUsage);
+      const modelContent = response.candidates?.[0]?.content;
+      const functionCalls = response.functionCalls;
+      if (!functionCalls || functionCalls.length === 0) {
+        finalText = extractNonThoughtText(response);
+        emit?.({ type: "phase", phase: "Finalizing response\u2026", model: activeModel });
+        break;
+      }
+      if (modelContent) {
+        contents.push(modelContent);
+      }
+      const functionResponseParts = [];
+      for (const call of functionCalls) {
+        const callName = call.name ?? "unknown_tool";
+        const args = call.args ?? {};
+        const resultPayload = await runWorkspaceTool(callName, args);
+        functionResponseParts.push({
+          functionResponse: {
+            id: call.id,
+            name: callName,
+            response: resultPayload
+          }
+        });
+      }
+      contents.push({
+        role: "user",
+        parts: functionResponseParts
       });
     }
-    contents.push({
-      role: "user",
-      parts: functionResponseParts
-    });
   }
   if (!finalText) {
     finalText = "Execution completed across the requested tools. Review the Execution Trace and Artifact Studio for the generated outputs.";
@@ -3899,7 +4597,7 @@ var VALID_MINI_CATEGORIES = [
 var MAX_MINI_HTML_BYTES = 12e4;
 
 // src/lib/codeDiff.ts
-var MAX_VIRTUAL_FILES = 32;
+var MAX_VIRTUAL_FILES = 64;
 var MAX_VIRTUAL_FILE_BYTES = 12e4;
 var MAX_VIRTUAL_PATH_LENGTH = 160;
 function normalizeVirtualPath(rawPath) {
@@ -5028,9 +5726,11 @@ function buildProjectOverview(files) {
 }
 async function runCodeAgent(req, options = {}) {
   const startedAt = Date.now();
-  assertWithinBudget();
+  const isOpenRouter = req.engine === "openrouter";
+  if (!isOpenRouter) {
+    assertWithinBudget();
+  }
   const emit = options.onEvent;
-  const ai = getGeminiClient();
   const mode = req.mode === "plan" ? "plan" : "build";
   const thinkingDepth = req.thinkingLevel in THINKING_MAP ? req.thinkingLevel : "HIGH";
   const webSearchMode = req.webSearchMode === "off" || req.webSearchMode === "live" || req.webSearchMode === "deep" ? req.webSearchMode : "off";
@@ -5048,7 +5748,7 @@ async function runCodeAgent(req, options = {}) {
     originalFiles.push({ ...normalized });
     fileMap.set(safePath, { ...normalized });
   }
-  const declarations = webSearchMode !== "off" ? [...CODE_AGENT_DECLARATIONS, WEB_RESEARCH_DECLARATION] : [...CODE_AGENT_DECLARATIONS];
+  const declarations = webSearchMode !== "off" && (!isOpenRouter || Boolean(getGeminiOrGoogleApiKey())) ? [...CODE_AGENT_DECLARATIONS, WEB_RESEARCH_DECLARATION] : [...CODE_AGENT_DECLARATIONS];
   const modeDirective = mode === "plan" ? `# PLAN MODE (READ-ONLY ARCHITECTURE & DIFF PLAN)
 You are operating in READ-ONLY Plan Mode (like Claude Code Plan Mode).
 - Inspect the codebase with \`code_list_files\`, \`code_read_file\`, and \`code_grep\` (and \`code_run_verify\` if helpful).
@@ -5095,375 +5795,449 @@ ${modeDirective}${searchDirective}`;
     costInr: 0
   };
   let finalText = "";
-  let activeModel = PRIMARY_FREE_MODEL;
+  let activeModel = isOpenRouter ? req.openrouterModel?.trim() || DEFAULT_OPENROUTER_MODEL : PRIMARY_FREE_MODEL;
   let webSearchActive = webSearchMode !== "off" || referenceUrls.length > 0;
   let webResearchCalls = 0;
   let lastVerifyResult;
   let mutatedSinceLastVerify = false;
   const thinkingChunks = [];
-  for (let turn = 0; turn < MAX_CODING_TURNS; turn++) {
-    assertWithinBudget();
+  const runSharedTool = async (callName, args) => {
+    const toolStart = Date.now();
+    const stepId = generateEntityId("step");
+    const liveDesc = describeToolStartAction(callName, args);
     emit?.({
-      type: "phase",
-      phase: turn === 0 ? mode === "plan" ? "Analyzing codebase & drafting architecture plan\u2026" : "Thinking & inspecting project files\u2026" : `Iteration ${turn + 1}: Planning next code changes & verification\u2026`,
-      model: activeModel
+      type: "tool_start",
+      id: stepId,
+      toolName: callName,
+      label: liveDesc.label,
+      detail: liveDesc.detail,
+      targetPath: liveDesc.targetPath
     });
-    const callModel = async (modelName, allowSearch) => {
-      const turnTools = [{ functionDeclarations: declarations }];
-      if (allowSearch) {
-        turnTools.unshift({ googleSearch: {} }, { urlContext: {} });
-      }
-      const isLite = modelName === FALLBACK_FREE_MODEL;
-      return withRetry(
-        () => ai.models.generateContent({
-          model: modelName,
-          contents,
-          config: {
-            systemInstruction,
-            thinkingConfig: isLite ? { thinkingLevel: ThinkingLevel2.LOW, includeThoughts: true } : { thinkingLevel: THINKING_MAP[thinkingDepth], includeThoughts: true },
-            tools: turnTools,
-            toolConfig: allowSearch ? { includeServerSideToolInvocations: true } : void 0
-          }
-        })
-      );
-    };
-    let response;
+    let resultPayload;
+    let label = callName;
+    let inputSummary = "";
+    let outputSummary = "";
+    let status = "completed";
     try {
-      response = await callModel(activeModel, webSearchActive);
+      switch (callName) {
+        case "code_list_files": {
+          const list = Array.from(fileMap.values()).sort((a, b) => a.path.localeCompare(b.path)).map((f) => ({
+            path: f.path,
+            language: f.language || inferLanguageFromPath(f.path),
+            lines: f.content ? f.content.split("\n").length : 0,
+            bytes: Buffer.byteLength(f.content, "utf8")
+          }));
+          label = `Listed ${list.length} project file${list.length === 1 ? "" : "s"}`;
+          inputSummary = "project root";
+          outputSummary = list.map((f) => f.path).join(", ").slice(0, 180);
+          resultPayload = { files: list };
+          break;
+        }
+        case "code_read_file": {
+          const safePath = normalizeVirtualPath(String(args.path ?? ""));
+          const found = fileMap.get(safePath);
+          if (!found) {
+            throw new Error(`File "${safePath}" does not exist in this project.`);
+          }
+          const lines = found.content.replace(/\r\n/g, "\n").split("\n");
+          const startLine = Math.max(1, Number(args.startLine ?? 1) || 1);
+          const endLine = Math.min(
+            lines.length,
+            Number(args.endLine ?? lines.length) || lines.length
+          );
+          const slice = lines.slice(startLine - 1, endLine).map((line, idx) => `${startLine + idx}: ${line}`).join("\n");
+          label = `Read ${safePath} (L${startLine}\u2013L${endLine})`;
+          inputSummary = safePath;
+          outputSummary = `${endLine - startLine + 1} lines (${slice.length} chars)`;
+          resultPayload = {
+            path: safePath,
+            totalLines: lines.length,
+            startLine,
+            endLine,
+            numberedContent: slice.slice(0, 32e3)
+          };
+          break;
+        }
+        case "code_grep": {
+          const pattern = String(args.pattern ?? "").trim();
+          if (!pattern) throw new Error("code_grep requires a non-empty pattern.");
+          const matches = grepProjectFiles(Array.from(fileMap.values()), pattern, {
+            caseSensitive: Boolean(args.caseSensitive),
+            maxMatches: 50
+          });
+          label = `Grep "${pattern.slice(0, 42)}" -> ${matches.length} match${matches.length === 1 ? "" : "es"}`;
+          inputSummary = pattern.slice(0, 100);
+          outputSummary = matches.length > 0 ? matches.slice(0, 3).map((m) => `${m.path}:${m.line}`).join(", ") : "No matches found.";
+          resultPayload = { matches };
+          break;
+        }
+        case "code_edit_patch": {
+          if (mode === "plan") {
+            throw new Error("Plan Mode is read-only. Describe the edit in your plan instead.");
+          }
+          const safePath = normalizeVirtualPath(String(args.path ?? ""));
+          const existing = fileMap.get(safePath);
+          if (!existing) {
+            throw new Error(`Cannot patch missing file "${safePath}". Use code_write_file to create it.`);
+          }
+          const targetContent = String(args.targetContent ?? "");
+          const replacementContent = String(args.replacementContent ?? "");
+          const allowMultiple = Boolean(args.allowMultiple);
+          const patched = applySurgicalPatch(
+            existing.content,
+            targetContent,
+            replacementContent,
+            allowMultiple
+          );
+          if (Buffer.byteLength(patched.updatedContent, "utf8") > MAX_VIRTUAL_FILE_BYTES) {
+            throw new Error(`Patched file exceeds ${MAX_VIRTUAL_FILE_BYTES} bytes.`);
+          }
+          fileMap.set(safePath, { ...existing, content: patched.updatedContent });
+          mutatedSinceLastVerify = true;
+          emit?.({ type: "file_change", path: safePath, action: "edited" });
+          label = `Patched ${safePath} (${patched.matchCount} edit${patched.matchCount === 1 ? "" : "s"})`;
+          inputSummary = safePath;
+          outputSummary = `Updated (${patched.updatedContent.split("\n").length} lines)`;
+          resultPayload = {
+            ok: true,
+            path: safePath,
+            matchCount: patched.matchCount,
+            totalLines: patched.updatedContent.split("\n").length
+          };
+          break;
+        }
+        case "code_write_file": {
+          if (mode === "plan") {
+            throw new Error("Plan Mode is read-only. Describe the file change in your plan instead.");
+          }
+          const safePath = normalizeVirtualPath(String(args.path ?? ""));
+          const content = String(args.content ?? "");
+          if (Buffer.byteLength(content, "utf8") > MAX_VIRTUAL_FILE_BYTES) {
+            throw new Error(`File exceeds ${MAX_VIRTUAL_FILE_BYTES} bytes.`);
+          }
+          if (!fileMap.has(safePath) && fileMap.size >= MAX_VIRTUAL_FILES) {
+            throw new Error(`Project limit of ${MAX_VIRTUAL_FILES} files reached.`);
+          }
+          const isNew = !fileMap.has(safePath);
+          fileMap.set(safePath, {
+            path: safePath,
+            content,
+            language: inferLanguageFromPath(safePath)
+          });
+          mutatedSinceLastVerify = true;
+          emit?.({ type: "file_change", path: safePath, action: isNew ? "created" : "edited" });
+          label = `${isNew ? "Created" : "Wrote"} ${safePath}`;
+          inputSummary = safePath;
+          outputSummary = `${content.split("\n").length} lines (${content.length} chars)`;
+          resultPayload = {
+            ok: true,
+            path: safePath,
+            created: isNew,
+            totalLines: content.split("\n").length
+          };
+          break;
+        }
+        case "code_delete_file": {
+          if (mode === "plan") {
+            throw new Error("Plan Mode is read-only. File deletion is blocked.");
+          }
+          const safePath = normalizeVirtualPath(String(args.path ?? ""));
+          if (!fileMap.has(safePath)) {
+            throw new Error(`File "${safePath}" does not exist.`);
+          }
+          fileMap.delete(safePath);
+          mutatedSinceLastVerify = true;
+          emit?.({ type: "file_change", path: safePath, action: "deleted" });
+          label = `Deleted ${safePath}`;
+          inputSummary = safePath;
+          outputSummary = "Removed from project";
+          resultPayload = { ok: true, deleted: safePath };
+          break;
+        }
+        case "code_run_verify": {
+          const runTests = args.runTests !== false;
+          const verify = await verifyProjectInSandbox(Array.from(fileMap.values()), { runTests });
+          lastVerifyResult = verify;
+          mutatedSinceLastVerify = false;
+          status = verify.ok ? "completed" : "error";
+          label = verify.ok ? `Verified sandbox: ${verify.summary}` : `Verification failed: ${verify.summary}`;
+          inputSummary = runTests ? "esbuild syntax + node:test" : "esbuild syntax check";
+          outputSummary = (verify.stderr || verify.stdout || verify.summary).replace(/\s+/g, " ").slice(0, 220);
+          resultPayload = {
+            ok: verify.ok,
+            syntaxOk: verify.syntaxOk,
+            testsExecuted: verify.testsExecuted,
+            testsPassed: verify.testsPassed,
+            exitCode: verify.exitCode,
+            diagnostics: verify.diagnostics,
+            stdout: verify.stdout.slice(0, 6e3),
+            stderr: verify.stderr.slice(0, 4e3),
+            summary: verify.summary
+          };
+          break;
+        }
+        case "code_audit_defects": {
+          const pathFilter = typeof args.pathFilter === "string" ? args.pathFilter.trim() : "";
+          const audit = auditProjectDefects(Array.from(fileMap.values()));
+          const filtered = pathFilter ? audit.defects.filter((d) => d.path.includes(pathFilter)) : audit.defects;
+          label = `Audited defects: ${filtered.length} finding(s) (${audit.criticalCount} critical)`;
+          inputSummary = pathFilter || "all project files";
+          outputSummary = filtered.length > 0 ? filtered.slice(0, 3).map((d) => `${d.path}:${d.line} [${d.ruleId}]`).join(", ") : "0 defects detected.";
+          resultPayload = {
+            summary: audit.summary,
+            criticalCount: audit.criticalCount,
+            warningCount: audit.warningCount,
+            infoCount: audit.infoCount,
+            untestedSourceCount: audit.untestedSourceCount,
+            defects: filtered.slice(0, 25)
+          };
+          break;
+        }
+        case "code_find_features": {
+          const modules = discoverProjectFeatures(Array.from(fileMap.values()));
+          const totalSymbols = modules.reduce((sum, m) => sum + m.symbols.length, 0);
+          const untested = modules.filter((m) => !m.isTestFile && !m.hasTests).map((m) => m.path);
+          label = `Indexed ${totalSymbols} symbol(s) across ${modules.length} file(s)`;
+          inputSummary = "project symbol & coverage map";
+          outputSummary = untested.length > 0 ? `Untested: ${untested.join(", ")}` : "All runtime modules covered by tests";
+          resultPayload = { modules };
+          break;
+        }
+        case "sandbox_compute": {
+          const expr = String(args.expression ?? "").trim();
+          const computed = evaluateExpression(expr);
+          label = `Computed: ${computed.formatted}`;
+          inputSummary = computed.expression.slice(0, 120);
+          outputSummary = `= ${computed.formatted}`;
+          resultPayload = { ...computed };
+          break;
+        }
+        case "web_research": {
+          if (webResearchCalls >= MAX_WEB_RESEARCH_CALLS2) {
+            throw new Error(`Maximum of ${MAX_WEB_RESEARCH_CALLS2} web_research calls reached.`);
+          }
+          webResearchCalls += 1;
+          const query = String(args.query ?? "").trim();
+          if (!query) throw new Error("web_research requires a non-empty query.");
+          const focus = typeof args.focus === "string" ? args.focus.trim() : void 0;
+          const urls = Array.isArray(args.urls) ? args.urls.filter((u) => typeof u === "string") : [];
+          const research = await runWebResearchSubquery({ query, urls, focus });
+          addTokenUsage(tokenUsage, research.tokenUsage);
+          for (const c of research.citations) {
+            if (!citationsMap.has(c.uri)) citationsMap.set(c.uri, c);
+          }
+          for (const q of research.searchQueries) searchQueriesSet.add(q);
+          for (const u of research.fetchedUrls) fetchedUrlsSet.add(u);
+          label = `Web Docs #${webResearchCalls}: ${query.slice(0, 52)}`;
+          inputSummary = query.slice(0, 100);
+          outputSummary = `${research.citations.length} source(s) found`;
+          resultPayload = {
+            summary: research.summary,
+            citations: research.citations.slice(0, 6),
+            searchQueries: research.searchQueries
+          };
+          break;
+        }
+        default: {
+          status = "error";
+          label = `Unsupported coding tool: ${callName}`;
+          inputSummary = callName;
+          outputSummary = "Tool not registered.";
+          resultPayload = { error: `Unknown tool: ${callName}` };
+        }
+      }
     } catch (err) {
-      if (isQuotaExceededError(err) && activeModel === PRIMARY_FREE_MODEL) {
-        activeModel = FALLBACK_FREE_MODEL;
-        webSearchActive = false;
-        emit?.({
-          type: "phase",
-          phase: "Switching to fast fallback model\u2026",
-          model: activeModel
-        });
-        response = await callModel(FALLBACK_FREE_MODEL, false);
-      } else {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message.includes("BUDGET_LIMIT_REACHED")) {
         throw err;
       }
+      status = "error";
+      label = `Tool error (${callName})`;
+      inputSummary = JSON.stringify(args).slice(0, 120);
+      outputSummary = message.slice(0, 200);
+      resultPayload = { error: message };
     }
-    const turnThought = extractThinkingFromResponse(response);
-    if (turnThought) {
-      thinkingChunks.push(turnThought);
-      emit?.({ type: "thought", text: turnThought });
-    }
-    const grounding = extractGroundingDetails(response);
-    for (const c of grounding.citations) {
-      if (!citationsMap.has(c.uri)) citationsMap.set(c.uri, c);
-    }
-    for (const q of grounding.searchQueries) searchQueriesSet.add(q);
-    for (const u of grounding.fetchedUrls) fetchedUrlsSet.add(u);
-    const turnUsage = extractUsageMetadata(response);
-    const recorded = recordGeminiUsage({
-      model: activeModel,
-      promptTokens: turnUsage.promptTokens,
-      outputTokens: turnUsage.outputTokens,
-      thoughtTokens: turnUsage.thoughtTokens
+    const toolDurationMs = Math.max(1, Date.now() - toolStart);
+    toolTraces.push({
+      id: generateEntityId("trace"),
+      toolName: callName,
+      label,
+      inputSummary,
+      outputSummary,
+      status,
+      durationMs: toolDurationMs
     });
-    turnUsage.costInr = recorded.lastCostInr;
-    addTokenUsage(tokenUsage, turnUsage);
-    const modelContent = response.candidates?.[0]?.content;
-    const functionCalls = response.functionCalls;
-    if (!functionCalls || functionCalls.length === 0) {
-      finalText = extractNonThoughtText(response);
-      emit?.({ type: "phase", phase: "Wrapping up build summary\u2026", model: activeModel });
-      break;
-    }
-    if (modelContent) {
-      contents.push(modelContent);
-    }
-    const functionResponseParts = [];
-    for (const call of functionCalls) {
-      const toolStart = Date.now();
-      const args = call.args ?? {};
-      const callName = call.name ?? "unknown_tool";
-      const stepId = generateEntityId("step");
-      const liveDesc = describeToolStartAction(callName, args);
+    emit?.({
+      type: "tool_done",
+      id: stepId,
+      toolName: callName,
+      label,
+      detail: outputSummary,
+      status,
+      durationMs: toolDurationMs
+    });
+    return resultPayload;
+  };
+  if (isOpenRouter) {
+    const modelInfo = await resolveOpenRouterModelInfo(activeModel);
+    activeModel = modelInfo.id;
+    const orTools = geminiDeclarationsToOpenAiTools(declarations);
+    const toolFallbackNote = !modelInfo.supportsTools ? '\n\nWhen calling tools, emit a ```kova_tool JSON block with {"name":"code_read_file","arguments":{"path":"..."}}.' : "";
+    const orMessages = [
+      { role: "system", content: `${systemInstruction}${toolFallbackNote}` },
+      ...(req.history ?? []).slice(-6).map((msg) => ({
+        role: msg.role,
+        content: msg.content.slice(0, 3e3)
+      })),
+      {
+        role: "user",
+        content: [
+          req.prompt.trim(),
+          referenceUrls.length > 0 ? `Reference URLs:
+${referenceUrls.join("\n")}` : ""
+        ].filter(Boolean).join("\n\n")
+      }
+    ];
+    for (let turn = 0; turn < MAX_CODING_TURNS; turn++) {
       emit?.({
-        type: "tool_start",
-        id: stepId,
-        toolName: callName,
-        label: liveDesc.label,
-        detail: liveDesc.detail,
-        targetPath: liveDesc.targetPath
+        type: "phase",
+        phase: turn === 0 ? mode === "plan" ? `OpenRouter (${modelInfo.id}): drafting architecture plan\u2026` : `OpenRouter (${modelInfo.id}): inspecting files & building\u2026` : `Iteration ${turn + 1} (${modelInfo.id}): applying edits & checking budget\u2026`,
+        model: modelInfo.id
       });
-      let resultPayload;
-      let label = callName;
-      let inputSummary = "";
-      let outputSummary = "";
-      let status = "completed";
-      try {
-        switch (callName) {
-          case "code_list_files": {
-            const list = Array.from(fileMap.values()).sort((a, b) => a.path.localeCompare(b.path)).map((f) => ({
-              path: f.path,
-              language: f.language || inferLanguageFromPath(f.path),
-              lines: f.content ? f.content.split("\n").length : 0,
-              bytes: Buffer.byteLength(f.content, "utf8")
-            }));
-            label = `Listed ${list.length} project file${list.length === 1 ? "" : "s"}`;
-            inputSummary = "project root";
-            outputSummary = list.map((f) => f.path).join(", ").slice(0, 180);
-            resultPayload = { files: list };
-            break;
-          }
-          case "code_read_file": {
-            const safePath = normalizeVirtualPath(String(args.path ?? ""));
-            const found = fileMap.get(safePath);
-            if (!found) {
-              throw new Error(`File "${safePath}" does not exist in this project.`);
-            }
-            const lines = found.content.replace(/\r\n/g, "\n").split("\n");
-            const startLine = Math.max(1, Number(args.startLine ?? 1) || 1);
-            const endLine = Math.min(
-              lines.length,
-              Number(args.endLine ?? lines.length) || lines.length
-            );
-            const slice = lines.slice(startLine - 1, endLine).map((line, idx) => `${startLine + idx}: ${line}`).join("\n");
-            label = `Read ${safePath} (L${startLine}\u2013L${endLine})`;
-            inputSummary = safePath;
-            outputSummary = `${endLine - startLine + 1} lines (${slice.length} chars)`;
-            resultPayload = {
-              path: safePath,
-              totalLines: lines.length,
-              startLine,
-              endLine,
-              numberedContent: slice.slice(0, 32e3)
-            };
-            break;
-          }
-          case "code_grep": {
-            const pattern = String(args.pattern ?? "").trim();
-            if (!pattern) throw new Error("code_grep requires a non-empty pattern.");
-            const matches = grepProjectFiles(Array.from(fileMap.values()), pattern, {
-              caseSensitive: Boolean(args.caseSensitive),
-              maxMatches: 50
-            });
-            label = `Grep "${pattern.slice(0, 42)}" -> ${matches.length} match${matches.length === 1 ? "" : "es"}`;
-            inputSummary = pattern.slice(0, 100);
-            outputSummary = matches.length > 0 ? matches.slice(0, 3).map((m) => `${m.path}:${m.line}`).join(", ") : "No matches found.";
-            resultPayload = { matches };
-            break;
-          }
-          case "code_edit_patch": {
-            if (mode === "plan") {
-              throw new Error("Plan Mode is read-only. Describe the edit in your plan instead.");
-            }
-            const safePath = normalizeVirtualPath(String(args.path ?? ""));
-            const existing = fileMap.get(safePath);
-            if (!existing) {
-              throw new Error(`Cannot patch missing file "${safePath}". Use code_write_file to create it.`);
-            }
-            const targetContent = String(args.targetContent ?? "");
-            const replacementContent = String(args.replacementContent ?? "");
-            const allowMultiple = Boolean(args.allowMultiple);
-            const patched = applySurgicalPatch(
-              existing.content,
-              targetContent,
-              replacementContent,
-              allowMultiple
-            );
-            if (Buffer.byteLength(patched.updatedContent, "utf8") > MAX_VIRTUAL_FILE_BYTES) {
-              throw new Error(`Patched file exceeds ${MAX_VIRTUAL_FILE_BYTES} bytes.`);
-            }
-            fileMap.set(safePath, { ...existing, content: patched.updatedContent });
-            mutatedSinceLastVerify = true;
-            emit?.({ type: "file_change", path: safePath, action: "edited" });
-            label = `Patched ${safePath} (${patched.matchCount} edit${patched.matchCount === 1 ? "" : "s"})`;
-            inputSummary = safePath;
-            outputSummary = `Updated (${patched.updatedContent.split("\n").length} lines)`;
-            resultPayload = {
-              ok: true,
-              path: safePath,
-              matchCount: patched.matchCount,
-              totalLines: patched.updatedContent.split("\n").length
-            };
-            break;
-          }
-          case "code_write_file": {
-            if (mode === "plan") {
-              throw new Error("Plan Mode is read-only. Describe the file change in your plan instead.");
-            }
-            const safePath = normalizeVirtualPath(String(args.path ?? ""));
-            const content = String(args.content ?? "");
-            if (Buffer.byteLength(content, "utf8") > MAX_VIRTUAL_FILE_BYTES) {
-              throw new Error(`File exceeds ${MAX_VIRTUAL_FILE_BYTES} bytes.`);
-            }
-            if (!fileMap.has(safePath) && fileMap.size >= MAX_VIRTUAL_FILES) {
-              throw new Error(`Project limit of ${MAX_VIRTUAL_FILES} files reached.`);
-            }
-            const isNew = !fileMap.has(safePath);
-            fileMap.set(safePath, {
-              path: safePath,
-              content,
-              language: inferLanguageFromPath(safePath)
-            });
-            mutatedSinceLastVerify = true;
-            emit?.({ type: "file_change", path: safePath, action: isNew ? "created" : "edited" });
-            label = `${isNew ? "Created" : "Wrote"} ${safePath}`;
-            inputSummary = safePath;
-            outputSummary = `${content.split("\n").length} lines (${content.length} chars)`;
-            resultPayload = {
-              ok: true,
-              path: safePath,
-              created: isNew,
-              totalLines: content.split("\n").length
-            };
-            break;
-          }
-          case "code_delete_file": {
-            if (mode === "plan") {
-              throw new Error("Plan Mode is read-only. File deletion is blocked.");
-            }
-            const safePath = normalizeVirtualPath(String(args.path ?? ""));
-            if (!fileMap.has(safePath)) {
-              throw new Error(`File "${safePath}" does not exist.`);
-            }
-            fileMap.delete(safePath);
-            mutatedSinceLastVerify = true;
-            emit?.({ type: "file_change", path: safePath, action: "deleted" });
-            label = `Deleted ${safePath}`;
-            inputSummary = safePath;
-            outputSummary = "Removed from project";
-            resultPayload = { ok: true, deleted: safePath };
-            break;
-          }
-          case "code_run_verify": {
-            const runTests = args.runTests !== false;
-            const verify = await verifyProjectInSandbox(Array.from(fileMap.values()), { runTests });
-            lastVerifyResult = verify;
-            mutatedSinceLastVerify = false;
-            status = verify.ok ? "completed" : "error";
-            label = verify.ok ? `Verified sandbox: ${verify.summary}` : `Verification failed: ${verify.summary}`;
-            inputSummary = runTests ? "esbuild syntax + node:test" : "esbuild syntax check";
-            outputSummary = (verify.stderr || verify.stdout || verify.summary).replace(/\s+/g, " ").slice(0, 220);
-            resultPayload = {
-              ok: verify.ok,
-              syntaxOk: verify.syntaxOk,
-              testsExecuted: verify.testsExecuted,
-              testsPassed: verify.testsPassed,
-              exitCode: verify.exitCode,
-              diagnostics: verify.diagnostics,
-              stdout: verify.stdout.slice(0, 6e3),
-              stderr: verify.stderr.slice(0, 4e3),
-              summary: verify.summary
-            };
-            break;
-          }
-          case "code_audit_defects": {
-            const pathFilter = typeof args.pathFilter === "string" ? args.pathFilter.trim() : "";
-            const audit = auditProjectDefects(Array.from(fileMap.values()));
-            const filtered = pathFilter ? audit.defects.filter((d) => d.path.includes(pathFilter)) : audit.defects;
-            label = `Audited defects: ${filtered.length} finding(s) (${audit.criticalCount} critical)`;
-            inputSummary = pathFilter || "all project files";
-            outputSummary = filtered.length > 0 ? filtered.slice(0, 3).map((d) => `${d.path}:${d.line} [${d.ruleId}]`).join(", ") : "0 defects detected.";
-            resultPayload = {
-              summary: audit.summary,
-              criticalCount: audit.criticalCount,
-              warningCount: audit.warningCount,
-              infoCount: audit.infoCount,
-              untestedSourceCount: audit.untestedSourceCount,
-              defects: filtered.slice(0, 25)
-            };
-            break;
-          }
-          case "code_find_features": {
-            const modules = discoverProjectFeatures(Array.from(fileMap.values()));
-            const totalSymbols = modules.reduce((sum, m) => sum + m.symbols.length, 0);
-            const untested = modules.filter((m) => !m.isTestFile && !m.hasTests).map((m) => m.path);
-            label = `Indexed ${totalSymbols} symbol(s) across ${modules.length} file(s)`;
-            inputSummary = "project symbol & coverage map";
-            outputSummary = untested.length > 0 ? `Untested: ${untested.join(", ")}` : "All runtime modules covered by tests";
-            resultPayload = { modules };
-            break;
-          }
-          case "sandbox_compute": {
-            const expr = String(args.expression ?? "").trim();
-            const computed = evaluateExpression(expr);
-            label = `Computed: ${computed.formatted}`;
-            inputSummary = computed.expression.slice(0, 120);
-            outputSummary = `= ${computed.formatted}`;
-            resultPayload = { ...computed };
-            break;
-          }
-          case "web_research": {
-            if (webResearchCalls >= MAX_WEB_RESEARCH_CALLS2) {
-              throw new Error(`Maximum of ${MAX_WEB_RESEARCH_CALLS2} web_research calls reached.`);
-            }
-            webResearchCalls += 1;
-            const query = String(args.query ?? "").trim();
-            if (!query) throw new Error("web_research requires a non-empty query.");
-            const focus = typeof args.focus === "string" ? args.focus.trim() : void 0;
-            const urls = Array.isArray(args.urls) ? args.urls.filter((u) => typeof u === "string") : [];
-            const research = await runWebResearchSubquery({ query, urls, focus });
-            addTokenUsage(tokenUsage, research.tokenUsage);
-            for (const c of research.citations) {
-              if (!citationsMap.has(c.uri)) citationsMap.set(c.uri, c);
-            }
-            for (const q of research.searchQueries) searchQueriesSet.add(q);
-            for (const u of research.fetchedUrls) fetchedUrlsSet.add(u);
-            label = `Web Docs #${webResearchCalls}: ${query.slice(0, 52)}`;
-            inputSummary = query.slice(0, 100);
-            outputSummary = `${research.citations.length} source(s) found`;
-            resultPayload = {
-              summary: research.summary,
-              citations: research.citations.slice(0, 6),
-              searchQueries: research.searchQueries
-            };
-            break;
-          }
-          default: {
-            status = "error";
-            label = `Unsupported coding tool: ${callName}`;
-            inputSummary = callName;
-            outputSummary = "Tool not registered.";
-            resultPayload = { error: `Unknown tool: ${callName}` };
-          }
+      const reply = await invokeOpenRouterChat({
+        model: modelInfo.id,
+        messages: orMessages,
+        tools: modelInfo.supportsTools ? orTools : void 0,
+        apiKeyOverride: options.openrouterApiKeyOverride
+      });
+      activeModel = reply.modelUsed;
+      addTokenUsage(tokenUsage, {
+        promptTokens: reply.promptTokens,
+        outputTokens: reply.completionTokens,
+        thoughtTokens: reply.reasoningTokens,
+        totalTokens: reply.promptTokens + reply.completionTokens,
+        costInr: reply.costInr
+      });
+      if (reply.thinking) {
+        thinkingChunks.push(reply.thinking);
+        emit?.({ type: "thought", text: reply.thinking });
+      }
+      if (reply.toolCalls.length === 0) {
+        finalText = reply.content;
+        emit?.({ type: "phase", phase: "Wrapping up build summary\u2026", model: activeModel });
+        break;
+      }
+      orMessages.push(reply.rawAssistantMessage);
+      for (const tc of reply.toolCalls) {
+        const resultPayload = await runSharedTool(tc.name, tc.args);
+        if (reply.rawAssistantMessage.tool_calls && reply.rawAssistantMessage.tool_calls.length > 0) {
+          orMessages.push({
+            role: "tool",
+            tool_call_id: tc.id,
+            content: JSON.stringify(resultPayload).slice(0, 32e3)
+          });
+        } else {
+          orMessages.push({
+            role: "user",
+            content: `Tool "${tc.name}" output:
+${JSON.stringify(resultPayload).slice(0, 32e3)}`
+          });
         }
+      }
+    }
+  } else {
+    const ai = getGeminiClient();
+    for (let turn = 0; turn < MAX_CODING_TURNS; turn++) {
+      assertWithinBudget();
+      emit?.({
+        type: "phase",
+        phase: turn === 0 ? mode === "plan" ? "Analyzing codebase & drafting architecture plan\u2026" : "Thinking & inspecting project files\u2026" : `Iteration ${turn + 1}: Planning next code changes & verification\u2026`,
+        model: activeModel
+      });
+      const callModel = async (modelName, allowSearch) => {
+        const turnTools = [{ functionDeclarations: declarations }];
+        if (allowSearch) {
+          turnTools.unshift({ googleSearch: {} }, { urlContext: {} });
+        }
+        const isLite = modelName === FALLBACK_FREE_MODEL;
+        return withRetry(
+          () => ai.models.generateContent({
+            model: modelName,
+            contents,
+            config: {
+              systemInstruction,
+              thinkingConfig: isLite ? { thinkingLevel: ThinkingLevel2.LOW, includeThoughts: true } : { thinkingLevel: THINKING_MAP[thinkingDepth], includeThoughts: true },
+              tools: turnTools,
+              toolConfig: allowSearch ? { includeServerSideToolInvocations: true } : void 0
+            }
+          })
+        );
+      };
+      let response;
+      try {
+        response = await callModel(activeModel, webSearchActive);
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        if (message.includes("BUDGET_LIMIT_REACHED")) {
+        if (isQuotaExceededError(err) && activeModel === PRIMARY_FREE_MODEL) {
+          activeModel = FALLBACK_FREE_MODEL;
+          webSearchActive = false;
+          emit?.({
+            type: "phase",
+            phase: "Switching to fast fallback model\u2026",
+            model: activeModel
+          });
+          response = await callModel(FALLBACK_FREE_MODEL, false);
+        } else {
           throw err;
         }
-        status = "error";
-        label = `Tool error (${callName})`;
-        inputSummary = JSON.stringify(args).slice(0, 120);
-        outputSummary = message.slice(0, 200);
-        resultPayload = { error: message };
       }
-      const toolDurationMs = Math.max(1, Date.now() - toolStart);
-      toolTraces.push({
-        id: generateEntityId("trace"),
-        toolName: callName,
-        label,
-        inputSummary,
-        outputSummary,
-        status,
-        durationMs: toolDurationMs
+      const turnThought = extractThinkingFromResponse(response);
+      if (turnThought) {
+        thinkingChunks.push(turnThought);
+        emit?.({ type: "thought", text: turnThought });
+      }
+      const grounding = extractGroundingDetails(response);
+      for (const c of grounding.citations) {
+        if (!citationsMap.has(c.uri)) citationsMap.set(c.uri, c);
+      }
+      for (const q of grounding.searchQueries) searchQueriesSet.add(q);
+      for (const u of grounding.fetchedUrls) fetchedUrlsSet.add(u);
+      const turnUsage = extractUsageMetadata(response);
+      const recorded = recordGeminiUsage({
+        model: activeModel,
+        promptTokens: turnUsage.promptTokens,
+        outputTokens: turnUsage.outputTokens,
+        thoughtTokens: turnUsage.thoughtTokens
       });
-      emit?.({
-        type: "tool_done",
-        id: stepId,
-        toolName: callName,
-        label,
-        detail: outputSummary,
-        status,
-        durationMs: toolDurationMs
-      });
-      functionResponseParts.push({
-        functionResponse: {
-          id: call.id,
-          name: callName,
-          response: resultPayload
-        }
+      turnUsage.costInr = recorded.lastCostInr;
+      addTokenUsage(tokenUsage, turnUsage);
+      const modelContent = response.candidates?.[0]?.content;
+      const functionCalls = response.functionCalls;
+      if (!functionCalls || functionCalls.length === 0) {
+        finalText = extractNonThoughtText(response);
+        emit?.({ type: "phase", phase: "Wrapping up build summary\u2026", model: activeModel });
+        break;
+      }
+      if (modelContent) {
+        contents.push(modelContent);
+      }
+      const functionResponseParts = [];
+      for (const call of functionCalls) {
+        const args = call.args ?? {};
+        const callName = call.name ?? "unknown_tool";
+        const resultPayload = await runSharedTool(callName, args);
+        functionResponseParts.push({
+          functionResponse: {
+            id: call.id,
+            name: callName,
+            response: resultPayload
+          }
+        });
+      }
+      contents.push({
+        role: "user",
+        parts: functionResponseParts
       });
     }
-    contents.push({
-      role: "user",
-      parts: functionResponseParts
-    });
   }
   const updatedFiles = Array.from(fileMap.values()).sort((a, b) => a.path.localeCompare(b.path));
   const diffs = computeProjectDiffs(originalFiles, updatedFiles);
@@ -5514,6 +6288,1092 @@ ${modeDirective}${searchDirective}`;
     fetchedUrls: Array.from(fetchedUrlsSet).slice(0, 8),
     tokenUsage,
     thinkingTrace: thinkingChunks.length > 0 ? thinkingChunks.join("\n\n") : void 0
+  };
+}
+
+// src/lib/codeFileTree.ts
+var IGNORED_SEGMENT_SET = /* @__PURE__ */ new Set([
+  "node_modules",
+  ".git",
+  "dist",
+  "build",
+  ".next",
+  ".vercel",
+  ".cache",
+  "coverage",
+  ".DS_Store"
+]);
+var ALLOWED_TEXT_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|json|html|htm|css|scss|md|txt|yml|yaml|toml|py|go|rs|sql|sh|svg|xml|csv|env\.example)$/i;
+function shouldIgnoreImportedPath(rawPath) {
+  const cleaned = rawPath.replace(/\\/g, "/").replace(/^\/+/, "");
+  const segments = cleaned.split("/").filter(Boolean);
+  if (segments.length === 0) return true;
+  if (segments.some((seg) => IGNORED_SEGMENT_SET.has(seg))) return true;
+  const fileName = segments[segments.length - 1];
+  if (/^\.env(\.|$)/i.test(fileName) && !/\.example$/i.test(fileName)) return true;
+  if (!ALLOWED_TEXT_EXT.test(fileName) && fileName.includes(".")) return true;
+  return false;
+}
+
+// src/lib/githubSync.ts
+function validateGitHubRepoSlug(input) {
+  const cleaned = (input ?? "").trim().replace(/^https?:\/\/(www\.)?github\.com\//i, "").replace(/\.git$/i, "").replace(/\/+$/g, "");
+  const parts = cleaned.split("/").filter(Boolean);
+  if (parts.length !== 2) {
+    return { ok: false, error: 'Use "owner/repo" format (e.g. acme/kova-demo).' };
+  }
+  const [owner, repo] = parts;
+  if (!/^[A-Za-z0-9_.-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(repo)) {
+    return { ok: false, error: "Repository owner or name contains invalid characters." };
+  }
+  return { ok: true, owner, repo };
+}
+function validateGitBranchName(branch) {
+  const clean = (branch ?? "").trim();
+  if (!clean) return { ok: false, error: "Target branch name is required." };
+  if (/\s|\.\.|[\x00-\x1f~^:?*[\]\\]/.test(clean) || clean.startsWith("/") || clean.endsWith("/")) {
+    return { ok: false, error: "Invalid git branch name." };
+  }
+  return { ok: true, branch: clean };
+}
+
+// src/lib/salesAccessPolicy.ts
+var DEFAULT_OWNER_TESTER_EMAIL = "prasadpc2512@gmail.com";
+function parseSalesOutboundAccessPolicy(env) {
+  const publicOutboundEnabled = (env.SALES_PUBLIC_OUTBOUND_ACCESS ?? "").trim().toLowerCase() === "true";
+  const parsed = (env.SALES_ALLOWED_EMAILS ?? "").split(/[\s,;]+/).map((entry) => entry.trim().toLowerCase()).filter((entry) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entry));
+  const unique = /* @__PURE__ */ new Set([DEFAULT_OWNER_TESTER_EMAIL.toLowerCase(), ...parsed]);
+  return {
+    publicOutboundEnabled,
+    allowedEmails: Array.from(unique)
+  };
+}
+function evaluateSalesTesterAccess(policy, caller) {
+  if (policy.publicOutboundEnabled) {
+    return { allowed: true, status: 200 };
+  }
+  if (!caller || !caller.email) {
+    return {
+      allowed: false,
+      status: 401,
+      reason: "Private testing lock is active. Sign in with your approved owner/tester Google account before using carrier calling, server mailing, or creating call links."
+    };
+  }
+  if (caller.emailVerified === false) {
+    return {
+      allowed: false,
+      status: 403,
+      reason: "A verified email address is required to access protected sales calling and mailing tools."
+    };
+  }
+  const normalized = caller.email.trim().toLowerCase();
+  if (!policy.allowedEmails.includes(normalized)) {
+    return {
+      allowed: false,
+      status: 403,
+      reason: "Testing lock active: this account is not on the approved tester list for outbound calling and mailing."
+    };
+  }
+  return { allowed: true, status: 200 };
+}
+function extractBearerToken(authorizationHeader) {
+  if (!authorizationHeader) return null;
+  const trimmed = authorizationHeader.trim();
+  if (!/^Bearer\s+/i.test(trimmed)) return null;
+  const token = trimmed.replace(/^Bearer\s+/i, "").trim();
+  return token.length >= 20 ? token : null;
+}
+
+// server/cryptoSecurity.ts
+import crypto from "node:crypto";
+var EPHEMERAL_PROCESS_KEY = crypto.randomBytes(32);
+function resolveMasterKeyMaterial() {
+  const configured = (process.env.VAULT_MASTER_KEY ?? "").trim();
+  if (configured.length >= 16) {
+    return crypto.createHash("sha256").update(configured, "utf8").digest();
+  }
+  const roomFallback = (process.env.SALES_ROOM_SIGNING_SECRET ?? "").trim();
+  if (roomFallback.length >= 16) {
+    return crypto.createHash("sha256").update(roomFallback, "utf8").digest();
+  }
+  return EPHEMERAL_PROCESS_KEY;
+}
+function deriveDomainKey(domain, salt = "agentkova-hkdf-salt-v1") {
+  const ikm = resolveMasterKeyMaterial();
+  const derived = crypto.hkdfSync(
+    "sha256",
+    ikm,
+    Buffer.from(salt, "utf8"),
+    Buffer.from(`kova:${domain}`, "utf8"),
+    32
+  );
+  return Buffer.from(derived);
+}
+function sealPayloadAes256Gcm(payload, aadContext, domain = "vault-aes256gcm-v1") {
+  const key = deriveDomainKey(domain);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  cipher.setAAD(Buffer.from(aadContext, "utf8"));
+  const plaintext = Buffer.from(JSON.stringify(payload), "utf8");
+  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return {
+    v: 1,
+    alg: "AES-256-GCM",
+    iv: iv.toString("base64url"),
+    tag: tag.toString("base64url"),
+    ct: encrypted.toString("base64url")
+  };
+}
+function unsealPayloadAes256Gcm(envelope, aadContext, domain = "vault-aes256gcm-v1") {
+  if (!envelope || envelope.v !== 1 || envelope.alg !== "AES-256-GCM") {
+    throw new Error("Unsupported or malformed ciphertext envelope.");
+  }
+  const key = deriveDomainKey(domain);
+  const iv = Buffer.from(envelope.iv, "base64url");
+  const tag = Buffer.from(envelope.tag, "base64url");
+  const ct = Buffer.from(envelope.ct, "base64url");
+  if (iv.length !== 12 || tag.length !== 16) {
+    throw new Error("Invalid AES-256-GCM IV or authentication tag length.");
+  }
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAAD(Buffer.from(aadContext, "utf8"));
+  decipher.setAuthTag(tag);
+  const plaintext = Buffer.concat([decipher.update(ct), decipher.final()]).toString("utf8");
+  return JSON.parse(plaintext);
+}
+function signCapabilityToken(subject, ttlMs, domain = "run-capability-v1") {
+  const exp = Date.now() + Math.max(1e3, ttlMs);
+  const payload = Buffer.from(JSON.stringify({ sub: subject, exp }), "utf8").toString("base64url");
+  const key = deriveDomainKey(domain);
+  const sig = crypto.createHmac("sha256", key).update(payload).digest("base64url");
+  return `kcap1.${payload}.${sig}`;
+}
+function verifyCapabilityToken(token, expectedSubject, domain = "run-capability-v1") {
+  if (!token || typeof token !== "string") return false;
+  const parts = token.trim().split(".");
+  if (parts.length !== 3 || parts[0] !== "kcap1") return false;
+  const [, payload, sig] = parts;
+  if (!payload || !sig) return false;
+  const key = deriveDomainKey(domain);
+  const expectedSig = crypto.createHmac("sha256", key).update(payload).digest();
+  let providedSig;
+  try {
+    providedSig = Buffer.from(sig, "base64url");
+  } catch {
+    return false;
+  }
+  if (providedSig.length !== expectedSig.length || !crypto.timingSafeEqual(providedSig, expectedSig)) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (parsed.sub !== expectedSubject) return false;
+    if (typeof parsed.exp !== "number" || Date.now() >= parsed.exp) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+function generateCsprngId(prefix, bytes = 24) {
+  return `${prefix}_${crypto.randomBytes(bytes).toString("base64url")}`;
+}
+var MAX_AUDIT_ENTRIES = 120;
+var auditLedger = [];
+var GENESIS_HASH = "0".repeat(64);
+function computeAuditEntryHash(entry) {
+  const canonical = JSON.stringify({
+    seq: entry.seq,
+    timestamp: entry.timestamp,
+    event: entry.event,
+    outcome: entry.outcome,
+    route: entry.route,
+    actorHint: entry.actorHint,
+    prevHash: entry.prevHash
+  });
+  return crypto.createHash("sha256").update(canonical, "utf8").digest("hex");
+}
+function recordSecurityAuditEvent(input) {
+  const prev = auditLedger[auditLedger.length - 1];
+  const base = {
+    seq: prev ? prev.seq + 1 : 1,
+    timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+    event: input.event.slice(0, 80),
+    outcome: input.outcome,
+    route: input.route.slice(0, 120),
+    actorHint: (input.actorHint || "anonymous").slice(0, 48),
+    prevHash: prev ? prev.hash : GENESIS_HASH
+  };
+  const entry = {
+    ...base,
+    hash: computeAuditEntryHash(base)
+  };
+  auditLedger.push(entry);
+  if (auditLedger.length > MAX_AUDIT_ENTRIES) {
+    auditLedger.shift();
+  }
+  return entry;
+}
+function verifyAuditChainIntegrity(entries = auditLedger) {
+  if (entries.length === 0) {
+    return { valid: true, checkedCount: 0, headHash: GENESIS_HASH };
+  }
+  for (let i = 0; i < entries.length; i += 1) {
+    const curr = entries[i];
+    const { hash, ...rest } = curr;
+    const expectedHash = computeAuditEntryHash(rest);
+    if (hash !== expectedHash) {
+      return { valid: false, checkedCount: i + 1, headHash: curr.hash };
+    }
+    if (i > 0 && curr.prevHash !== entries[i - 1].hash) {
+      return { valid: false, checkedCount: i + 1, headHash: curr.hash };
+    }
+  }
+  return {
+    valid: true,
+    checkedCount: entries.length,
+    headHash: entries[entries.length - 1].hash
+  };
+}
+function getRecentSecurityAuditEntries(limit = 25) {
+  return auditLedger.slice(-Math.max(1, Math.min(limit, MAX_AUDIT_ENTRIES))).reverse();
+}
+function applySecurityHeadersMiddleware(req, res, next) {
+  res.setHeader("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  res.setHeader("X-DNS-Prefetch-Control", "off");
+  if (req.path.startsWith("/api")) {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.setHeader("Pragma", "no-cache");
+  }
+  next();
+}
+function createRateLimitMiddleware(options) {
+  const buckets = /* @__PURE__ */ new Map();
+  return (req, res, next) => {
+    const now = Date.now();
+    const rawForwarded = (req.header("x-forwarded-for") ?? "").split(",")[0]?.trim();
+    const clientKey = rawForwarded || req.ip || req.socket?.remoteAddress || "unknown";
+    if (buckets.size > 2e3) {
+      for (const [k, b] of buckets.entries()) {
+        b.timestamps = b.timestamps.filter((t) => now - t < options.windowMs);
+        if (b.timestamps.length === 0) buckets.delete(k);
+      }
+    }
+    const bucket = buckets.get(clientKey) ?? { timestamps: [] };
+    bucket.timestamps = bucket.timestamps.filter((t) => now - t < options.windowMs);
+    if (bucket.timestamps.length >= options.maxRequests) {
+      const retryAfterSec = Math.max(
+        1,
+        Math.ceil((options.windowMs - (now - bucket.timestamps[0])) / 1e3)
+      );
+      res.setHeader("Retry-After", String(retryAfterSec));
+      recordSecurityAuditEvent({
+        event: `rate_limit_${options.bucketLabel}`,
+        outcome: "blocked",
+        route: req.path,
+        actorHint: crypto.createHash("sha256").update(clientKey).digest("hex").slice(0, 12)
+      });
+      res.status(429).json({
+        error: `Too many requests. Please wait ${retryAfterSec} seconds and try again.`
+      });
+      return;
+    }
+    bucket.timestamps.push(now);
+    buckets.set(clientKey, bucket);
+    next();
+  };
+}
+function getCryptographicSecurityPosture(includeOwnerDetails) {
+  const chain = verifyAuditChainIntegrity();
+  const customMasterKeySet = (process.env.VAULT_MASTER_KEY ?? "").trim().length >= 16;
+  return {
+    encryptionCipher: "AES-256-GCM (96-bit CSPRNG IV + 128-bit Auth Tag + AAD)",
+    keyDerivation: "HKDF-SHA256 (RFC 5869 domain-separated 256-bit keys)",
+    authVerification: "RS256 Firebase JWT verified against Google X.509 certificates",
+    clientVault: "Web Crypto API AES-GCM-256 + PBKDF2-SHA256 (210,000 iterations)",
+    firestoreIsolation: "Default-deny Zero-Trust rules (verified owner UID + strict schema allowlists)",
+    ssrfProtection: "Hop-by-hop DNS resolution + private/loopback/metadata IP blocklist",
+    sandboxIsolation: "Node.js --permission filesystem confinement + static dangerous-module guard",
+    secretHostBinding: "Per-provider destination host pinning + internal mail/infra secret blocklist",
+    auditChainValid: chain.valid,
+    auditEntryCount: chain.checkedCount,
+    customMasterKeyConfigured: includeOwnerDetails ? customMasterKeySet : void 0,
+    auditHeadHash: includeOwnerDetails ? chain.headHash : void 0,
+    recentAuditEvents: includeOwnerDetails ? getRecentSecurityAuditEntries(20) : []
+  };
+}
+
+// server/salesAccessGuard.ts
+import crypto2 from "node:crypto";
+import fs3 from "node:fs";
+import path3 from "node:path";
+var GOOGLE_CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
+var certCache = null;
+var cachedFirebaseProjectId = null;
+function getFirebaseProjectId() {
+  if (cachedFirebaseProjectId) return cachedFirebaseProjectId;
+  const fromEnv = (process.env.FIREBASE_PROJECT_ID ?? "").trim();
+  if (fromEnv) {
+    cachedFirebaseProjectId = fromEnv;
+    return fromEnv;
+  }
+  try {
+    const configPath = path3.resolve(process.cwd(), "firebase-applet-config.json");
+    const raw = fs3.readFileSync(configPath, "utf8");
+    const parsed = JSON.parse(raw);
+    if (parsed.projectId) {
+      cachedFirebaseProjectId = parsed.projectId.trim();
+      return cachedFirebaseProjectId;
+    }
+  } catch {
+  }
+  return "";
+}
+async function fetchGooglePublicCerts() {
+  const now = Date.now();
+  if (certCache && now < certCache.expiresAtMs) {
+    return certCache.certs;
+  }
+  const res = await fetch(GOOGLE_CERTS_URL, { method: "GET" });
+  if (!res.ok) {
+    throw new Error(`Unable to fetch Google Auth public certificates (HTTP ${res.status}).`);
+  }
+  const certs = await res.json();
+  const cacheControl = res.headers.get("cache-control") ?? "";
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const ttlSec = maxAgeMatch ? Math.min(Math.max(Number(maxAgeMatch[1]), 60), 21600) : 3600;
+  certCache = { certs, expiresAtMs: now + ttlSec * 1e3 };
+  return certs;
+}
+function decodeBase64UrlToBuffer(segment) {
+  const normalized = segment.replace(/-/g, "+").replace(/_/g, "/");
+  const pad = normalized.length % 4 === 0 ? "" : "=".repeat(4 - normalized.length % 4);
+  return Buffer.from(normalized + pad, "base64");
+}
+async function verifyFirebaseIdToken(idToken) {
+  const projectId = getFirebaseProjectId();
+  if (!projectId) return null;
+  const parts = idToken.split(".");
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, signatureB64] = parts;
+  let header;
+  let payload;
+  try {
+    header = JSON.parse(decodeBase64UrlToBuffer(headerB64).toString("utf8"));
+    payload = JSON.parse(decodeBase64UrlToBuffer(payloadB64).toString("utf8"));
+  } catch {
+    return null;
+  }
+  if (header.alg !== "RS256" || typeof header.kid !== "string" || !header.kid) {
+    return null;
+  }
+  const nowSec = Math.floor(Date.now() / 1e3);
+  if (payload.aud !== projectId) return null;
+  if (payload.iss !== `https://securetoken.google.com/${projectId}`) return null;
+  if (typeof payload.sub !== "string" || !payload.sub.trim() || payload.sub.length > 128) return null;
+  if (typeof payload.exp !== "number" || payload.exp <= nowSec) return null;
+  if (typeof payload.iat !== "number" || payload.iat > nowSec + 300) return null;
+  if (typeof payload.email !== "string" || !payload.email.trim()) return null;
+  let certs;
+  try {
+    certs = await fetchGooglePublicCerts();
+  } catch {
+    return null;
+  }
+  const certPem = certs[header.kid];
+  if (!certPem) return null;
+  try {
+    const verifier = crypto2.createVerify("RSA-SHA256");
+    verifier.update(`${headerB64}.${payloadB64}`);
+    verifier.end();
+    const signatureBuf = decodeBase64UrlToBuffer(signatureB64);
+    const valid = verifier.verify(certPem, signatureBuf);
+    if (!valid) return null;
+  } catch {
+    return null;
+  }
+  return {
+    uid: payload.sub,
+    email: payload.email.trim().toLowerCase(),
+    emailVerified: payload.email_verified === true
+  };
+}
+async function checkSalesOutboundAccess(token) {
+  const policy = parseSalesOutboundAccessPolicy({
+    SALES_PUBLIC_OUTBOUND_ACCESS: process.env.SALES_PUBLIC_OUTBOUND_ACCESS,
+    SALES_ALLOWED_EMAILS: process.env.SALES_ALLOWED_EMAILS
+  });
+  if (policy.publicOutboundEnabled) {
+    return { allowed: true, testingLockActive: false, status: 200 };
+  }
+  const caller = token ? await verifyFirebaseIdToken(token) : null;
+  const decision = evaluateSalesTesterAccess(policy, caller);
+  return {
+    allowed: decision.allowed,
+    testingLockActive: true,
+    status: decision.status,
+    reason: decision.reason,
+    callerEmail: caller?.email
+  };
+}
+async function enforceSalesOutboundAccess(req, res) {
+  const token = extractBearerToken(req.headers.authorization);
+  const check = await checkSalesOutboundAccess(token);
+  if (!check.allowed) {
+    const rawIp = (req.header("x-forwarded-for") ?? "").split(",")[0]?.trim() || req.ip || req.socket?.remoteAddress || "unknown";
+    const ipHint = crypto2.createHash("sha256").update(rawIp).digest("hex").slice(0, 12);
+    recordSecurityAuditEvent({
+      event: `access_blocked_${check.status}`,
+      outcome: "blocked",
+      route: req.path || "unknown",
+      actorHint: check.callerEmail ? `user:${crypto2.createHash("sha256").update(check.callerEmail).digest("hex").slice(0, 10)}` : `ip:${ipHint}`
+    });
+    res.status(check.status).json({
+      error: check.reason || "Access restricted during private testing.",
+      testingLockActive: true
+    });
+    return false;
+  }
+  return true;
+}
+
+// server/githubService.ts
+var GITHUB_SESSION_COOKIE = "kova_gh_session";
+var GITHUB_OAUTH_STATE_COOKIE = "kova_gh_oauth_state";
+var GITHUB_COOKIE_AAD = "kova-gh-oauth-v1";
+var GITHUB_API_BASE = "https://api.github.com";
+var serverUserCache = /* @__PURE__ */ new Map();
+function parseCookies(cookieHeader) {
+  const out = {};
+  if (!cookieHeader || typeof cookieHeader !== "string") return out;
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const rawVal = part.slice(idx + 1).trim();
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(rawVal);
+    } catch {
+      out[key] = rawVal;
+    }
+  }
+  return out;
+}
+function serializeCookie(name, value, options = {}) {
+  const parts = [`${name}=${encodeURIComponent(value)}`];
+  parts.push(`Path=${options.path || "/"}`);
+  if (typeof options.maxAge === "number") {
+    parts.push(`Max-Age=${Math.max(0, Math.floor(options.maxAge))}`);
+  }
+  if (options.httpOnly !== false) {
+    parts.push("HttpOnly");
+  }
+  if (options.sameSite) {
+    parts.push(`SameSite=${options.sameSite}`);
+  }
+  if (options.secure) {
+    parts.push("Secure");
+  }
+  return parts.join("; ");
+}
+function isSecureRequest(req) {
+  const forwardedProto = (req.header("x-forwarded-proto") || "").split(",")[0].trim().toLowerCase();
+  if (forwardedProto === "https") return true;
+  return req.protocol === "https";
+}
+function isLoopbackRequest(req) {
+  if (req.header("x-forwarded-host") && !/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(req.header("x-forwarded-host") || "")) {
+    return false;
+  }
+  const host = (req.get("host") || "").split(":")[0].toLowerCase();
+  const ip = (req.ip || req.socket?.remoteAddress || "").replace(/^::ffff:/, "");
+  const hostOk = host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+  const ipOk = ip === "127.0.0.1" || ip === "::1" || ip === "";
+  return hostOk && ipOk;
+}
+function getRequestOrigin(req) {
+  const forwardedProto = (req.header("x-forwarded-proto") || "").split(",")[0].trim();
+  const proto = forwardedProto === "https" || forwardedProto === "http" ? forwardedProto : req.protocol || "http";
+  const host = (req.header("x-forwarded-host") || req.get("host") || "localhost:3000").split(",")[0].trim();
+  return `${proto}://${host}`;
+}
+function isGitHubOAuthConfigured() {
+  return Boolean(process.env.GITHUB_CLIENT_ID?.trim() && process.env.GITHUB_CLIENT_SECRET?.trim());
+}
+function sealGitHubSessionCookieValue(session) {
+  const envelope = sealPayloadAes256Gcm(session, GITHUB_COOKIE_AAD, "vault-aes256gcm-v1");
+  return Buffer.from(JSON.stringify(envelope), "utf8").toString("base64url");
+}
+function unsealGitHubSessionCookieValue(rawCookie) {
+  if (!rawCookie || !rawCookie.trim()) return null;
+  try {
+    const json = Buffer.from(rawCookie.trim(), "base64url").toString("utf8");
+    const envelope = JSON.parse(json);
+    const decoded = unsealPayloadAes256Gcm(
+      envelope,
+      GITHUB_COOKIE_AAD,
+      "vault-aes256gcm-v1"
+    );
+    if (!decoded || typeof decoded.token !== "string" || !decoded.token.trim()) return null;
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+async function githubApiFetch(token, apiPath, init = {}) {
+  const cleanToken = token.trim();
+  if (!cleanToken) {
+    throw new Error("GitHub authentication required.");
+  }
+  const res = await fetch(`${GITHUB_API_BASE}${apiPath}`, {
+    ...init,
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${cleanToken}`,
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "Agent-Kova-Code-Studio/1.0",
+      ...init.body ? { "Content-Type": "application/json" } : {},
+      ...init.headers ?? {}
+    },
+    signal: init.signal ?? AbortSignal.timeout(25e3)
+  });
+  const text = await res.text();
+  let data = {};
+  if (text.trim()) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { message: text.slice(0, 300) };
+    }
+  }
+  if (!res.ok) {
+    const msg = typeof data?.message === "string" ? data.message : `GitHub API HTTP ${res.status}`;
+    throw new Error(msg);
+  }
+  return data;
+}
+async function fetchGitHubUserProfile(token) {
+  const cached = serverUserCache.get(token);
+  if (cached && Date.now() < cached.expiresAtMs) {
+    return cached.user;
+  }
+  const data = await githubApiFetch(token, "/user");
+  const user = {
+    login: data.login,
+    name: data.name || void 0,
+    avatarUrl: data.avatar_url || void 0
+  };
+  serverUserCache.set(token, { user, expiresAtMs: Date.now() + 5 * 60 * 1e3 });
+  return user;
+}
+async function resolveGitHubTokenForRequest(req) {
+  const headerPat = (req.header("x-github-token") || "").trim();
+  if (headerPat) {
+    return { token: headerPat, source: "pat_header", user: null };
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const sealed = unsealGitHubSessionCookieValue(cookies[GITHUB_SESSION_COOKIE]);
+  if (sealed) {
+    return {
+      token: sealed.token,
+      source: sealed.source,
+      user: sealed.user
+    };
+  }
+  const serverPat = (process.env.GITHUB_TOKEN || "").trim();
+  if (!serverPat) return null;
+  const access = await checkSalesOutboundAccess(extractBearerToken(req.headers.authorization));
+  if (access.allowed || isLoopbackRequest(req)) {
+    return { token: serverPat, source: "server_env", user: null };
+  }
+  return null;
+}
+async function getGitHubAuthStatus(req) {
+  const oauthAppConfigured = isGitHubOAuthConfigured();
+  const cookies = parseCookies(req.headers.cookie);
+  const sealed = unsealGitHubSessionCookieValue(cookies[GITHUB_SESSION_COOKIE]);
+  const serverTokenConfigured = Boolean(process.env.GITHUB_TOKEN?.trim());
+  if (sealed) {
+    return {
+      connected: true,
+      source: sealed.source,
+      oauthAppConfigured,
+      serverTokenConfigured,
+      user: sealed.user
+    };
+  }
+  const resolved = await resolveGitHubTokenForRequest(req);
+  if (resolved) {
+    let user = resolved.user;
+    if (!user && resolved.source === "server_env") {
+      try {
+        user = await fetchGitHubUserProfile(resolved.token);
+      } catch {
+        user = null;
+      }
+    }
+    return {
+      connected: true,
+      source: resolved.source === "pat_header" ? "pat_session" : resolved.source,
+      oauthAppConfigured,
+      serverTokenConfigured,
+      user
+    };
+  }
+  return {
+    connected: false,
+    source: "none",
+    oauthAppConfigured,
+    serverTokenConfigured,
+    user: null
+  };
+}
+function buildGitHubOAuthStart(req) {
+  const clientId = (process.env.GITHUB_CLIENT_ID || "").trim();
+  const clientSecret = (process.env.GITHUB_CLIENT_SECRET || "").trim();
+  if (!clientId || !clientSecret) {
+    throw new Error(
+      "1-click GitHub OAuth requires GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET on the server. Connect with a Personal Access Token instead."
+    );
+  }
+  const state = signCapabilityToken("gh-oauth", 10 * 60 * 1e3, "run-capability-v1");
+  const redirectUri = `${getRequestOrigin(req)}/api/github/auth/callback`;
+  const url = new URL("https://github.com/login/oauth/authorize");
+  url.searchParams.set("client_id", clientId);
+  url.searchParams.set("redirect_uri", redirectUri);
+  url.searchParams.set("scope", "repo read:user");
+  url.searchParams.set("state", state);
+  const stateCookieHeader = serializeCookie(GITHUB_OAUTH_STATE_COOKIE, state, {
+    httpOnly: true,
+    sameSite: "Lax",
+    secure: isSecureRequest(req),
+    maxAge: 600,
+    path: "/"
+  });
+  return {
+    authorizeUrl: url.toString(),
+    stateCookieHeader
+  };
+}
+async function completeGitHubOAuthCallback(req) {
+  const code = typeof req.query.code === "string" ? req.query.code.trim() : "";
+  const state = typeof req.query.state === "string" ? req.query.state.trim() : "";
+  const oauthErr = typeof req.query.error === "string" ? req.query.error.trim() : "";
+  if (oauthErr) {
+    throw new Error(
+      typeof req.query.error_description === "string" ? req.query.error_description : `GitHub authorization declined (${oauthErr}).`
+    );
+  }
+  if (!code || !state) {
+    throw new Error("Missing OAuth code or state parameter from GitHub callback.");
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const expectedState = cookies[GITHUB_OAUTH_STATE_COOKIE];
+  if (!expectedState || expectedState !== state || !verifyCapabilityToken(state, "gh-oauth")) {
+    throw new Error("Invalid or expired GitHub OAuth state parameter. Please try connecting again.");
+  }
+  const clientId = (process.env.GITHUB_CLIENT_ID || "").trim();
+  const clientSecret = (process.env.GITHUB_CLIENT_SECRET || "").trim();
+  if (!clientId || !clientSecret) {
+    throw new Error("Server GitHub OAuth credentials are not configured.");
+  }
+  const redirectUri = `${getRequestOrigin(req)}/api/github/auth/callback`;
+  const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      client_id: clientId,
+      client_secret: clientSecret,
+      code,
+      redirect_uri: redirectUri,
+      state
+    }),
+    signal: AbortSignal.timeout(2e4)
+  });
+  const tokenData = await tokenRes.json().catch(() => ({}));
+  if (!tokenRes.ok || !tokenData.access_token) {
+    throw new Error(
+      tokenData.error_description || tokenData.error || `GitHub token exchange failed (${tokenRes.status}).`
+    );
+  }
+  const user = await fetchGitHubUserProfile(tokenData.access_token);
+  const sealedValue = sealGitHubSessionCookieValue({
+    token: tokenData.access_token,
+    source: "oauth_cookie",
+    user,
+    connectedAt: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  const sessionCookieHeader = serializeCookie(GITHUB_SESSION_COOKIE, sealedValue, {
+    httpOnly: true,
+    sameSite: "Lax",
+    secure: isSecureRequest(req),
+    maxAge: 7 * 24 * 3600,
+    path: "/"
+  });
+  const clearStateCookieHeader = serializeCookie(GITHUB_OAUTH_STATE_COOKIE, "", {
+    httpOnly: true,
+    sameSite: "Lax",
+    secure: isSecureRequest(req),
+    maxAge: 0,
+    path: "/"
+  });
+  return { sessionCookieHeader, clearStateCookieHeader, user };
+}
+async function createPatSessionCookie(req, pat) {
+  const clean = pat.trim();
+  if (!clean) {
+    throw new Error("Provide a valid GitHub Personal Access Token.");
+  }
+  const user = await fetchGitHubUserProfile(clean);
+  const sealedValue = sealGitHubSessionCookieValue({
+    token: clean,
+    source: "pat_session",
+    user,
+    connectedAt: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  const sessionCookieHeader = serializeCookie(GITHUB_SESSION_COOKIE, sealedValue, {
+    httpOnly: true,
+    sameSite: "Lax",
+    secure: isSecureRequest(req),
+    maxAge: 7 * 24 * 3600,
+    path: "/"
+  });
+  return { sessionCookieHeader, user };
+}
+function buildDisconnectGitHubCookie(req) {
+  return serializeCookie(GITHUB_SESSION_COOKIE, "", {
+    httpOnly: true,
+    sameSite: "Lax",
+    secure: isSecureRequest(req),
+    maxAge: 0,
+    path: "/"
+  });
+}
+async function listAccessibleGitHubRepos(token, query) {
+  const data = await githubApiFetch(
+    token,
+    "/user/repos?sort=updated&per_page=100&affiliation=owner,collaborator,organization_member"
+  );
+  const q = (query || "").trim().toLowerCase();
+  const mapped = data.map((r) => {
+    const [fallbackOwner, fallbackRepo] = (r.full_name || "").split("/");
+    return {
+      fullName: r.full_name,
+      owner: r.owner?.login || fallbackOwner || "",
+      repo: r.name || fallbackRepo || "",
+      defaultBranch: r.default_branch || "main",
+      isPrivate: Boolean(r.private),
+      description: (r.description || "").slice(0, 220),
+      htmlUrl: r.html_url,
+      updatedAt: r.updated_at || "",
+      canPush: r.permissions ? Boolean(r.permissions.push || r.permissions.admin) : true
+    };
+  }).filter((r) => r.owner && r.repo);
+  if (!q) return mapped;
+  return mapped.filter(
+    (r) => r.fullName.toLowerCase().includes(q) || r.description.toLowerCase().includes(q)
+  );
+}
+async function listGitHubRepoBranches(token, ownerRepoSlugOrOwner, maybeRepo) {
+  const check = maybeRepo ? validateGitHubRepoSlug(`${ownerRepoSlugOrOwner}/${maybeRepo}`) : validateGitHubRepoSlug(ownerRepoSlugOrOwner);
+  if (!check.ok || !check.owner || !check.repo) {
+    throw new Error(check.error || "Invalid GitHub repository.");
+  }
+  const branches = await githubApiFetch(
+    token,
+    `/repos/${encodeURIComponent(check.owner)}/${encodeURIComponent(check.repo)}/branches?per_page=100`
+  );
+  return branches.map((b) => ({
+    name: b.name,
+    commitSha: b.commit?.sha || "",
+    isProtected: Boolean(b.protected)
+  }));
+}
+function filePriorityScore(relPath) {
+  const lower = relPath.toLowerCase();
+  if (lower === "package.json") return 1e3;
+  if (lower === "tsconfig.json" || lower === "vite.config.ts" || lower === "vercel.json") return 950;
+  if (lower === "readme.md" || lower === ".env.example") return 900;
+  if (/^(src|server|app|lib)\//i.test(lower)) {
+    const depth = lower.split("/").length;
+    return 850 - depth * 12;
+  }
+  if (/package-lock\.json$|yarn\.lock$|pnpm-lock\.yaml$/i.test(lower)) return 10;
+  if (/\.test\.(ts|tsx|js|jsx|mjs)$/i.test(lower)) return 720;
+  return 600 - lower.split("/").length * 10;
+}
+function selectGitHubFilesForImport(treeEntries, options = {}) {
+  const cleanSubdir = (options.subdir || "").trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  const subdirPrefix = cleanSubdir ? `${cleanSubdir}/` : "";
+  const requestedSet = Array.isArray(options.requestedPaths) && options.requestedPaths.length > 0 ? new Set(options.requestedPaths.map((p) => p.replace(/^\/+/, ""))) : null;
+  const candidates = [];
+  for (const item of treeEntries) {
+    if (item.type !== "blob" || !item.path || !item.sha) continue;
+    const repoPath = item.path.replace(/\\/g, "/").replace(/^\/+/, "");
+    if (subdirPrefix && !repoPath.startsWith(subdirPrefix)) continue;
+    const relativePath = subdirPrefix ? repoPath.slice(subdirPrefix.length) : repoPath;
+    if (!relativePath) continue;
+    if (shouldIgnoreImportedPath(relativePath)) continue;
+    if (requestedSet && !requestedSet.has(relativePath) && !requestedSet.has(repoPath)) continue;
+    if (typeof item.size === "number" && item.size > MAX_VIRTUAL_FILE_BYTES) continue;
+    let safeProjectPath;
+    try {
+      safeProjectPath = normalizeVirtualPath(relativePath);
+    } catch {
+      continue;
+    }
+    candidates.push({
+      repoPath,
+      projectPath: safeProjectPath,
+      sha: item.sha,
+      size: item.size ?? 0
+    });
+  }
+  candidates.sort((a, b) => {
+    const scoreDiff = filePriorityScore(b.projectPath) - filePriorityScore(a.projectPath);
+    if (scoreDiff !== 0) return scoreDiff;
+    return a.projectPath.localeCompare(b.projectPath);
+  });
+  const cap = Math.max(1, Math.min(MAX_VIRTUAL_FILES, options.maxFiles ?? MAX_VIRTUAL_FILES));
+  return {
+    selected: candidates.slice(0, cap),
+    totalMatchingFiles: candidates.length,
+    truncated: candidates.length > cap
+  };
+}
+async function importGitHubRepository(token, input) {
+  const slugCheck = validateGitHubRepoSlug(input.ownerRepo);
+  if (!slugCheck.ok || !slugCheck.owner || !slugCheck.repo) {
+    throw new Error(slugCheck.error || "Invalid repository owner/name.");
+  }
+  const { owner, repo } = slugCheck;
+  const repoBase = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  const repoMeta = await githubApiFetch(token, repoBase);
+  const requestedBranch = (input.branch || repoMeta.default_branch || "main").trim();
+  const branchCheck = validateGitBranchName(requestedBranch);
+  if (!branchCheck.ok || !branchCheck.branch) {
+    throw new Error(branchCheck.error || "Invalid branch name.");
+  }
+  const refData = await githubApiFetch(
+    token,
+    `${repoBase}/git/ref/heads/${encodeURIComponent(branchCheck.branch)}`
+  );
+  const commitSha = refData.object.sha;
+  const commitData = await githubApiFetch(
+    token,
+    `${repoBase}/git/commits/${commitSha}`
+  );
+  const treeData = await githubApiFetch(token, `${repoBase}/git/trees/${commitData.tree.sha}?recursive=1`);
+  const blobItems = (treeData.tree || []).filter((t) => t.type === "blob");
+  const { selected, totalMatchingFiles, truncated } = selectGitHubFilesForImport(
+    treeData.tree || [],
+    {
+      subdir: input.subdir,
+      requestedPaths: input.paths,
+      maxFiles: MAX_VIRTUAL_FILES
+    }
+  );
+  if (selected.length === 0) {
+    throw new Error(
+      input.subdir ? `No supported text/code files found inside "${input.subdir}" on ${owner}/${repo}@${branchCheck.branch}.` : `No supported text/code files found in ${owner}/${repo}@${branchCheck.branch}.`
+    );
+  }
+  const files = [];
+  const batchSize = 8;
+  for (let i = 0; i < selected.length; i += batchSize) {
+    const batch = selected.slice(i, i + batchSize);
+    const loaded = await Promise.all(
+      batch.map(async (entry) => {
+        const blob = await githubApiFetch(token, `${repoBase}/git/blobs/${entry.sha}`);
+        let decoded = "";
+        if (blob.encoding === "base64" && typeof blob.content === "string") {
+          decoded = Buffer.from(blob.content.replace(/\n/g, ""), "base64").toString("utf8");
+        } else if (typeof blob.content === "string") {
+          decoded = blob.content;
+        }
+        if (decoded.includes("\0")) {
+          return null;
+        }
+        return {
+          path: entry.projectPath,
+          content: decoded.slice(0, MAX_VIRTUAL_FILE_BYTES),
+          language: inferLanguageFromPath(entry.projectPath)
+        };
+      })
+    );
+    for (const file of loaded) {
+      if (file) files.push(file);
+    }
+  }
+  files.sort((a, b) => a.path.localeCompare(b.path));
+  const cleanSubdir = (input.subdir || "").trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  const githubLink = {
+    owner,
+    repo,
+    branch: branchCheck.branch,
+    defaultBranch: repoMeta.default_branch || branchCheck.branch,
+    subdir: cleanSubdir || void 0,
+    lastCommitSha: commitSha,
+    lastSyncedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    repoUrl: repoMeta.html_url || `https://github.com/${owner}/${repo}`
+  };
+  return {
+    projectName: cleanSubdir ? `${repo}/${cleanSubdir.split("/").pop()}` : repo,
+    files,
+    truncated: Boolean(truncated || treeData.truncated),
+    totalMatchingFiles,
+    totalRepoFiles: blobItems.length,
+    githubLink
+  };
+}
+async function pushProjectToGitHubWithToken(token, input) {
+  const slugCheck = validateGitHubRepoSlug(input.ownerRepo);
+  if (!slugCheck.ok || !slugCheck.owner || !slugCheck.repo) {
+    throw new Error(slugCheck.error || "Invalid repository slug (use owner/repo).");
+  }
+  const branchCheck = validateGitBranchName(input.branch);
+  if (!branchCheck.ok || !branchCheck.branch) {
+    throw new Error(branchCheck.error || "Invalid target branch.");
+  }
+  const baseCheck = validateGitBranchName(input.baseBranch || "main");
+  if (!baseCheck.ok || !baseCheck.branch) {
+    throw new Error(baseCheck.error || "Invalid base branch.");
+  }
+  if (!Array.isArray(input.files) || input.files.length === 0) {
+    throw new Error("Project has no files to push.");
+  }
+  const { owner, repo } = slugCheck;
+  const repoBase = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  const cleanSubdir = (input.subdir || "").trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  const prefix = cleanSubdir ? `${cleanSubdir}/` : "";
+  const commitMessage = (input.commitMessage || "").trim() || "feat: push changes from Kova Code Studio";
+  let branchExists = true;
+  let parentSha;
+  try {
+    const targetRef = await githubApiFetch(
+      token,
+      `${repoBase}/git/ref/heads/${encodeURIComponent(branchCheck.branch)}`
+    );
+    parentSha = targetRef.object.sha;
+  } catch {
+    branchExists = false;
+    const baseRef = await githubApiFetch(
+      token,
+      `${repoBase}/git/ref/heads/${encodeURIComponent(baseCheck.branch)}`
+    );
+    parentSha = baseRef.object.sha;
+  }
+  const parentCommit = await githubApiFetch(
+    token,
+    `${repoBase}/git/commits/${parentSha}`
+  );
+  const filesToPush = input.files.slice(0, MAX_VIRTUAL_FILES);
+  const treeItems = [];
+  const batchSize = 8;
+  for (let i = 0; i < filesToPush.length; i += batchSize) {
+    const batch = filesToPush.slice(i, i + batchSize);
+    const created = await Promise.all(
+      batch.map(async (file) => {
+        const safeRel = normalizeVirtualPath(file.path);
+        const fullRepoPath = `${prefix}${safeRel}`;
+        const blob = await githubApiFetch(token, `${repoBase}/git/blobs`, {
+          method: "POST",
+          body: JSON.stringify({
+            content: typeof file.content === "string" ? file.content.slice(0, MAX_VIRTUAL_FILE_BYTES) : "",
+            encoding: "utf-8"
+          })
+        });
+        return {
+          path: fullRepoPath,
+          mode: "100644",
+          type: "blob",
+          sha: blob.sha
+        };
+      })
+    );
+    treeItems.push(...created);
+  }
+  if (Array.isArray(input.deletedPaths)) {
+    const existingSet = new Set(treeItems.map((t) => t.path));
+    for (const delRaw of input.deletedPaths.slice(0, 32)) {
+      if (typeof delRaw !== "string") continue;
+      let safeDel;
+      try {
+        safeDel = `${prefix}${normalizeVirtualPath(delRaw)}`;
+      } catch {
+        continue;
+      }
+      if (!existingSet.has(safeDel)) {
+        treeItems.push({
+          path: safeDel,
+          mode: "100644",
+          type: "blob",
+          sha: null
+        });
+      }
+    }
+  }
+  const newTree = await githubApiFetch(token, `${repoBase}/git/trees`, {
+    method: "POST",
+    body: JSON.stringify({
+      base_tree: parentCommit.tree.sha,
+      tree: treeItems
+    })
+  });
+  const newCommit = await githubApiFetch(token, `${repoBase}/git/commits`, {
+    method: "POST",
+    body: JSON.stringify({
+      message: commitMessage,
+      tree: newTree.sha,
+      parents: [parentSha]
+    })
+  });
+  if (branchExists) {
+    await githubApiFetch(
+      token,
+      `${repoBase}/git/refs/heads/${encodeURIComponent(branchCheck.branch)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ sha: newCommit.sha, force: false })
+      }
+    );
+  } else {
+    await githubApiFetch(token, `${repoBase}/git/refs`, {
+      method: "POST",
+      body: JSON.stringify({
+        ref: `refs/heads/${branchCheck.branch}`,
+        sha: newCommit.sha
+      })
+    });
+  }
+  let prUrl;
+  if (input.createPullRequest && branchCheck.branch !== baseCheck.branch) {
+    const pr = await githubApiFetch(token, `${repoBase}/pulls`, {
+      method: "POST",
+      body: JSON.stringify({
+        title: (input.prTitle || commitMessage).slice(0, 180),
+        head: branchCheck.branch,
+        base: baseCheck.branch,
+        body: `Created from **Kova Code Studio** (${treeItems.length} file changes synced).`
+      })
+    });
+    prUrl = pr.html_url;
+  }
+  const repoUrl = `https://github.com/${owner}/${repo}`;
+  return {
+    repoUrl,
+    commitSha: newCommit.sha,
+    branchUrl: `${repoUrl}/tree/${encodeURIComponent(branchCheck.branch)}`,
+    prUrl,
+    filesCommitted: filesToPush.length
   };
 }
 
@@ -7573,379 +9433,6 @@ ${wrappedReply}`,
     durationMs: Date.now() - startedAt,
     tokenUsage: usage
   };
-}
-
-// server/salesAccessGuard.ts
-import crypto2 from "node:crypto";
-import fs3 from "node:fs";
-import path3 from "node:path";
-
-// src/lib/salesAccessPolicy.ts
-var DEFAULT_OWNER_TESTER_EMAIL = "prasadpc2512@gmail.com";
-function parseSalesOutboundAccessPolicy(env) {
-  const publicOutboundEnabled = (env.SALES_PUBLIC_OUTBOUND_ACCESS ?? "").trim().toLowerCase() === "true";
-  const parsed = (env.SALES_ALLOWED_EMAILS ?? "").split(/[\s,;]+/).map((entry) => entry.trim().toLowerCase()).filter((entry) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entry));
-  const unique = /* @__PURE__ */ new Set([DEFAULT_OWNER_TESTER_EMAIL.toLowerCase(), ...parsed]);
-  return {
-    publicOutboundEnabled,
-    allowedEmails: Array.from(unique)
-  };
-}
-function evaluateSalesTesterAccess(policy, caller) {
-  if (policy.publicOutboundEnabled) {
-    return { allowed: true, status: 200 };
-  }
-  if (!caller || !caller.email) {
-    return {
-      allowed: false,
-      status: 401,
-      reason: "Private testing lock is active. Sign in with your approved owner/tester Google account before using carrier calling, server mailing, or creating call links."
-    };
-  }
-  if (caller.emailVerified === false) {
-    return {
-      allowed: false,
-      status: 403,
-      reason: "A verified email address is required to access protected sales calling and mailing tools."
-    };
-  }
-  const normalized = caller.email.trim().toLowerCase();
-  if (!policy.allowedEmails.includes(normalized)) {
-    return {
-      allowed: false,
-      status: 403,
-      reason: "Testing lock active: this account is not on the approved tester list for outbound calling and mailing."
-    };
-  }
-  return { allowed: true, status: 200 };
-}
-function extractBearerToken(authorizationHeader) {
-  if (!authorizationHeader) return null;
-  const trimmed = authorizationHeader.trim();
-  if (!/^Bearer\s+/i.test(trimmed)) return null;
-  const token = trimmed.replace(/^Bearer\s+/i, "").trim();
-  return token.length >= 20 ? token : null;
-}
-
-// server/cryptoSecurity.ts
-import crypto from "node:crypto";
-var EPHEMERAL_PROCESS_KEY = crypto.randomBytes(32);
-function resolveMasterKeyMaterial() {
-  const configured = (process.env.VAULT_MASTER_KEY ?? "").trim();
-  if (configured.length >= 16) {
-    return crypto.createHash("sha256").update(configured, "utf8").digest();
-  }
-  const roomFallback = (process.env.SALES_ROOM_SIGNING_SECRET ?? "").trim();
-  if (roomFallback.length >= 16) {
-    return crypto.createHash("sha256").update(roomFallback, "utf8").digest();
-  }
-  return EPHEMERAL_PROCESS_KEY;
-}
-function deriveDomainKey(domain, salt = "agentkova-hkdf-salt-v1") {
-  const ikm = resolveMasterKeyMaterial();
-  const derived = crypto.hkdfSync(
-    "sha256",
-    ikm,
-    Buffer.from(salt, "utf8"),
-    Buffer.from(`kova:${domain}`, "utf8"),
-    32
-  );
-  return Buffer.from(derived);
-}
-function signCapabilityToken(subject, ttlMs, domain = "run-capability-v1") {
-  const exp = Date.now() + Math.max(1e3, ttlMs);
-  const payload = Buffer.from(JSON.stringify({ sub: subject, exp }), "utf8").toString("base64url");
-  const key = deriveDomainKey(domain);
-  const sig = crypto.createHmac("sha256", key).update(payload).digest("base64url");
-  return `kcap1.${payload}.${sig}`;
-}
-function verifyCapabilityToken(token, expectedSubject, domain = "run-capability-v1") {
-  if (!token || typeof token !== "string") return false;
-  const parts = token.trim().split(".");
-  if (parts.length !== 3 || parts[0] !== "kcap1") return false;
-  const [, payload, sig] = parts;
-  if (!payload || !sig) return false;
-  const key = deriveDomainKey(domain);
-  const expectedSig = crypto.createHmac("sha256", key).update(payload).digest();
-  let providedSig;
-  try {
-    providedSig = Buffer.from(sig, "base64url");
-  } catch {
-    return false;
-  }
-  if (providedSig.length !== expectedSig.length || !crypto.timingSafeEqual(providedSig, expectedSig)) {
-    return false;
-  }
-  try {
-    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    if (parsed.sub !== expectedSubject) return false;
-    if (typeof parsed.exp !== "number" || Date.now() >= parsed.exp) return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
-function generateCsprngId(prefix, bytes = 24) {
-  return `${prefix}_${crypto.randomBytes(bytes).toString("base64url")}`;
-}
-var MAX_AUDIT_ENTRIES = 120;
-var auditLedger = [];
-var GENESIS_HASH = "0".repeat(64);
-function computeAuditEntryHash(entry) {
-  const canonical = JSON.stringify({
-    seq: entry.seq,
-    timestamp: entry.timestamp,
-    event: entry.event,
-    outcome: entry.outcome,
-    route: entry.route,
-    actorHint: entry.actorHint,
-    prevHash: entry.prevHash
-  });
-  return crypto.createHash("sha256").update(canonical, "utf8").digest("hex");
-}
-function recordSecurityAuditEvent(input) {
-  const prev = auditLedger[auditLedger.length - 1];
-  const base = {
-    seq: prev ? prev.seq + 1 : 1,
-    timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-    event: input.event.slice(0, 80),
-    outcome: input.outcome,
-    route: input.route.slice(0, 120),
-    actorHint: (input.actorHint || "anonymous").slice(0, 48),
-    prevHash: prev ? prev.hash : GENESIS_HASH
-  };
-  const entry = {
-    ...base,
-    hash: computeAuditEntryHash(base)
-  };
-  auditLedger.push(entry);
-  if (auditLedger.length > MAX_AUDIT_ENTRIES) {
-    auditLedger.shift();
-  }
-  return entry;
-}
-function verifyAuditChainIntegrity(entries = auditLedger) {
-  if (entries.length === 0) {
-    return { valid: true, checkedCount: 0, headHash: GENESIS_HASH };
-  }
-  for (let i = 0; i < entries.length; i += 1) {
-    const curr = entries[i];
-    const { hash, ...rest } = curr;
-    const expectedHash = computeAuditEntryHash(rest);
-    if (hash !== expectedHash) {
-      return { valid: false, checkedCount: i + 1, headHash: curr.hash };
-    }
-    if (i > 0 && curr.prevHash !== entries[i - 1].hash) {
-      return { valid: false, checkedCount: i + 1, headHash: curr.hash };
-    }
-  }
-  return {
-    valid: true,
-    checkedCount: entries.length,
-    headHash: entries[entries.length - 1].hash
-  };
-}
-function getRecentSecurityAuditEntries(limit = 25) {
-  return auditLedger.slice(-Math.max(1, Math.min(limit, MAX_AUDIT_ENTRIES))).reverse();
-}
-function applySecurityHeadersMiddleware(req, res, next) {
-  res.setHeader("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()");
-  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
-  res.setHeader("X-DNS-Prefetch-Control", "off");
-  if (req.path.startsWith("/api")) {
-    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
-    res.setHeader("Pragma", "no-cache");
-  }
-  next();
-}
-function createRateLimitMiddleware(options) {
-  const buckets = /* @__PURE__ */ new Map();
-  return (req, res, next) => {
-    const now = Date.now();
-    const rawForwarded = (req.header("x-forwarded-for") ?? "").split(",")[0]?.trim();
-    const clientKey = rawForwarded || req.ip || req.socket?.remoteAddress || "unknown";
-    if (buckets.size > 2e3) {
-      for (const [k, b] of buckets.entries()) {
-        b.timestamps = b.timestamps.filter((t) => now - t < options.windowMs);
-        if (b.timestamps.length === 0) buckets.delete(k);
-      }
-    }
-    const bucket = buckets.get(clientKey) ?? { timestamps: [] };
-    bucket.timestamps = bucket.timestamps.filter((t) => now - t < options.windowMs);
-    if (bucket.timestamps.length >= options.maxRequests) {
-      const retryAfterSec = Math.max(
-        1,
-        Math.ceil((options.windowMs - (now - bucket.timestamps[0])) / 1e3)
-      );
-      res.setHeader("Retry-After", String(retryAfterSec));
-      recordSecurityAuditEvent({
-        event: `rate_limit_${options.bucketLabel}`,
-        outcome: "blocked",
-        route: req.path,
-        actorHint: crypto.createHash("sha256").update(clientKey).digest("hex").slice(0, 12)
-      });
-      res.status(429).json({
-        error: `Too many requests. Please wait ${retryAfterSec} seconds and try again.`
-      });
-      return;
-    }
-    bucket.timestamps.push(now);
-    buckets.set(clientKey, bucket);
-    next();
-  };
-}
-function getCryptographicSecurityPosture(includeOwnerDetails) {
-  const chain = verifyAuditChainIntegrity();
-  const customMasterKeySet = (process.env.VAULT_MASTER_KEY ?? "").trim().length >= 16;
-  return {
-    encryptionCipher: "AES-256-GCM (96-bit CSPRNG IV + 128-bit Auth Tag + AAD)",
-    keyDerivation: "HKDF-SHA256 (RFC 5869 domain-separated 256-bit keys)",
-    authVerification: "RS256 Firebase JWT verified against Google X.509 certificates",
-    clientVault: "Web Crypto API AES-GCM-256 + PBKDF2-SHA256 (210,000 iterations)",
-    firestoreIsolation: "Default-deny Zero-Trust rules (verified owner UID + strict schema allowlists)",
-    ssrfProtection: "Hop-by-hop DNS resolution + private/loopback/metadata IP blocklist",
-    sandboxIsolation: "Node.js --permission filesystem confinement + static dangerous-module guard",
-    secretHostBinding: "Per-provider destination host pinning + internal mail/infra secret blocklist",
-    auditChainValid: chain.valid,
-    auditEntryCount: chain.checkedCount,
-    customMasterKeyConfigured: includeOwnerDetails ? customMasterKeySet : void 0,
-    auditHeadHash: includeOwnerDetails ? chain.headHash : void 0,
-    recentAuditEvents: includeOwnerDetails ? getRecentSecurityAuditEntries(20) : []
-  };
-}
-
-// server/salesAccessGuard.ts
-var GOOGLE_CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
-var certCache = null;
-var cachedFirebaseProjectId = null;
-function getFirebaseProjectId() {
-  if (cachedFirebaseProjectId) return cachedFirebaseProjectId;
-  const fromEnv = (process.env.FIREBASE_PROJECT_ID ?? "").trim();
-  if (fromEnv) {
-    cachedFirebaseProjectId = fromEnv;
-    return fromEnv;
-  }
-  try {
-    const configPath = path3.resolve(process.cwd(), "firebase-applet-config.json");
-    const raw = fs3.readFileSync(configPath, "utf8");
-    const parsed = JSON.parse(raw);
-    if (parsed.projectId) {
-      cachedFirebaseProjectId = parsed.projectId.trim();
-      return cachedFirebaseProjectId;
-    }
-  } catch {
-  }
-  return "";
-}
-async function fetchGooglePublicCerts() {
-  const now = Date.now();
-  if (certCache && now < certCache.expiresAtMs) {
-    return certCache.certs;
-  }
-  const res = await fetch(GOOGLE_CERTS_URL, { method: "GET" });
-  if (!res.ok) {
-    throw new Error(`Unable to fetch Google Auth public certificates (HTTP ${res.status}).`);
-  }
-  const certs = await res.json();
-  const cacheControl = res.headers.get("cache-control") ?? "";
-  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
-  const ttlSec = maxAgeMatch ? Math.min(Math.max(Number(maxAgeMatch[1]), 60), 21600) : 3600;
-  certCache = { certs, expiresAtMs: now + ttlSec * 1e3 };
-  return certs;
-}
-function decodeBase64UrlToBuffer(segment) {
-  const normalized = segment.replace(/-/g, "+").replace(/_/g, "/");
-  const pad = normalized.length % 4 === 0 ? "" : "=".repeat(4 - normalized.length % 4);
-  return Buffer.from(normalized + pad, "base64");
-}
-async function verifyFirebaseIdToken(idToken) {
-  const projectId = getFirebaseProjectId();
-  if (!projectId) return null;
-  const parts = idToken.split(".");
-  if (parts.length !== 3) return null;
-  const [headerB64, payloadB64, signatureB64] = parts;
-  let header;
-  let payload;
-  try {
-    header = JSON.parse(decodeBase64UrlToBuffer(headerB64).toString("utf8"));
-    payload = JSON.parse(decodeBase64UrlToBuffer(payloadB64).toString("utf8"));
-  } catch {
-    return null;
-  }
-  if (header.alg !== "RS256" || typeof header.kid !== "string" || !header.kid) {
-    return null;
-  }
-  const nowSec = Math.floor(Date.now() / 1e3);
-  if (payload.aud !== projectId) return null;
-  if (payload.iss !== `https://securetoken.google.com/${projectId}`) return null;
-  if (typeof payload.sub !== "string" || !payload.sub.trim() || payload.sub.length > 128) return null;
-  if (typeof payload.exp !== "number" || payload.exp <= nowSec) return null;
-  if (typeof payload.iat !== "number" || payload.iat > nowSec + 300) return null;
-  if (typeof payload.email !== "string" || !payload.email.trim()) return null;
-  let certs;
-  try {
-    certs = await fetchGooglePublicCerts();
-  } catch {
-    return null;
-  }
-  const certPem = certs[header.kid];
-  if (!certPem) return null;
-  try {
-    const verifier = crypto2.createVerify("RSA-SHA256");
-    verifier.update(`${headerB64}.${payloadB64}`);
-    verifier.end();
-    const signatureBuf = decodeBase64UrlToBuffer(signatureB64);
-    const valid = verifier.verify(certPem, signatureBuf);
-    if (!valid) return null;
-  } catch {
-    return null;
-  }
-  return {
-    uid: payload.sub,
-    email: payload.email.trim().toLowerCase(),
-    emailVerified: payload.email_verified === true
-  };
-}
-async function checkSalesOutboundAccess(token) {
-  const policy = parseSalesOutboundAccessPolicy({
-    SALES_PUBLIC_OUTBOUND_ACCESS: process.env.SALES_PUBLIC_OUTBOUND_ACCESS,
-    SALES_ALLOWED_EMAILS: process.env.SALES_ALLOWED_EMAILS
-  });
-  if (policy.publicOutboundEnabled) {
-    return { allowed: true, testingLockActive: false, status: 200 };
-  }
-  const caller = token ? await verifyFirebaseIdToken(token) : null;
-  const decision = evaluateSalesTesterAccess(policy, caller);
-  return {
-    allowed: decision.allowed,
-    testingLockActive: true,
-    status: decision.status,
-    reason: decision.reason,
-    callerEmail: caller?.email
-  };
-}
-async function enforceSalesOutboundAccess(req, res) {
-  const token = extractBearerToken(req.headers.authorization);
-  const check = await checkSalesOutboundAccess(token);
-  if (!check.allowed) {
-    const rawIp = (req.header("x-forwarded-for") ?? "").split(",")[0]?.trim() || req.ip || req.socket?.remoteAddress || "unknown";
-    const ipHint = crypto2.createHash("sha256").update(rawIp).digest("hex").slice(0, 12);
-    recordSecurityAuditEvent({
-      event: `access_blocked_${check.status}`,
-      outcome: "blocked",
-      route: req.path || "unknown",
-      actorHint: check.callerEmail ? `user:${crypto2.createHash("sha256").update(check.callerEmail).digest("hex").slice(0, 10)}` : `ip:${ipHint}`
-    });
-    res.status(check.status).json({
-      error: check.reason || "Access restricted during private testing.",
-      testingLockActive: true
-    });
-    return false;
-  }
-  return true;
 }
 
 // server/salesMailer.ts
@@ -12005,7 +13492,7 @@ function requireGitHubToken() {
   }
   return token;
 }
-async function githubApiFetch(path5, options = {}) {
+async function githubApiFetch2(path5, options = {}) {
   const token = requireGitHubToken();
   const url = `https://api.github.com${path5.startsWith("/") ? path5 : `/${path5}`}`;
   const controller = new AbortController();
@@ -12039,10 +13526,10 @@ async function githubApiFetch(path5, options = {}) {
 async function testGitHubRepository(repoSlugRaw) {
   const parsed = parseGitHubRepoSlug(repoSlugRaw);
   if (!parsed.ok) throw new Error(parsed.error);
-  const repoRes = await githubApiFetch(
+  const repoRes = await githubApiFetch2(
     `/repos/${parsed.owner}/${parsed.repo}`
   );
-  const wfRes = await githubApiFetch(`/repos/${parsed.owner}/${parsed.repo}/actions/workflows?per_page=30`);
+  const wfRes = await githubApiFetch2(`/repos/${parsed.owner}/${parsed.repo}/actions/workflows?per_page=30`);
   return {
     ok: true,
     repoSlug: parsed.slug,
@@ -12071,7 +13558,7 @@ async function triggerGitHubWorkflow(input) {
       }
     }
   }
-  await githubApiFetch(
+  await githubApiFetch2(
     `/repos/${parsed.owner}/${parsed.repo}/actions/workflows/${encodeURIComponent(wf.filename)}/dispatches`,
     {
       method: "POST",
@@ -12095,7 +13582,7 @@ async function rerunFailedGitHubJobs(input) {
   if (!Number.isInteger(input.githubRunId) || input.githubRunId <= 0) {
     throw new Error("Provide a valid positive GitHub workflow run ID.");
   }
-  await githubApiFetch(
+  await githubApiFetch2(
     `/repos/${parsed.owner}/${parsed.repo}/actions/runs/${input.githubRunId}/rerun-failed-jobs`,
     { method: "POST" }
   );
@@ -12107,7 +13594,7 @@ async function syncGitHubWorkflowRuns(input) {
   const listPath = input.workflowFile?.trim() ? `/repos/${parsed.owner}/${parsed.repo}/actions/workflows/${encodeURIComponent(
     input.workflowFile.trim().replace(/^\.github\/workflows\//i, "")
   )}/runs?per_page=8` : `/repos/${parsed.owner}/${parsed.repo}/actions/runs?per_page=8`;
-  const runsRes = await githubApiFetch(listPath);
+  const runsRes = await githubApiFetch2(listPath);
   const rawRuns = runsRes.data.workflow_runs ?? [];
   const results = [];
   for (const r of rawRuns.slice(0, 6)) {
@@ -12123,7 +13610,7 @@ async function syncGitHubWorkflowRuns(input) {
     let failures = [];
     if (r.status === "completed" && r.conclusion === "failure" && results.length < 2) {
       try {
-        const jobsRes = await githubApiFetch(`/repos/${parsed.owner}/${parsed.repo}/actions/runs/${r.id}/jobs?per_page=20`);
+        const jobsRes = await githubApiFetch2(`/repos/${parsed.owner}/${parsed.repo}/actions/runs/${r.id}/jobs?per_page=20`);
         for (const j of jobsRes.data.jobs ?? []) {
           const jStart = j.started_at ? Date.parse(j.started_at) : startedMs;
           const jEnd = j.completed_at ? Date.parse(j.completed_at) : endedMs;
@@ -12138,7 +13625,7 @@ async function syncGitHubWorkflowRuns(input) {
           });
           if (j.conclusion === "failure" && failures.length < 10) {
             try {
-              const logRes = await githubApiFetch(
+              const logRes = await githubApiFetch2(
                 `/repos/${parsed.owner}/${parsed.repo}/actions/jobs/${j.id}/logs`,
                 { expectText: true }
               );
@@ -12543,13 +14030,13 @@ async function openDraftPrWithPatches(input) {
   }
   const parsed = parseGitHubRepoSlug(input.repoSlug);
   if (!parsed.ok) throw new Error(parsed.error);
-  const refRes = await githubApiFetch(
+  const refRes = await githubApiFetch2(
     `/repos/${parsed.owner}/${parsed.repo}/git/ref/heads/${encodeURIComponent(input.baseBranch)}`
   );
   const baseSha = refRes.data.object?.sha;
   if (!baseSha) throw new Error(`Could not resolve base branch "${input.baseBranch}" SHA.`);
   try {
-    await githubApiFetch(`/repos/${parsed.owner}/${parsed.repo}/git/refs`, {
+    await githubApiFetch2(`/repos/${parsed.owner}/${parsed.repo}/git/refs`, {
       method: "POST",
       body: { ref: `refs/heads/${input.branchName}`, sha: baseSha }
     });
@@ -12563,14 +14050,14 @@ async function openDraftPrWithPatches(input) {
     const encodedPath = cleanRelPath.split("/").filter(Boolean).map((seg) => encodeURIComponent(seg)).join("/");
     let existingSha;
     try {
-      const existing = await githubApiFetch(
+      const existing = await githubApiFetch2(
         `/repos/${parsed.owner}/${parsed.repo}/contents/${encodedPath}?ref=${encodeURIComponent(input.branchName)}`
       );
       existingSha = existing.data.sha;
     } catch {
       existingSha = void 0;
     }
-    await githubApiFetch(`/repos/${parsed.owner}/${parsed.repo}/contents/${encodedPath}`, {
+    await githubApiFetch2(`/repos/${parsed.owner}/${parsed.repo}/contents/${encodedPath}`, {
       method: "PUT",
       body: {
         message: `fix(ci): auto-heal run #${input.runNumber} (${cleanRelPath}) [kova-autofix]`,
@@ -12583,7 +14070,7 @@ async function openDraftPrWithPatches(input) {
   if (input.deliveryMode !== "draft_pr") {
     return {};
   }
-  const prRes = await githubApiFetch(
+  const prRes = await githubApiFetch2(
     `/repos/${parsed.owner}/${parsed.repo}/pulls`,
     {
       method: "POST",
@@ -16533,6 +18020,9 @@ function createApiApp() {
       "/api/sales/mail/sync-replies",
       "/api/sales/voice/pstn-dial",
       "/api/code/verify",
+      "/api/github/auth/pat",
+      "/api/github/import",
+      "/api/github/push",
       "/api/ci-autopilot/trigger",
       "/api/ci-autopilot/heal",
       "/api/ci-autopilot/notify"
@@ -16544,6 +18034,10 @@ function createApiApp() {
       status: "ok",
       agent: "Kova",
       geminiConfigured: Boolean(getGeminiOrGoogleApiKey()),
+      openrouterConfigured: isOpenRouterConfigured(),
+      githubOAuthConfigured: Boolean(
+        process.env.GITHUB_CLIENT_ID?.trim() && process.env.GITHUB_CLIENT_SECRET?.trim()
+      ),
       sandboxEngine: "esbuild+node-test",
       streamingEngine: "sse-replay-buffer"
     });
@@ -16571,6 +18065,10 @@ function createApiApp() {
         totalThoughtTokens: 0,
         requestCount: 0,
         locked: false,
+        openrouterMaxUsd: 5,
+        openrouterSpentUsd: 0,
+        openrouterRequests: 0,
+        openrouterLocked: false,
         updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
         callerAuthorized: false
       });
@@ -16593,10 +18091,20 @@ function createApiApp() {
       }
       nextMaxInr = parsed;
     }
+    let nextOpenRouterMaxUsd;
+    if (body?.openrouterMaxUsd !== void 0) {
+      const parsedUsd = Number(body.openrouterMaxUsd);
+      if (!Number.isFinite(parsedUsd) || parsedUsd < 0 || parsedUsd > 1e3) {
+        res.status(400).json({ error: "OpenRouter USD cap must be between $0 and $1,000." });
+        return;
+      }
+      nextOpenRouterMaxUsd = parsedUsd;
+    }
     const nextHardStop = typeof body?.hardStopEnabled === "boolean" ? body.hardStopEnabled : void 0;
     const updated = updateBudgetSettings({
       maxInr: nextMaxInr,
-      hardStopEnabled: nextHardStop
+      hardStopEnabled: nextHardStop,
+      openrouterMaxUsd: nextOpenRouterMaxUsd
     });
     recordSecurityAuditEvent({
       event: "budget_config_updated",
@@ -16616,6 +18124,254 @@ function createApiApp() {
     });
     res.json({ ...resetBudgetUsage(), callerAuthorized: true });
   });
+  app2.get("/api/openrouter/status", async (req, res) => {
+    const keyOverride = (req.header("x-openrouter-key") || "").trim().slice(0, 300) || void 0;
+    const configured = isOpenRouterConfigured(keyOverride);
+    const budget = getBudgetState();
+    const withCredits = req.query.credits === "1";
+    const credits = withCredits && configured ? await fetchOpenRouterKeyCredits(keyOverride) : void 0;
+    res.json({
+      configured,
+      usingSessionKey: Boolean(keyOverride),
+      defaultModel: DEFAULT_OPENROUTER_MODEL,
+      budget: {
+        maxUsd: budget.openrouterMaxUsd,
+        spentUsd: budget.openrouterSpentUsd,
+        requests: budget.openrouterRequests,
+        locked: budget.openrouterLocked,
+        hardStopEnabled: budget.hardStopEnabled
+      },
+      credits
+    });
+  });
+  app2.get("/api/openrouter/models", async (req, res) => {
+    try {
+      const refresh = req.query.refresh === "1";
+      const query = typeof req.query.q === "string" ? req.query.q.trim().toLowerCase() : "";
+      const freeOnly = req.query.freeOnly === "1";
+      const toolsOnly = req.query.toolsOnly === "1";
+      const all = await fetchOpenRouterModelsCatalog({ forceRefresh: refresh });
+      let filtered = all;
+      if (freeOnly) {
+        filtered = filtered.filter((m) => m.isFree);
+      }
+      if (toolsOnly) {
+        filtered = filtered.filter((m) => m.supportsTools);
+      }
+      if (query) {
+        filtered = filtered.filter(
+          (m) => m.id.toLowerCase().includes(query) || m.name.toLowerCase().includes(query) || (m.description || "").toLowerCase().includes(query)
+        );
+      }
+      res.json({
+        models: filtered.slice(0, 500),
+        totalCount: all.length,
+        filteredCount: filtered.length,
+        freeCount: all.filter((m) => m.isFree).length,
+        freeModels: all.filter((m) => m.isFree),
+        ergoModels: all.filter((m) => /^amazon\/ergo/i.test(m.id))
+      });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : "Unable to fetch OpenRouter models."
+      });
+    }
+  });
+  app2.get("/api/openrouter/credits", async (req, res) => {
+    const keyOverride = (req.header("x-openrouter-key") || "").trim().slice(0, 300) || void 0;
+    const credits = await fetchOpenRouterKeyCredits(keyOverride);
+    res.json(credits);
+  });
+  app2.get("/api/github/auth/status", async (req, res) => {
+    try {
+      const status = await getGitHubAuthStatus(req);
+      res.json(status);
+    } catch (err) {
+      res.status(500).json({
+        connected: false,
+        source: "none",
+        oauthAppConfigured: false,
+        serverTokenConfigured: false,
+        user: null,
+        error: err instanceof Error ? err.message : "Unable to inspect GitHub connection."
+      });
+    }
+  });
+  app2.get("/api/github/auth/start", (req, res) => {
+    try {
+      const { authorizeUrl, stateCookieHeader } = buildGitHubOAuthStart(req);
+      res.setHeader("Set-Cookie", stateCookieHeader);
+      res.redirect(authorizeUrl);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "GitHub OAuth is not configured.";
+      const safeMsg = msg.replace(
+        /[<>&"]/g,
+        (ch) => ch === "<" ? "&lt;" : ch === ">" ? "&gt;" : ch === "&" ? "&amp;" : "&quot;"
+      );
+      res.status(400).setHeader("Content-Type", "text/html; charset=utf-8").send(
+        `<!doctype html><html><body style="font-family:sans-serif;background:#090b10;color:#e2e8f0;padding:24px;"><h3>GitHub OAuth Not Available</h3><p>${safeMsg}</p><button onclick="window.close()">Close Window</button></body></html>`
+      );
+    }
+  });
+  app2.get("/api/github/auth/callback", async (req, res) => {
+    try {
+      const { sessionCookieHeader, clearStateCookieHeader, user } = await completeGitHubOAuthCallback(req);
+      res.setHeader("Set-Cookie", [sessionCookieHeader, clearStateCookieHeader]);
+      const payloadJson = JSON.stringify({
+        type: "kova:github-oauth",
+        ok: true,
+        user
+      }).replace(/</g, "\\u003c");
+      res.setHeader("Content-Type", "text/html; charset=utf-8").send(
+        `<!doctype html><html><body style="font-family:sans-serif;background:#090b10;color:#e2e8f0;padding:24px;"><h3>GitHub Connected</h3><p>Authenticated as <strong>${user.login.replace(/[<>&"]/g, "")}</strong>. Returning to Kova Code Studio\u2026</p><script>(function(){try{if(window.opener){window.opener.postMessage(${payloadJson}, window.location.origin);}}catch(e){}setTimeout(function(){window.close();},350);})();</script></body></html>`
+      );
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : "GitHub OAuth callback failed.";
+      const payloadJson = JSON.stringify({
+        type: "kova:github-oauth",
+        ok: false,
+        error: errMsg
+      }).replace(/</g, "\\u003c");
+      const safeErr = errMsg.replace(
+        /[<>&"]/g,
+        (ch) => ch === "<" ? "&lt;" : ch === ">" ? "&gt;" : ch === "&" ? "&amp;" : "&quot;"
+      );
+      res.status(400).setHeader("Content-Type", "text/html; charset=utf-8").send(
+        `<!doctype html><html><body style="font-family:sans-serif;background:#090b10;color:#fecaca;padding:24px;"><h3>GitHub Connection Error</h3><p>${safeErr}</p><script>(function(){try{if(window.opener){window.opener.postMessage(${payloadJson}, window.location.origin);}}catch(e){}})();</script></body></html>`
+      );
+    }
+  });
+  app2.post("/api/github/auth/pat", async (req, res) => {
+    try {
+      const body = req.body;
+      const rawToken = typeof body?.token === "string" ? body.token.trim() : "";
+      if (!rawToken) {
+        res.status(400).json({ error: "GitHub Personal Access Token is required." });
+        return;
+      }
+      const { sessionCookieHeader, user } = await createPatSessionCookie(req, rawToken);
+      res.setHeader("Set-Cookie", sessionCookieHeader);
+      res.json({
+        connected: true,
+        source: "pat_session",
+        user
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : "Invalid GitHub token."
+      });
+    }
+  });
+  app2.post("/api/github/auth/disconnect", (req, res) => {
+    res.setHeader("Set-Cookie", buildDisconnectGitHubCookie(req));
+    res.json({ ok: true, connected: false });
+  });
+  app2.get("/api/github/repos", async (req, res) => {
+    try {
+      const resolved = await resolveGitHubTokenForRequest(req);
+      if (!resolved) {
+        res.status(401).json({
+          error: "Connect GitHub via OAuth or Personal Access Token first."
+        });
+        return;
+      }
+      const query = typeof req.query.q === "string" ? req.query.q : void 0;
+      const repos = await listAccessibleGitHubRepos(resolved.token, query);
+      res.json({ repos, source: resolved.source, user: resolved.user });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : "Failed to list GitHub repositories."
+      });
+    }
+  });
+  app2.get("/api/github/repos/:owner/:repo/branches", async (req, res) => {
+    try {
+      const resolved = await resolveGitHubTokenForRequest(req);
+      if (!resolved) {
+        res.status(401).json({
+          error: "Connect GitHub via OAuth or Personal Access Token first."
+        });
+        return;
+      }
+      const branches = await listGitHubRepoBranches(
+        resolved.token,
+        req.params.owner,
+        req.params.repo
+      );
+      res.json({ branches });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : "Failed to list branches."
+      });
+    }
+  });
+  app2.post("/api/github/import", async (req, res) => {
+    try {
+      const resolved = await resolveGitHubTokenForRequest(req);
+      if (!resolved) {
+        res.status(401).json({
+          error: "Connect GitHub via OAuth or Personal Access Token before importing repositories."
+        });
+        return;
+      }
+      const body = req.body;
+      const ownerRepo = typeof body?.ownerRepo === "string" ? body.ownerRepo.trim() : "";
+      if (!ownerRepo) {
+        res.status(400).json({ error: 'ownerRepo (e.g. "owner/repo") is required.' });
+        return;
+      }
+      const result = await importGitHubRepository(resolved.token, {
+        ownerRepo,
+        branch: typeof body?.branch === "string" ? body.branch : void 0,
+        subdir: typeof body?.subdir === "string" ? body.subdir : void 0,
+        paths: Array.isArray(body?.paths) ? body.paths.filter((p) => typeof p === "string").slice(0, 64) : void 0
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : "Failed to import GitHub repository."
+      });
+    }
+  });
+  app2.post("/api/github/push", async (req, res) => {
+    try {
+      const resolved = await resolveGitHubTokenForRequest(req);
+      if (!resolved) {
+        res.status(401).json({
+          error: "Connect GitHub via OAuth or Personal Access Token before pushing commits."
+        });
+        return;
+      }
+      const body = req.body;
+      if (!Array.isArray(body?.files) || body.files.length === 0) {
+        res.status(400).json({ error: "Provide project files to push." });
+        return;
+      }
+      const files = body.files.filter(
+        (f) => Boolean(f) && typeof f.path === "string" && typeof f.content === "string"
+      ).map((f) => ({
+        path: f.path,
+        content: f.content,
+        language: typeof f.language === "string" ? f.language : void 0
+      }));
+      const result = await pushProjectToGitHubWithToken(resolved.token, {
+        ownerRepo: typeof body.ownerRepo === "string" ? body.ownerRepo : "",
+        branch: typeof body.branch === "string" ? body.branch : "",
+        baseBranch: typeof body.baseBranch === "string" ? body.baseBranch : "main",
+        commitMessage: typeof body.commitMessage === "string" ? body.commitMessage : "",
+        createPullRequest: Boolean(body.createPullRequest),
+        prTitle: typeof body.prTitle === "string" ? body.prTitle : void 0,
+        subdir: typeof body.subdir === "string" ? body.subdir : void 0,
+        files,
+        deletedPaths: Array.isArray(body.deletedPaths) ? body.deletedPaths.filter((p) => typeof p === "string") : void 0
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : "Failed to push changes to GitHub."
+      });
+    }
+  });
   app2.post("/api/agent/run", async (req, res) => {
     try {
       const body = req.body;
@@ -16633,7 +18389,11 @@ function createApiApp() {
         res.status(400).json({ error: "Valid agent soul configuration is required." });
         return;
       }
-      assertWithinBudget();
+      const isOpenRouter = body.engine === "openrouter";
+      const openrouterApiKeyOverride = (req.header("x-openrouter-key") || "").trim().slice(0, 300) || void 0;
+      if (!isOpenRouter) {
+        assertWithinBudget();
+      }
       const executionMode = body.executionMode === "auto_decision" || body.executionMode === "harness" ? body.executionMode : "standard";
       const sessionIndex = Array.isArray(body.sessionIndex) ? body.sessionIndex.filter(
         (item) => Boolean(item) && typeof item.id === "string" && typeof item.title === "string"
@@ -16661,8 +18421,17 @@ function createApiApp() {
         attachments: attachments.length > 0 ? attachments : void 0,
         executionMode,
         contextBrief: typeof body.contextBrief === "string" && body.contextBrief.trim() ? body.contextBrief.trim().slice(0, 4e3) : void 0,
-        approvedActionIds: Array.isArray(body.approvedActionIds) ? body.approvedActionIds.filter((id) => typeof id === "string").slice(0, 20) : void 0
+        approvedActionIds: Array.isArray(body.approvedActionIds) ? body.approvedActionIds.filter((id) => typeof id === "string").slice(0, 20) : void 0,
+        engine: isOpenRouter ? "openrouter" : void 0,
+        openrouterModel: typeof body.openrouterModel === "string" && body.openrouterModel.trim() ? body.openrouterModel.trim().slice(0, 140) : void 0
       };
+      if (isOpenRouter) {
+        const result2 = await runKovaAgent(safeRequest, {
+          openrouterApiKeyOverride
+        });
+        res.json(result2);
+        return;
+      }
       if (executionMode === "auto_decision") {
         const routing = await routeMissionDecision({
           prompt: safeRequest.prompt,
@@ -16734,8 +18503,12 @@ function createApiApp() {
       res.status(400).json({ error: "Valid agent soul configuration is required." });
       return;
     }
+    const isOpenRouter = body.engine === "openrouter";
+    const openrouterApiKeyOverride = (req.header("x-openrouter-key") || "").trim().slice(0, 300) || void 0;
     try {
-      assertWithinBudget();
+      if (!isOpenRouter) {
+        assertWithinBudget();
+      }
     } catch (err) {
       const formatted = formatAgentApiError(err);
       res.status(formatted.status).json({ error: formatted.message });
@@ -16768,12 +18541,19 @@ function createApiApp() {
       attachments: attachments.length > 0 ? attachments : void 0,
       executionMode,
       contextBrief: typeof body.contextBrief === "string" && body.contextBrief.trim() ? body.contextBrief.trim().slice(0, 4e3) : void 0,
-      approvedActionIds: Array.isArray(body.approvedActionIds) ? body.approvedActionIds.filter((id) => typeof id === "string").slice(0, 20) : void 0
+      approvedActionIds: Array.isArray(body.approvedActionIds) ? body.approvedActionIds.filter((id) => typeof id === "string").slice(0, 20) : void 0,
+      engine: isOpenRouter ? "openrouter" : void 0,
+      openrouterModel: typeof body.openrouterModel === "string" && body.openrouterModel.trim() ? body.openrouterModel.trim().slice(0, 140) : void 0
     };
     const stream = beginNdjsonStream(req, res);
     try {
       let result;
-      if (executionMode === "auto_decision") {
+      if (isOpenRouter) {
+        result = await runKovaAgent(safeRequest, {
+          onEvent: stream.emit,
+          openrouterApiKeyOverride
+        });
+      } else if (executionMode === "auto_decision") {
         const routeStepId = generateEntityId("step");
         stream.emit({
           type: "phase",
@@ -17006,7 +18786,11 @@ function createApiApp() {
         res.status(400).json({ error: "Valid project files array is required." });
         return;
       }
-      assertWithinBudget();
+      const isOpenRouter = body.engine === "openrouter";
+      const openrouterApiKeyOverride = (req.header("x-openrouter-key") || "").trim().slice(0, 300) || void 0;
+      if (!isOpenRouter) {
+        assertWithinBudget();
+      }
       const files = body.files.filter(
         (f) => Boolean(f) && typeof f.path === "string" && typeof f.content === "string"
       ).map((f) => ({
@@ -17016,20 +18800,25 @@ function createApiApp() {
       }));
       const mode = body.mode === "plan" ? "plan" : "build";
       const webSearchMode = body.webSearchMode === "live" || body.webSearchMode === "deep" ? body.webSearchMode : "off";
-      const result = await runCodeAgent({
-        projectName: typeof body.projectName === "string" && body.projectName.trim() ? body.projectName.trim().slice(0, 120) : "Kova Code Project",
-        prompt: rawPrompt || DEFAULT_ATTACHMENT_ONLY_PROMPT,
-        files,
-        history: Array.isArray(body.history) ? body.history.filter(
-          (h) => Boolean(h) && (h.role === "user" || h.role === "assistant") && typeof h.content === "string"
-        ).slice(-8) : [],
-        mode,
-        thinkingLevel: body.thinkingLevel === "LOW" || body.thinkingLevel === "MEDIUM" || body.thinkingLevel === "HIGH" || body.thinkingLevel === "XHIGH" ? body.thinkingLevel : "HIGH",
-        webSearchMode,
-        referenceUrls: Array.isArray(body.referenceUrls) ? body.referenceUrls.filter((u) => typeof u === "string").slice(0, 5) : void 0,
-        attachments: attachments.length > 0 ? attachments : void 0,
-        autoRunTests: body.autoRunTests !== false
-      });
+      const result = await runCodeAgent(
+        {
+          projectName: typeof body.projectName === "string" && body.projectName.trim() ? body.projectName.trim().slice(0, 120) : "Kova Code Project",
+          prompt: rawPrompt || DEFAULT_ATTACHMENT_ONLY_PROMPT,
+          files,
+          history: Array.isArray(body.history) ? body.history.filter(
+            (h) => Boolean(h) && (h.role === "user" || h.role === "assistant") && typeof h.content === "string"
+          ).slice(-8) : [],
+          mode,
+          thinkingLevel: body.thinkingLevel === "LOW" || body.thinkingLevel === "MEDIUM" || body.thinkingLevel === "HIGH" || body.thinkingLevel === "XHIGH" ? body.thinkingLevel : "HIGH",
+          webSearchMode,
+          referenceUrls: Array.isArray(body.referenceUrls) ? body.referenceUrls.filter((u) => typeof u === "string").slice(0, 5) : void 0,
+          attachments: attachments.length > 0 ? attachments : void 0,
+          autoRunTests: body.autoRunTests !== false,
+          engine: isOpenRouter ? "openrouter" : "cloud_gemini",
+          openrouterModel: typeof body.openrouterModel === "string" && body.openrouterModel.trim() ? body.openrouterModel.trim().slice(0, 140) : void 0
+        },
+        { openrouterApiKeyOverride }
+      );
       res.json(result);
     } catch (err) {
       const formatted = formatAgentApiError(err);
@@ -17053,8 +18842,12 @@ function createApiApp() {
       res.status(400).json({ error: "Valid project files array is required." });
       return;
     }
+    const isOpenRouter = body.engine === "openrouter";
+    const openrouterApiKeyOverride = (req.header("x-openrouter-key") || "").trim().slice(0, 300) || void 0;
     try {
-      assertWithinBudget();
+      if (!isOpenRouter) {
+        assertWithinBudget();
+      }
     } catch (err) {
       const formatted = formatAgentApiError(err);
       res.status(formatted.status).json({ error: formatted.message });
@@ -17084,9 +18877,11 @@ function createApiApp() {
           webSearchMode,
           referenceUrls: Array.isArray(body.referenceUrls) ? body.referenceUrls.filter((u) => typeof u === "string").slice(0, 5) : void 0,
           attachments: attachments.length > 0 ? attachments : void 0,
-          autoRunTests: body.autoRunTests !== false
+          autoRunTests: body.autoRunTests !== false,
+          engine: isOpenRouter ? "openrouter" : "cloud_gemini",
+          openrouterModel: typeof body.openrouterModel === "string" && body.openrouterModel.trim() ? body.openrouterModel.trim().slice(0, 140) : void 0
         },
-        { onEvent: stream.emit }
+        { onEvent: stream.emit, openrouterApiKeyOverride }
       );
       stream.emit({ type: "result", payload: result });
     } catch (err) {
@@ -17127,21 +18922,6 @@ function createApiApp() {
         (sum, m) => sum + estimateTextTokens(m.content) + 12,
         0
       );
-      if (!getGeminiOrGoogleApiKey()) {
-        const fallback = buildDeterministicCompactionSummary({ messages, files, focus });
-        const tokensAfter2 = estimateTextTokens(fallback) + 12;
-        res.json({
-          summary: fallback,
-          tokensBefore,
-          tokensAfter: tokensAfter2,
-          savedTokens: Math.max(0, tokensBefore - tokensAfter2),
-          modelUsed: "deterministic-compactor",
-          durationMs: Date.now() - startedAt
-        });
-        return;
-      }
-      assertWithinBudget();
-      const ai = getGeminiClient();
       const transcript = messages.map((m) => `[${m.role.toUpperCase()}]: ${m.content.slice(0, 2400)}`).join("\n\n").slice(0, 32e3);
       const repoMap = files.length > 0 ? buildCompactRepoMap(files, 1800) : "";
       const systemInstruction = [
@@ -17161,6 +18941,66 @@ ${repoMap}` : "",
         `Transcript to Compact (${messages.length} turns):
 ${transcript}`
       ].filter(Boolean).join("\n\n");
+      const isOpenRouterCompact = body.engine === "openrouter";
+      const openrouterKeyOverride = (req.header("x-openrouter-key") || "").trim().slice(0, 300) || void 0;
+      if (isOpenRouterCompact) {
+        if (!isOpenRouterConfigured(openrouterKeyOverride)) {
+          const fallback = buildDeterministicCompactionSummary({ messages, files, focus });
+          const tokensAfter3 = estimateTextTokens(fallback) + 12;
+          res.json({
+            summary: fallback,
+            tokensBefore,
+            tokensAfter: tokensAfter3,
+            savedTokens: Math.max(0, tokensBefore - tokensAfter3),
+            modelUsed: "deterministic-compactor",
+            durationMs: Date.now() - startedAt
+          });
+          return;
+        }
+        const orReply = await invokeOpenRouterChat({
+          model: typeof body.openrouterModel === "string" && body.openrouterModel.trim() ? body.openrouterModel.trim().slice(0, 140) : DEFAULT_OPENROUTER_MODEL,
+          messages: [
+            { role: "system", content: systemInstruction },
+            { role: "user", content: prompt }
+          ],
+          temperature: 0.1,
+          maxTokens: 2048,
+          apiKeyOverride: openrouterKeyOverride
+        });
+        const summary2 = orReply.content.trim() || buildDeterministicCompactionSummary({ messages, files, focus });
+        const tokensAfter2 = estimateTextTokens(summary2) + 12;
+        res.json({
+          summary: summary2,
+          tokensBefore,
+          tokensAfter: tokensAfter2,
+          savedTokens: Math.max(0, tokensBefore - tokensAfter2),
+          modelUsed: orReply.modelUsed,
+          durationMs: Date.now() - startedAt,
+          tokenUsage: {
+            promptTokens: orReply.promptTokens,
+            outputTokens: orReply.completionTokens,
+            thoughtTokens: orReply.reasoningTokens,
+            totalTokens: orReply.promptTokens + orReply.completionTokens,
+            costInr: orReply.costInr
+          }
+        });
+        return;
+      }
+      if (!getGeminiOrGoogleApiKey()) {
+        const fallback = buildDeterministicCompactionSummary({ messages, files, focus });
+        const tokensAfter2 = estimateTextTokens(fallback) + 12;
+        res.json({
+          summary: fallback,
+          tokensBefore,
+          tokensAfter: tokensAfter2,
+          savedTokens: Math.max(0, tokensBefore - tokensAfter2),
+          modelUsed: "deterministic-compactor",
+          durationMs: Date.now() - startedAt
+        });
+        return;
+      }
+      assertWithinBudget();
+      const ai = getGeminiClient();
       const response = await ai.models.generateContent({
         model: PRIMARY_FREE_MODEL,
         contents: prompt,

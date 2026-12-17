@@ -50,6 +50,14 @@ import {
 } from './agentRunner.ts';
 import { assertWithinBudget, recordGeminiUsage } from './budgetGuard.ts';
 import { verifyProjectInSandbox } from './codeSandbox.ts';
+import { getGeminiOrGoogleApiKey } from './secretsProxy.ts';
+import {
+  DEFAULT_OPENROUTER_MODEL,
+  geminiDeclarationsToOpenAiTools,
+  invokeOpenRouterChat,
+  resolveOpenRouterModelInfo,
+  type OpenRouterMessage,
+} from './openRouterService.ts';
 
 const MAX_CODING_TURNS = 8;
 const MAX_WEB_RESEARCH_CALLS = 3;
@@ -231,6 +239,7 @@ function buildProjectOverview(files: VirtualProjectFile[]): string {
 
 export interface CodeAgentRunOptions {
   onEvent?: (evt: AgentLiveEvent) => void;
+  openrouterApiKeyOverride?: string;
 }
 
 export async function runCodeAgent(
@@ -238,10 +247,12 @@ export async function runCodeAgent(
   options: CodeAgentRunOptions = {},
 ): Promise<CodeAgentResponse> {
   const startedAt = Date.now();
-  assertWithinBudget();
+  const isOpenRouter = req.engine === 'openrouter';
+  if (!isOpenRouter) {
+    assertWithinBudget();
+  }
   const emit = options.onEvent;
 
-  const ai = getGeminiClient();
   const mode: CodeAgentMode = req.mode === 'plan' ? 'plan' : 'build';
   const thinkingDepth: ThinkingDepth = req.thinkingLevel in THINKING_MAP ? req.thinkingLevel : 'HIGH';
   const webSearchMode: WebSearchMode =
@@ -267,7 +278,7 @@ export async function runCodeAgent(
   }
 
   const declarations: FunctionDeclaration[] =
-    webSearchMode !== 'off'
+    webSearchMode !== 'off' && (!isOpenRouter || Boolean(getGeminiOrGoogleApiKey()))
       ? [...CODE_AGENT_DECLARATIONS, WEB_RESEARCH_DECLARATION]
       : [...CODE_AGENT_DECLARATIONS];
 
@@ -332,441 +343,527 @@ ${modeDirective}${searchDirective}`;
   };
 
   let finalText = '';
-  let activeModel = PRIMARY_FREE_MODEL;
+  let activeModel = isOpenRouter
+    ? (req.openrouterModel?.trim() || DEFAULT_OPENROUTER_MODEL)
+    : PRIMARY_FREE_MODEL;
   let webSearchActive = webSearchMode !== 'off' || referenceUrls.length > 0;
   let webResearchCalls = 0;
   let lastVerifyResult: CodeVerifyResult | undefined;
   let mutatedSinceLastVerify = false;
   const thinkingChunks: string[] = [];
 
-  for (let turn = 0; turn < MAX_CODING_TURNS; turn++) {
-    assertWithinBudget();
+  const runSharedTool = async (callName: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const toolStart = Date.now();
+    const stepId = generateEntityId('step');
+    const liveDesc = describeToolStartAction(callName, args);
     emit?.({
-      type: 'phase',
-      phase:
-        turn === 0
-          ? mode === 'plan'
-            ? 'Analyzing codebase & drafting architecture plan…'
-            : 'Thinking & inspecting project files…'
-          : `Iteration ${turn + 1}: Planning next code changes & verification…`,
-      model: activeModel,
+      type: 'tool_start',
+      id: stepId,
+      toolName: callName,
+      label: liveDesc.label,
+      detail: liveDesc.detail,
+      targetPath: liveDesc.targetPath,
     });
+    let resultPayload: Record<string, unknown>;
+    let label = callName;
+    let inputSummary = '';
+    let outputSummary = '';
+    let status: 'completed' | 'error' = 'completed';
 
-    const callModel = async (modelName: string, allowSearch: boolean) => {
-      const turnTools: Array<Record<string, unknown>> = [{ functionDeclarations: declarations }];
-      if (allowSearch) {
-        turnTools.unshift({ googleSearch: {} }, { urlContext: {} });
-      }
-      const isLite = modelName === FALLBACK_FREE_MODEL;
-      return withRetry(() =>
-        ai.models.generateContent({
-          model: modelName,
-          contents,
-          config: {
-            systemInstruction,
-            thinkingConfig: isLite
-              ? { thinkingLevel: ThinkingLevel.LOW, includeThoughts: true }
-              : { thinkingLevel: THINKING_MAP[thinkingDepth], includeThoughts: true },
-            tools: turnTools as never,
-            toolConfig: allowSearch
-              ? ({ includeServerSideToolInvocations: true } as never)
-              : undefined,
-          },
-        }),
-      );
-    };
-
-    let response: GenerateContentResponse;
     try {
-      response = await callModel(activeModel, webSearchActive);
+      switch (callName) {
+        case 'code_list_files': {
+          const list = Array.from(fileMap.values())
+            .sort((a, b) => a.path.localeCompare(b.path))
+            .map((f) => ({
+              path: f.path,
+              language: f.language || inferLanguageFromPath(f.path),
+              lines: f.content ? f.content.split('\n').length : 0,
+              bytes: Buffer.byteLength(f.content, 'utf8'),
+            }));
+          label = `Listed ${list.length} project file${list.length === 1 ? '' : 's'}`;
+          inputSummary = 'project root';
+          outputSummary = list.map((f) => f.path).join(', ').slice(0, 180);
+          resultPayload = { files: list };
+          break;
+        }
+
+        case 'code_read_file': {
+          const safePath = normalizeVirtualPath(String(args.path ?? ''));
+          const found = fileMap.get(safePath);
+          if (!found) {
+            throw new Error(`File "${safePath}" does not exist in this project.`);
+          }
+          const lines = found.content.replace(/\r\n/g, '\n').split('\n');
+          const startLine = Math.max(1, Number(args.startLine ?? 1) || 1);
+          const endLine = Math.min(
+            lines.length,
+            Number(args.endLine ?? lines.length) || lines.length,
+          );
+          const slice = lines
+            .slice(startLine - 1, endLine)
+            .map((line, idx) => `${startLine + idx}: ${line}`)
+            .join('\n');
+          label = `Read ${safePath} (L${startLine}–L${endLine})`;
+          inputSummary = safePath;
+          outputSummary = `${endLine - startLine + 1} lines (${slice.length} chars)`;
+          resultPayload = {
+            path: safePath,
+            totalLines: lines.length,
+            startLine,
+            endLine,
+            numberedContent: slice.slice(0, 32_000),
+          };
+          break;
+        }
+
+        case 'code_grep': {
+          const pattern = String(args.pattern ?? '').trim();
+          if (!pattern) throw new Error('code_grep requires a non-empty pattern.');
+          const matches = grepProjectFiles(Array.from(fileMap.values()), pattern, {
+            caseSensitive: Boolean(args.caseSensitive),
+            maxMatches: 50,
+          });
+          label = `Grep "${pattern.slice(0, 42)}" -> ${matches.length} match${matches.length === 1 ? '' : 'es'}`;
+          inputSummary = pattern.slice(0, 100);
+          outputSummary =
+            matches.length > 0
+              ? matches
+                  .slice(0, 3)
+                  .map((m) => `${m.path}:${m.line}`)
+                  .join(', ')
+              : 'No matches found.';
+          resultPayload = { matches };
+          break;
+        }
+
+        case 'code_edit_patch': {
+          if (mode === 'plan') {
+            throw new Error('Plan Mode is read-only. Describe the edit in your plan instead.');
+          }
+          const safePath = normalizeVirtualPath(String(args.path ?? ''));
+          const existing = fileMap.get(safePath);
+          if (!existing) {
+            throw new Error(`Cannot patch missing file "${safePath}". Use code_write_file to create it.`);
+          }
+          const targetContent = String(args.targetContent ?? '');
+          const replacementContent = String(args.replacementContent ?? '');
+          const allowMultiple = Boolean(args.allowMultiple);
+          const patched = applySurgicalPatch(
+            existing.content,
+            targetContent,
+            replacementContent,
+            allowMultiple,
+          );
+          if (Buffer.byteLength(patched.updatedContent, 'utf8') > MAX_VIRTUAL_FILE_BYTES) {
+            throw new Error(`Patched file exceeds ${MAX_VIRTUAL_FILE_BYTES} bytes.`);
+          }
+          fileMap.set(safePath, { ...existing, content: patched.updatedContent });
+          mutatedSinceLastVerify = true;
+          emit?.({ type: 'file_change', path: safePath, action: 'edited' });
+          label = `Patched ${safePath} (${patched.matchCount} edit${patched.matchCount === 1 ? '' : 's'})`;
+          inputSummary = safePath;
+          outputSummary = `Updated (${patched.updatedContent.split('\n').length} lines)`;
+          resultPayload = {
+            ok: true,
+            path: safePath,
+            matchCount: patched.matchCount,
+            totalLines: patched.updatedContent.split('\n').length,
+          };
+          break;
+        }
+
+        case 'code_write_file': {
+          if (mode === 'plan') {
+            throw new Error('Plan Mode is read-only. Describe the file change in your plan instead.');
+          }
+          const safePath = normalizeVirtualPath(String(args.path ?? ''));
+          const content = String(args.content ?? '');
+          if (Buffer.byteLength(content, 'utf8') > MAX_VIRTUAL_FILE_BYTES) {
+            throw new Error(`File exceeds ${MAX_VIRTUAL_FILE_BYTES} bytes.`);
+          }
+          if (!fileMap.has(safePath) && fileMap.size >= MAX_VIRTUAL_FILES) {
+            throw new Error(`Project limit of ${MAX_VIRTUAL_FILES} files reached.`);
+          }
+          const isNew = !fileMap.has(safePath);
+          fileMap.set(safePath, {
+            path: safePath,
+            content,
+            language: inferLanguageFromPath(safePath),
+          });
+          mutatedSinceLastVerify = true;
+          emit?.({ type: 'file_change', path: safePath, action: isNew ? 'created' : 'edited' });
+          label = `${isNew ? 'Created' : 'Wrote'} ${safePath}`;
+          inputSummary = safePath;
+          outputSummary = `${content.split('\n').length} lines (${content.length} chars)`;
+          resultPayload = {
+            ok: true,
+            path: safePath,
+            created: isNew,
+            totalLines: content.split('\n').length,
+          };
+          break;
+        }
+
+        case 'code_delete_file': {
+          if (mode === 'plan') {
+            throw new Error('Plan Mode is read-only. File deletion is blocked.');
+          }
+          const safePath = normalizeVirtualPath(String(args.path ?? ''));
+          if (!fileMap.has(safePath)) {
+            throw new Error(`File "${safePath}" does not exist.`);
+          }
+          fileMap.delete(safePath);
+          mutatedSinceLastVerify = true;
+          emit?.({ type: 'file_change', path: safePath, action: 'deleted' });
+          label = `Deleted ${safePath}`;
+          inputSummary = safePath;
+          outputSummary = 'Removed from project';
+          resultPayload = { ok: true, deleted: safePath };
+          break;
+        }
+
+        case 'code_run_verify': {
+          const runTests = args.runTests !== false;
+          const verify = await verifyProjectInSandbox(Array.from(fileMap.values()), { runTests });
+          lastVerifyResult = verify;
+          mutatedSinceLastVerify = false;
+          status = verify.ok ? 'completed' : 'error';
+          label = verify.ok
+            ? `Verified sandbox: ${verify.summary}`
+            : `Verification failed: ${verify.summary}`;
+          inputSummary = runTests ? 'esbuild syntax + node:test' : 'esbuild syntax check';
+          outputSummary = (verify.stderr || verify.stdout || verify.summary)
+            .replace(/\s+/g, ' ')
+            .slice(0, 220);
+          resultPayload = {
+            ok: verify.ok,
+            syntaxOk: verify.syntaxOk,
+            testsExecuted: verify.testsExecuted,
+            testsPassed: verify.testsPassed,
+            exitCode: verify.exitCode,
+            diagnostics: verify.diagnostics,
+            stdout: verify.stdout.slice(0, 6000),
+            stderr: verify.stderr.slice(0, 4000),
+            summary: verify.summary,
+          };
+          break;
+        }
+
+        case 'code_audit_defects': {
+          const pathFilter = typeof args.pathFilter === 'string' ? args.pathFilter.trim() : '';
+          const audit = auditProjectDefects(Array.from(fileMap.values()));
+          const filtered = pathFilter
+            ? audit.defects.filter((d) => d.path.includes(pathFilter))
+            : audit.defects;
+          label = `Audited defects: ${filtered.length} finding(s) (${audit.criticalCount} critical)`;
+          inputSummary = pathFilter || 'all project files';
+          outputSummary =
+            filtered.length > 0
+              ? filtered
+                  .slice(0, 3)
+                  .map((d) => `${d.path}:${d.line} [${d.ruleId}]`)
+                  .join(', ')
+              : '0 defects detected.';
+          resultPayload = {
+            summary: audit.summary,
+            criticalCount: audit.criticalCount,
+            warningCount: audit.warningCount,
+            infoCount: audit.infoCount,
+            untestedSourceCount: audit.untestedSourceCount,
+            defects: filtered.slice(0, 25),
+          };
+          break;
+        }
+
+        case 'code_find_features': {
+          const modules = discoverProjectFeatures(Array.from(fileMap.values()));
+          const totalSymbols = modules.reduce((sum, m) => sum + m.symbols.length, 0);
+          const untested = modules.filter((m) => !m.isTestFile && !m.hasTests).map((m) => m.path);
+          label = `Indexed ${totalSymbols} symbol(s) across ${modules.length} file(s)`;
+          inputSummary = 'project symbol & coverage map';
+          outputSummary =
+            untested.length > 0
+              ? `Untested: ${untested.join(', ')}`
+              : 'All runtime modules covered by tests';
+          resultPayload = { modules };
+          break;
+        }
+
+        case 'sandbox_compute': {
+          const expr = String(args.expression ?? '').trim();
+          const computed = evaluateExpression(expr);
+          label = `Computed: ${computed.formatted}`;
+          inputSummary = computed.expression.slice(0, 120);
+          outputSummary = `= ${computed.formatted}`;
+          resultPayload = { ...computed };
+          break;
+        }
+
+        case 'web_research': {
+          if (webResearchCalls >= MAX_WEB_RESEARCH_CALLS) {
+            throw new Error(`Maximum of ${MAX_WEB_RESEARCH_CALLS} web_research calls reached.`);
+          }
+          webResearchCalls += 1;
+          const query = String(args.query ?? '').trim();
+          if (!query) throw new Error('web_research requires a non-empty query.');
+          const focus = typeof args.focus === 'string' ? args.focus.trim() : undefined;
+          const urls = Array.isArray(args.urls)
+            ? args.urls.filter((u): u is string => typeof u === 'string')
+            : [];
+
+          const research = await runWebResearchSubquery({ query, urls, focus });
+          addTokenUsage(tokenUsage, research.tokenUsage);
+          for (const c of research.citations) {
+            if (!citationsMap.has(c.uri)) citationsMap.set(c.uri, c);
+          }
+          for (const q of research.searchQueries) searchQueriesSet.add(q);
+          for (const u of research.fetchedUrls) fetchedUrlsSet.add(u);
+
+          label = `Web Docs #${webResearchCalls}: ${query.slice(0, 52)}`;
+          inputSummary = query.slice(0, 100);
+          outputSummary = `${research.citations.length} source(s) found`;
+          resultPayload = {
+            summary: research.summary,
+            citations: research.citations.slice(0, 6),
+            searchQueries: research.searchQueries,
+          };
+          break;
+        }
+
+        default: {
+          status = 'error';
+          label = `Unsupported coding tool: ${callName}`;
+          inputSummary = callName;
+          outputSummary = 'Tool not registered.';
+          resultPayload = { error: `Unknown tool: ${callName}` };
+        }
+      }
     } catch (err) {
-      if (isQuotaExceededError(err) && activeModel === PRIMARY_FREE_MODEL) {
-        activeModel = FALLBACK_FREE_MODEL;
-        webSearchActive = false;
-        emit?.({
-          type: 'phase',
-          phase: 'Switching to fast fallback model…',
-          model: activeModel,
-        });
-        response = await callModel(FALLBACK_FREE_MODEL, false);
-      } else {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message.includes('BUDGET_LIMIT_REACHED')) {
         throw err;
       }
+      status = 'error';
+      label = `Tool error (${callName})`;
+      inputSummary = JSON.stringify(args).slice(0, 120);
+      outputSummary = message.slice(0, 200);
+      resultPayload = { error: message };
     }
 
-    const turnThought = extractThinkingFromResponse(response);
-    if (turnThought) {
-      thinkingChunks.push(turnThought);
-      emit?.({ type: 'thought', text: turnThought });
-    }
-
-    const grounding = extractGroundingDetails(response);
-    for (const c of grounding.citations) {
-      if (!citationsMap.has(c.uri)) citationsMap.set(c.uri, c);
-    }
-    for (const q of grounding.searchQueries) searchQueriesSet.add(q);
-    for (const u of grounding.fetchedUrls) fetchedUrlsSet.add(u);
-
-    const turnUsage = extractUsageMetadata(response);
-    const recorded = recordGeminiUsage({
-      model: activeModel,
-      promptTokens: turnUsage.promptTokens,
-      outputTokens: turnUsage.outputTokens,
-      thoughtTokens: turnUsage.thoughtTokens,
+    const toolDurationMs = Math.max(1, Date.now() - toolStart);
+    toolTraces.push({
+      id: generateEntityId('trace'),
+      toolName: callName,
+      label,
+      inputSummary,
+      outputSummary,
+      status,
+      durationMs: toolDurationMs,
     });
-    turnUsage.costInr = recorded.lastCostInr;
-    addTokenUsage(tokenUsage, turnUsage);
 
-    const modelContent = response.candidates?.[0]?.content;
-    const functionCalls = response.functionCalls;
+    emit?.({
+      type: 'tool_done',
+      id: stepId,
+      toolName: callName,
+      label,
+      detail: outputSummary,
+      status,
+      durationMs: toolDurationMs,
+    });
 
-    if (!functionCalls || functionCalls.length === 0) {
-      finalText = extractNonThoughtText(response);
-      emit?.({ type: 'phase', phase: 'Wrapping up build summary…', model: activeModel });
-      break;
-    }
+    return resultPayload;
+  };
 
-    if (modelContent) {
-      contents.push(modelContent);
-    }
+  if (isOpenRouter) {
+    const modelInfo = await resolveOpenRouterModelInfo(activeModel);
+    activeModel = modelInfo.id;
+    const orTools = geminiDeclarationsToOpenAiTools(declarations);
+    const toolFallbackNote = !modelInfo.supportsTools
+      ? '\n\nWhen calling tools, emit a ```kova_tool JSON block with {"name":"code_read_file","arguments":{"path":"..."}}.'
+      : '';
+    const orMessages: OpenRouterMessage[] = [
+      { role: 'system', content: `${systemInstruction}${toolFallbackNote}` },
+      ...(req.history ?? []).slice(-6).map((msg) => ({
+        role: msg.role,
+        content: msg.content.slice(0, 3000),
+      })),
+      {
+        role: 'user',
+        content: [
+          req.prompt.trim(),
+          referenceUrls.length > 0 ? `Reference URLs:\n${referenceUrls.join('\n')}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+      },
+    ];
 
-    const functionResponseParts: Part[] = [];
-
-    for (const call of functionCalls) {
-      const toolStart = Date.now();
-      const args = (call.args ?? {}) as Record<string, unknown>;
-      const callName = call.name ?? 'unknown_tool';
-      const stepId = generateEntityId('step');
-      const liveDesc = describeToolStartAction(callName, args);
+    for (let turn = 0; turn < MAX_CODING_TURNS; turn++) {
       emit?.({
-        type: 'tool_start',
-        id: stepId,
-        toolName: callName,
-        label: liveDesc.label,
-        detail: liveDesc.detail,
-        targetPath: liveDesc.targetPath,
+        type: 'phase',
+        phase:
+          turn === 0
+            ? mode === 'plan'
+              ? `OpenRouter (${modelInfo.id}): drafting architecture plan…`
+              : `OpenRouter (${modelInfo.id}): inspecting files & building…`
+            : `Iteration ${turn + 1} (${modelInfo.id}): applying edits & checking budget…`,
+        model: modelInfo.id,
       });
-      let resultPayload: Record<string, unknown>;
-      let label = callName;
-      let inputSummary = '';
-      let outputSummary = '';
-      let status: 'completed' | 'error' = 'completed';
 
-      try {
-        switch (callName) {
-          case 'code_list_files': {
-            const list = Array.from(fileMap.values())
-              .sort((a, b) => a.path.localeCompare(b.path))
-              .map((f) => ({
-                path: f.path,
-                language: f.language || inferLanguageFromPath(f.path),
-                lines: f.content ? f.content.split('\n').length : 0,
-                bytes: Buffer.byteLength(f.content, 'utf8'),
-              }));
-            label = `Listed ${list.length} project file${list.length === 1 ? '' : 's'}`;
-            inputSummary = 'project root';
-            outputSummary = list.map((f) => f.path).join(', ').slice(0, 180);
-            resultPayload = { files: list };
-            break;
-          }
-
-          case 'code_read_file': {
-            const safePath = normalizeVirtualPath(String(args.path ?? ''));
-            const found = fileMap.get(safePath);
-            if (!found) {
-              throw new Error(`File "${safePath}" does not exist in this project.`);
-            }
-            const lines = found.content.replace(/\r\n/g, '\n').split('\n');
-            const startLine = Math.max(1, Number(args.startLine ?? 1) || 1);
-            const endLine = Math.min(
-              lines.length,
-              Number(args.endLine ?? lines.length) || lines.length,
-            );
-            const slice = lines
-              .slice(startLine - 1, endLine)
-              .map((line, idx) => `${startLine + idx}: ${line}`)
-              .join('\n');
-            label = `Read ${safePath} (L${startLine}–L${endLine})`;
-            inputSummary = safePath;
-            outputSummary = `${endLine - startLine + 1} lines (${slice.length} chars)`;
-            resultPayload = {
-              path: safePath,
-              totalLines: lines.length,
-              startLine,
-              endLine,
-              numberedContent: slice.slice(0, 32_000),
-            };
-            break;
-          }
-
-          case 'code_grep': {
-            const pattern = String(args.pattern ?? '').trim();
-            if (!pattern) throw new Error('code_grep requires a non-empty pattern.');
-            const matches = grepProjectFiles(Array.from(fileMap.values()), pattern, {
-              caseSensitive: Boolean(args.caseSensitive),
-              maxMatches: 50,
-            });
-            label = `Grep "${pattern.slice(0, 42)}" -> ${matches.length} match${matches.length === 1 ? '' : 'es'}`;
-            inputSummary = pattern.slice(0, 100);
-            outputSummary =
-              matches.length > 0
-                ? matches
-                    .slice(0, 3)
-                    .map((m) => `${m.path}:${m.line}`)
-                    .join(', ')
-                : 'No matches found.';
-            resultPayload = { matches };
-            break;
-          }
-
-          case 'code_edit_patch': {
-            if (mode === 'plan') {
-              throw new Error('Plan Mode is read-only. Describe the edit in your plan instead.');
-            }
-            const safePath = normalizeVirtualPath(String(args.path ?? ''));
-            const existing = fileMap.get(safePath);
-            if (!existing) {
-              throw new Error(`Cannot patch missing file "${safePath}". Use code_write_file to create it.`);
-            }
-            const targetContent = String(args.targetContent ?? '');
-            const replacementContent = String(args.replacementContent ?? '');
-            const allowMultiple = Boolean(args.allowMultiple);
-            const patched = applySurgicalPatch(
-              existing.content,
-              targetContent,
-              replacementContent,
-              allowMultiple,
-            );
-            if (Buffer.byteLength(patched.updatedContent, 'utf8') > MAX_VIRTUAL_FILE_BYTES) {
-              throw new Error(`Patched file exceeds ${MAX_VIRTUAL_FILE_BYTES} bytes.`);
-            }
-            fileMap.set(safePath, { ...existing, content: patched.updatedContent });
-            mutatedSinceLastVerify = true;
-            emit?.({ type: 'file_change', path: safePath, action: 'edited' });
-            label = `Patched ${safePath} (${patched.matchCount} edit${patched.matchCount === 1 ? '' : 's'})`;
-            inputSummary = safePath;
-            outputSummary = `Updated (${patched.updatedContent.split('\n').length} lines)`;
-            resultPayload = {
-              ok: true,
-              path: safePath,
-              matchCount: patched.matchCount,
-              totalLines: patched.updatedContent.split('\n').length,
-            };
-            break;
-          }
-
-          case 'code_write_file': {
-            if (mode === 'plan') {
-              throw new Error('Plan Mode is read-only. Describe the file change in your plan instead.');
-            }
-            const safePath = normalizeVirtualPath(String(args.path ?? ''));
-            const content = String(args.content ?? '');
-            if (Buffer.byteLength(content, 'utf8') > MAX_VIRTUAL_FILE_BYTES) {
-              throw new Error(`File exceeds ${MAX_VIRTUAL_FILE_BYTES} bytes.`);
-            }
-            if (!fileMap.has(safePath) && fileMap.size >= MAX_VIRTUAL_FILES) {
-              throw new Error(`Project limit of ${MAX_VIRTUAL_FILES} files reached.`);
-            }
-            const isNew = !fileMap.has(safePath);
-            fileMap.set(safePath, {
-              path: safePath,
-              content,
-              language: inferLanguageFromPath(safePath),
-            });
-            mutatedSinceLastVerify = true;
-            emit?.({ type: 'file_change', path: safePath, action: isNew ? 'created' : 'edited' });
-            label = `${isNew ? 'Created' : 'Wrote'} ${safePath}`;
-            inputSummary = safePath;
-            outputSummary = `${content.split('\n').length} lines (${content.length} chars)`;
-            resultPayload = {
-              ok: true,
-              path: safePath,
-              created: isNew,
-              totalLines: content.split('\n').length,
-            };
-            break;
-          }
-
-          case 'code_delete_file': {
-            if (mode === 'plan') {
-              throw new Error('Plan Mode is read-only. File deletion is blocked.');
-            }
-            const safePath = normalizeVirtualPath(String(args.path ?? ''));
-            if (!fileMap.has(safePath)) {
-              throw new Error(`File "${safePath}" does not exist.`);
-            }
-            fileMap.delete(safePath);
-            mutatedSinceLastVerify = true;
-            emit?.({ type: 'file_change', path: safePath, action: 'deleted' });
-            label = `Deleted ${safePath}`;
-            inputSummary = safePath;
-            outputSummary = 'Removed from project';
-            resultPayload = { ok: true, deleted: safePath };
-            break;
-          }
-
-          case 'code_run_verify': {
-            const runTests = args.runTests !== false;
-            const verify = await verifyProjectInSandbox(Array.from(fileMap.values()), { runTests });
-            lastVerifyResult = verify;
-            mutatedSinceLastVerify = false;
-            status = verify.ok ? 'completed' : 'error';
-            label = verify.ok
-              ? `Verified sandbox: ${verify.summary}`
-              : `Verification failed: ${verify.summary}`;
-            inputSummary = runTests ? 'esbuild syntax + node:test' : 'esbuild syntax check';
-            outputSummary = (verify.stderr || verify.stdout || verify.summary)
-              .replace(/\s+/g, ' ')
-              .slice(0, 220);
-            resultPayload = {
-              ok: verify.ok,
-              syntaxOk: verify.syntaxOk,
-              testsExecuted: verify.testsExecuted,
-              testsPassed: verify.testsPassed,
-              exitCode: verify.exitCode,
-              diagnostics: verify.diagnostics,
-              stdout: verify.stdout.slice(0, 6000),
-              stderr: verify.stderr.slice(0, 4000),
-              summary: verify.summary,
-            };
-            break;
-          }
-
-          case 'code_audit_defects': {
-            const pathFilter = typeof args.pathFilter === 'string' ? args.pathFilter.trim() : '';
-            const audit = auditProjectDefects(Array.from(fileMap.values()));
-            const filtered = pathFilter
-              ? audit.defects.filter((d) => d.path.includes(pathFilter))
-              : audit.defects;
-            label = `Audited defects: ${filtered.length} finding(s) (${audit.criticalCount} critical)`;
-            inputSummary = pathFilter || 'all project files';
-            outputSummary =
-              filtered.length > 0
-                ? filtered
-                    .slice(0, 3)
-                    .map((d) => `${d.path}:${d.line} [${d.ruleId}]`)
-                    .join(', ')
-                : '0 defects detected.';
-            resultPayload = {
-              summary: audit.summary,
-              criticalCount: audit.criticalCount,
-              warningCount: audit.warningCount,
-              infoCount: audit.infoCount,
-              untestedSourceCount: audit.untestedSourceCount,
-              defects: filtered.slice(0, 25),
-            };
-            break;
-          }
-
-          case 'code_find_features': {
-            const modules = discoverProjectFeatures(Array.from(fileMap.values()));
-            const totalSymbols = modules.reduce((sum, m) => sum + m.symbols.length, 0);
-            const untested = modules.filter((m) => !m.isTestFile && !m.hasTests).map((m) => m.path);
-            label = `Indexed ${totalSymbols} symbol(s) across ${modules.length} file(s)`;
-            inputSummary = 'project symbol & coverage map';
-            outputSummary =
-              untested.length > 0
-                ? `Untested: ${untested.join(', ')}`
-                : 'All runtime modules covered by tests';
-            resultPayload = { modules };
-            break;
-          }
-
-          case 'sandbox_compute': {
-            const expr = String(args.expression ?? '').trim();
-            const computed = evaluateExpression(expr);
-            label = `Computed: ${computed.formatted}`;
-            inputSummary = computed.expression.slice(0, 120);
-            outputSummary = `= ${computed.formatted}`;
-            resultPayload = { ...computed };
-            break;
-          }
-
-          case 'web_research': {
-            if (webResearchCalls >= MAX_WEB_RESEARCH_CALLS) {
-              throw new Error(`Maximum of ${MAX_WEB_RESEARCH_CALLS} web_research calls reached.`);
-            }
-            webResearchCalls += 1;
-            const query = String(args.query ?? '').trim();
-            if (!query) throw new Error('web_research requires a non-empty query.');
-            const focus = typeof args.focus === 'string' ? args.focus.trim() : undefined;
-            const urls = Array.isArray(args.urls)
-              ? args.urls.filter((u): u is string => typeof u === 'string')
-              : [];
-
-            const research = await runWebResearchSubquery({ query, urls, focus });
-            addTokenUsage(tokenUsage, research.tokenUsage);
-            for (const c of research.citations) {
-              if (!citationsMap.has(c.uri)) citationsMap.set(c.uri, c);
-            }
-            for (const q of research.searchQueries) searchQueriesSet.add(q);
-            for (const u of research.fetchedUrls) fetchedUrlsSet.add(u);
-
-            label = `Web Docs #${webResearchCalls}: ${query.slice(0, 52)}`;
-            inputSummary = query.slice(0, 100);
-            outputSummary = `${research.citations.length} source(s) found`;
-            resultPayload = {
-              summary: research.summary,
-              citations: research.citations.slice(0, 6),
-              searchQueries: research.searchQueries,
-            };
-            break;
-          }
-
-          default: {
-            status = 'error';
-            label = `Unsupported coding tool: ${callName}`;
-            inputSummary = callName;
-            outputSummary = 'Tool not registered.';
-            resultPayload = { error: `Unknown tool: ${callName}` };
-          }
-        }
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        if (message.includes('BUDGET_LIMIT_REACHED')) {
-          throw err;
-        }
-        status = 'error';
-        label = `Tool error (${callName})`;
-        inputSummary = JSON.stringify(args).slice(0, 120);
-        outputSummary = message.slice(0, 200);
-        resultPayload = { error: message };
+      const reply = await invokeOpenRouterChat({
+        model: modelInfo.id,
+        messages: orMessages,
+        tools: modelInfo.supportsTools ? orTools : undefined,
+        apiKeyOverride: options.openrouterApiKeyOverride,
+      });
+      activeModel = reply.modelUsed;
+      addTokenUsage(tokenUsage, {
+        promptTokens: reply.promptTokens,
+        outputTokens: reply.completionTokens,
+        thoughtTokens: reply.reasoningTokens,
+        totalTokens: reply.promptTokens + reply.completionTokens,
+        costInr: reply.costInr,
+      });
+      if (reply.thinking) {
+        thinkingChunks.push(reply.thinking);
+        emit?.({ type: 'thought', text: reply.thinking });
+      }
+      if (reply.toolCalls.length === 0) {
+        finalText = reply.content;
+        emit?.({ type: 'phase', phase: 'Wrapping up build summary…', model: activeModel });
+        break;
       }
 
-      const toolDurationMs = Math.max(1, Date.now() - toolStart);
-      toolTraces.push({
-        id: generateEntityId('trace'),
-        toolName: callName,
-        label,
-        inputSummary,
-        outputSummary,
-        status,
-        durationMs: toolDurationMs,
-      });
-
+      orMessages.push(reply.rawAssistantMessage);
+      for (const tc of reply.toolCalls) {
+        const resultPayload = await runSharedTool(tc.name, tc.args);
+        if (reply.rawAssistantMessage.tool_calls && reply.rawAssistantMessage.tool_calls.length > 0) {
+          orMessages.push({
+            role: 'tool',
+            tool_call_id: tc.id,
+            content: JSON.stringify(resultPayload).slice(0, 32_000),
+          });
+        } else {
+          orMessages.push({
+            role: 'user',
+            content: `Tool "${tc.name}" output:\n${JSON.stringify(resultPayload).slice(0, 32_000)}`,
+          });
+        }
+      }
+    }
+  } else {
+    const ai = getGeminiClient();
+    for (let turn = 0; turn < MAX_CODING_TURNS; turn++) {
+      assertWithinBudget();
       emit?.({
-        type: 'tool_done',
-        id: stepId,
-        toolName: callName,
-        label,
-        detail: outputSummary,
-        status,
-        durationMs: toolDurationMs,
+        type: 'phase',
+        phase:
+          turn === 0
+            ? mode === 'plan'
+              ? 'Analyzing codebase & drafting architecture plan…'
+              : 'Thinking & inspecting project files…'
+            : `Iteration ${turn + 1}: Planning next code changes & verification…`,
+        model: activeModel,
       });
 
-      functionResponseParts.push({
-        functionResponse: {
-          id: call.id,
-          name: callName,
-          response: resultPayload,
-        },
+      const callModel = async (modelName: string, allowSearch: boolean) => {
+        const turnTools: Array<Record<string, unknown>> = [{ functionDeclarations: declarations }];
+        if (allowSearch) {
+          turnTools.unshift({ googleSearch: {} }, { urlContext: {} });
+        }
+        const isLite = modelName === FALLBACK_FREE_MODEL;
+        return withRetry(() =>
+          ai.models.generateContent({
+            model: modelName,
+            contents,
+            config: {
+              systemInstruction,
+              thinkingConfig: isLite
+                ? { thinkingLevel: ThinkingLevel.LOW, includeThoughts: true }
+                : { thinkingLevel: THINKING_MAP[thinkingDepth], includeThoughts: true },
+              tools: turnTools as never,
+              toolConfig: allowSearch
+                ? ({ includeServerSideToolInvocations: true } as never)
+                : undefined,
+            },
+          }),
+        );
+      };
+
+      let response: GenerateContentResponse;
+      try {
+        response = await callModel(activeModel, webSearchActive);
+      } catch (err) {
+        if (isQuotaExceededError(err) && activeModel === PRIMARY_FREE_MODEL) {
+          activeModel = FALLBACK_FREE_MODEL;
+          webSearchActive = false;
+          emit?.({
+            type: 'phase',
+            phase: 'Switching to fast fallback model…',
+            model: activeModel,
+          });
+          response = await callModel(FALLBACK_FREE_MODEL, false);
+        } else {
+          throw err;
+        }
+      }
+
+      const turnThought = extractThinkingFromResponse(response);
+      if (turnThought) {
+        thinkingChunks.push(turnThought);
+        emit?.({ type: 'thought', text: turnThought });
+      }
+
+      const grounding = extractGroundingDetails(response);
+      for (const c of grounding.citations) {
+        if (!citationsMap.has(c.uri)) citationsMap.set(c.uri, c);
+      }
+      for (const q of grounding.searchQueries) searchQueriesSet.add(q);
+      for (const u of grounding.fetchedUrls) fetchedUrlsSet.add(u);
+
+      const turnUsage = extractUsageMetadata(response);
+      const recorded = recordGeminiUsage({
+        model: activeModel,
+        promptTokens: turnUsage.promptTokens,
+        outputTokens: turnUsage.outputTokens,
+        thoughtTokens: turnUsage.thoughtTokens,
+      });
+      turnUsage.costInr = recorded.lastCostInr;
+      addTokenUsage(tokenUsage, turnUsage);
+
+      const modelContent = response.candidates?.[0]?.content;
+      const functionCalls = response.functionCalls;
+
+      if (!functionCalls || functionCalls.length === 0) {
+        finalText = extractNonThoughtText(response);
+        emit?.({ type: 'phase', phase: 'Wrapping up build summary…', model: activeModel });
+        break;
+      }
+
+      if (modelContent) {
+        contents.push(modelContent);
+      }
+
+      const functionResponseParts: Part[] = [];
+      for (const call of functionCalls) {
+        const args = (call.args ?? {}) as Record<string, unknown>;
+        const callName = call.name ?? 'unknown_tool';
+        const resultPayload = await runSharedTool(callName, args);
+        functionResponseParts.push({
+          functionResponse: {
+            id: call.id,
+            name: callName,
+            response: resultPayload,
+          },
+        });
+      }
+
+      contents.push({
+        role: 'user',
+        parts: functionResponseParts,
       });
     }
-
-    contents.push({
-      role: 'user',
-      parts: functionResponseParts,
-    });
   }
 
   const updatedFiles = Array.from(fileMap.values()).sort((a, b) => a.path.localeCompare(b.path));

@@ -4,6 +4,7 @@ import {
   ArrowRightLeft,
   Check,
   Cloud,
+  Coins,
   Copy,
   Cpu,
   Download,
@@ -43,6 +44,7 @@ import {
 import { buildWindowsFixOllamaCorsCmd } from '../lib/windowsDesktopKit';
 import type { LlmRuntimeConfig, LocalLlmProviderId } from '../lib/types';
 import { ErgoSetupPanel } from './ErgoSetupPanel';
+import { OpenRouterHubPanel } from './OpenRouterHubPanel';
 
 interface LocalLlmModalProps {
   open: boolean;
@@ -320,6 +322,24 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
       return;
     }
 
+    if (draft.engine === 'openrouter') {
+      const cleanedModel = (draft.openrouterModel || 'amazon/ergo-1.0').trim();
+      const rawCap = draft.openrouterMaxUsd;
+      const capUsd =
+        typeof rawCap === 'number' && Number.isFinite(rawCap)
+          ? Math.max(0, Math.min(1000, rawCap))
+          : 5;
+      const finalized: LlmRuntimeConfig = {
+        ...draft,
+        openrouterModel: cleanedModel || 'amazon/ergo-1.0',
+        openrouterMaxUsd: capUsd,
+      };
+      saveLlmRuntimeConfig(finalized);
+      onSaveConfig(finalized);
+      onClose();
+      return;
+    }
+
     saveLlmRuntimeConfig(draft);
     onSaveConfig(draft);
     onClose();
@@ -364,7 +384,7 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
           {/* Primary Engine Mode Switch */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <button
               type="button"
               onClick={() => setDraft((prev) => ({ ...prev, engine: 'cloud_gemini' }))}
@@ -386,7 +406,32 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
                 )}
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                Full server-side tool calling, live Google Search, URL docs grounding, and deep reasoning.
+                Server-side tool calling, live Google Search, URL docs grounding, and deep reasoning.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDraft((prev) => ({ ...prev, engine: 'openrouter' }))}
+              className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
+                draft.engine === 'openrouter'
+                  ? 'border-violet-600 bg-violet-50/70 dark:border-violet-500 dark:bg-violet-950/30'
+                  : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  <Coins className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" aria-hidden="true" />
+                  OpenRouter (Ergo · Free)
+                </span>
+                {draft.engine === 'openrouter' && (
+                  <span className="text-[10px] font-semibold text-violet-700 dark:text-violet-400">
+                    Active
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                Amazon Ergo 1.0, Claude/GPT, openrouter/free + all :free models · $5 strict hard cap.
               </p>
             </button>
 
@@ -421,6 +466,10 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
               </p>
             </button>
           </div>
+
+          {draft.engine === 'openrouter' && (
+            <OpenRouterHubPanel draft={draft} onChangeDraft={setDraft} />
+          )}
 
           {/* Local LLM Configuration Section */}
           {draft.engine === 'local_llm' && (

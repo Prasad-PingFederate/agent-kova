@@ -1,7 +1,7 @@
 import { buildSandboxedMiniHtml } from './miniSandbox.ts';
 import type { CodeFileDiff, DiffLine, VirtualProjectFile } from './types.ts';
 
-export const MAX_VIRTUAL_FILES = 32;
+export const MAX_VIRTUAL_FILES = 64;
 export const MAX_VIRTUAL_FILE_BYTES = 120_000;
 export const MAX_VIRTUAL_PATH_LENGTH = 160;
 

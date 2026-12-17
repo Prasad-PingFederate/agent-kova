@@ -2,10 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   DEFAULT_BUDGET_INR,
+  DEFAULT_OPENROUTER_BUDGET_USD,
   estimateCharsToTokens,
   estimateInrCost,
+  estimateOpenRouterUsdCost,
   formatInrAmount,
+  formatUsdAmount,
+  isFreeOpenRouterPricing,
   shouldBlockForBudget,
+  shouldBlockForOpenRouterBudget,
 } from './budgetMath.ts';
 
 test('default budget cap is ₹6,000 INR', () => {
@@ -52,4 +57,37 @@ test('formatInrAmount formats micro-costs cleanly without rounding to zero', () 
   assert.equal(formatInrAmount(0.0042), '₹0.0042');
   assert.equal(formatInrAmount(0.245), '₹0.245');
   assert.equal(formatInrAmount(12.5), '₹12.50');
+});
+
+test('OpenRouter $5 default budget cap blocks paid models at cap while keeping free models runnable', () => {
+  assert.equal(DEFAULT_OPENROUTER_BUDGET_USD, 5);
+  assert.equal(isFreeOpenRouterPricing('0', '0', 'openrouter/free', '0'), true);
+  assert.equal(isFreeOpenRouterPricing('0', '0', 'z-ai/glm-5.3:free'), true);
+  // Request-priced models (like lyria-4 at $0.1/request) must NOT be treated as free even if prompt/completion are 0
+  assert.equal(isFreeOpenRouterPricing('0', '0', 'google/lyria-4', '0.1'), false);
+  assert.equal(isFreeOpenRouterPricing('0.000001', '0.000003', 'amazon/ergo-1.0'), false);
+
+  const ergoCost = estimateOpenRouterUsdCost({
+    promptTokens: 500_000,
+    completionTokens: 250_000,
+    inputPricePerToken: 0.000001,
+    outputPricePerToken: 0.000003,
+  });
+  assert.equal(ergoCost, 1.25);
+
+  assert.equal(
+    shouldBlockForOpenRouterBudget({ maxUsd: 5, spentUsd: 4.99, hardStopEnabled: true, isFreeModel: false }),
+    false,
+  );
+  assert.equal(
+    shouldBlockForOpenRouterBudget({ maxUsd: 5, spentUsd: 5.0, hardStopEnabled: true, isFreeModel: false }),
+    true,
+  );
+  assert.equal(
+    shouldBlockForOpenRouterBudget({ maxUsd: 5, spentUsd: 9.5, hardStopEnabled: true, isFreeModel: true }),
+    false,
+  );
+  assert.equal(formatUsdAmount(0), '$0.00');
+  assert.equal(formatUsdAmount(0.0025), '$0.0025');
+  assert.equal(formatUsdAmount(5), '$5.00');
 });

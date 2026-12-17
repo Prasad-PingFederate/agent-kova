@@ -29,6 +29,13 @@ import {
   solveQuadratic,
 } from '../src/lib/safeMath.ts';
 import { assertWithinBudget, recordGeminiUsage } from './budgetGuard.ts';
+import {
+  DEFAULT_OPENROUTER_MODEL,
+  geminiDeclarationsToOpenAiTools,
+  invokeOpenRouterChat,
+  resolveOpenRouterModelInfo,
+  type OpenRouterMessage,
+} from './openRouterService.ts';
 import { buildMultimodalUserParts } from '../src/lib/chatAttachments.ts';
 import { describeToolStartAction, type AgentLiveEvent } from '../src/lib/liveActivity.ts';
 import { extractPublicWebpage } from './webReader.ts';
@@ -703,6 +710,7 @@ export interface AgentRunInternalOptions {
   maxTurns?: number;
   skipHistory?: boolean;
   onEvent?: (evt: AgentLiveEvent) => void;
+  openrouterApiKeyOverride?: string;
 }
 
 export async function runKovaAgent(
@@ -710,8 +718,10 @@ export async function runKovaAgent(
   options: AgentRunInternalOptions = {},
 ): Promise<AgentRunResponse> {
   const startedAt = Date.now();
-  assertWithinBudget();
-  const ai = getGeminiClient();
+  const isOpenRouter = req.engine === 'openrouter';
+  if (!isOpenRouter) {
+    assertWithinBudget();
+  }
   const thinkingDepth: ThinkingDepth = req.thinkingLevel in THINKING_MAP ? req.thinkingLevel : 'HIGH';
   const isSubagent = Boolean(options.isSubagent);
   const webSearchMode: WebSearchMode =
@@ -733,7 +743,7 @@ export async function runKovaAgent(
   ];
   if (!isSubagent) {
     declarations.push(DELEGATE_TASK_DECLARATION);
-    if (webSearchMode !== 'off') {
+    if (webSearchMode !== 'off' && (!isOpenRouter || Boolean(getGeminiOrGoogleApiKey()))) {
       declarations.push(WEB_RESEARCH_DECLARATION);
     }
   }
@@ -804,8 +814,10 @@ export async function runKovaAgent(
   };
 
   let finalText = '';
-  let activeModel = PRIMARY_FREE_MODEL;
-  let webSearchActive = webSearchMode !== 'off' || referenceUrls.length > 0;
+  let activeModel = isOpenRouter
+    ? req.openrouterModel?.trim() || DEFAULT_OPENROUTER_MODEL
+    : PRIMARY_FREE_MODEL;
+  let webSearchActive = !isOpenRouter && (webSearchMode !== 'off' || referenceUrls.length > 0);
   let subagentCalls = 0;
   let webResearchCalls = 0;
   let loopPrevented = false;
@@ -816,177 +828,61 @@ export async function runKovaAgent(
   const thinkingChunks: string[] = [];
   const emit = options.onEvent;
 
-  for (let turn = 0; turn < maxTurns; turn++) {
-    assertWithinBudget();
+  const runWorkspaceTool = async (
+    callName: string,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> => {
+    const toolStart = Date.now();
+    const stepId = generateEntityId('step');
+    const liveDesc = describeToolStartAction(callName, args);
     emit?.({
-      type: 'phase',
-      phase:
-        turn === 0
-          ? webSearchActive
-            ? 'Thinking & grounding with live web search…'
-            : 'Thinking through your mission…'
-          : `Step ${turn + 1}: Synthesizing findings & planning next action…`,
-      model: activeModel,
+      type: 'tool_start',
+      id: stepId,
+      toolName: callName,
+      label: liveDesc.label,
+      detail: liveDesc.detail,
+      targetPath: liveDesc.targetPath,
     });
+    let resultPayload: Record<string, unknown>;
+    let label = callName;
+    let inputSummary = '';
+    let outputSummary = '';
+    let status: 'completed' | 'error' = 'completed';
 
-    const callModel = async (modelName: string, allowSearch: boolean) => {
-      const turnTools: Array<Record<string, unknown>> = [{ functionDeclarations: declarations }];
-      if (allowSearch) {
-        turnTools.unshift({ googleSearch: {} }, { urlContext: {} });
-      }
-      const isLite = modelName === FALLBACK_FREE_MODEL;
-      return withRetry(() =>
-        ai.models.generateContent({
-          model: modelName,
-          contents,
-          config: {
-            systemInstruction,
-            thinkingConfig: isLite
-              ? { thinkingLevel: ThinkingLevel.LOW, includeThoughts: true }
-              : { thinkingLevel: THINKING_MAP[thinkingDepth], includeThoughts: true },
-            tools: turnTools as never,
-            toolConfig: allowSearch
-              ? ({ includeServerSideToolInvocations: true } as never)
-              : undefined,
-          },
-        }),
-      );
-    };
-
-    let response: GenerateContentResponse;
     try {
-      response = await callModel(activeModel, webSearchActive);
-    } catch (err) {
-      if (isQuotaExceededError(err) && activeModel === PRIMARY_FREE_MODEL) {
-        activeModel = FALLBACK_FREE_MODEL;
-        webSearchActive = false;
-        emit?.({
-          type: 'phase',
-          phase: 'Switching to fast fallback model…',
-          model: activeModel,
-        });
-        response = await callModel(FALLBACK_FREE_MODEL, false);
-      } else {
-        throw err;
-      }
-    }
-
-    const turnThought = extractThinkingFromResponse(response);
-    if (turnThought) {
-      thinkingChunks.push(turnThought);
-      emit?.({ type: 'thought', text: turnThought });
-    }
-
-    const grounding = extractGroundingDetails(response);
-    for (const link of grounding.citations) {
-      if (!citationsMap.has(link.uri)) {
-        citationsMap.set(link.uri, link);
-      }
-    }
-    for (const q of grounding.searchQueries) {
-      searchQueriesSet.add(q);
-    }
-    for (const u of grounding.fetchedUrls) {
-      fetchedUrlsSet.add(u);
-    }
-    if (grounding.searchQueries.length > 0 && !isSubagent) {
-      const searchStepId = generateEntityId('step');
-      emit?.({
-        type: 'tool_start',
-        id: searchStepId,
-        toolName: 'web_research',
-        label: `Searched web: ${grounding.searchQueries.slice(0, 2).join(' · ').slice(0, 80)}`,
-        detail: `${grounding.citations.length} live source(s)`,
-      });
-      emit?.({
-        type: 'tool_done',
-        id: searchStepId,
-        toolName: 'web_research',
-        label: `Grounded with ${grounding.citations.length} live source${grounding.citations.length === 1 ? '' : 's'}`,
-        status: 'completed',
-        durationMs: 1,
-      });
-    }
-
-    const turnUsage = extractUsageMetadata(response);
-    const recorded = recordGeminiUsage({
-      model: activeModel,
-      promptTokens: turnUsage.promptTokens,
-      outputTokens: turnUsage.outputTokens,
-      thoughtTokens: turnUsage.thoughtTokens,
-    });
-    turnUsage.costInr = recorded.lastCostInr;
-    addTokenUsage(tokenUsage, turnUsage);
-
-    const modelContent = response.candidates?.[0]?.content;
-    const functionCalls = response.functionCalls;
-
-    if (!functionCalls || functionCalls.length === 0) {
-      finalText = extractNonThoughtText(response);
-      emit?.({ type: 'phase', phase: 'Finalizing response…', model: activeModel });
-      break;
-    }
-
-    if (modelContent) {
-      contents.push(modelContent);
-    }
-
-    const functionResponseParts: Part[] = [];
-
-    for (const call of functionCalls) {
-      const toolStart = Date.now();
-      const args = (call.args ?? {}) as Record<string, unknown>;
-      const callName = call.name ?? 'unknown_tool';
-      const stepId = generateEntityId('step');
-      const liveDesc = describeToolStartAction(callName, args);
-      emit?.({
-        type: 'tool_start',
-        id: stepId,
-        toolName: callName,
-        label: liveDesc.label,
-        detail: liveDesc.detail,
-        targetPath: liveDesc.targetPath,
-      });
-      let resultPayload: Record<string, unknown>;
-      let label = callName;
-      let inputSummary = '';
-      let outputSummary = '';
-      let status: 'completed' | 'error' = 'completed';
-
-      try {
-        const callSig = computeToolSignature(callName, args);
-        const loopCheck = detectRepeatedToolLoop(executedSignatures, callSig, 2);
-        if (loopCheck.isLoop) {
-          loopPrevented = true;
-          throw new Error(
-            `Loop detected: "${callName}" was called identically ${loopCheck.repeatCount} times. Synthesize from existing results or choose a different approach.`,
-          );
-        }
-        executedSignatures.push(callSig);
-
-        const approvalCheck = requiresSupervisedApproval(
-          req.soul.autonomyMode,
-          callName,
-          args,
+      const callSig = computeToolSignature(callName, args);
+      const loopCheck = detectRepeatedToolLoop(executedSignatures, callSig, 2);
+      if (loopCheck.isLoop) {
+        loopPrevented = true;
+        throw new Error(
+          `Loop detected: "${callName}" was called identically ${loopCheck.repeatCount} times. Synthesize from existing results or choose a different approach.`,
         );
-        if (approvalCheck.required && !approvedSet.has(callSig) && !approvedSet.has(callName)) {
-          const pending: PendingApprovalAction = {
-            id: callSig,
-            toolName: callName,
-            actionSummary: approvalCheck.actionSummary,
-            reason: approvalCheck.reason,
-            args,
-          };
-          pendingApprovals.push(pending);
-          label = `Awaiting approval: ${approvalCheck.actionSummary}`;
-          inputSummary = approvalCheck.actionSummary;
-          outputSummary = approvalCheck.reason;
-          resultPayload = {
-            awaitingApproval: true,
-            actionSummary: approvalCheck.actionSummary,
-            reason: approvalCheck.reason,
-          };
-        } else {
+      }
+      executedSignatures.push(callSig);
+
+      const approvalCheck = requiresSupervisedApproval(
+        req.soul.autonomyMode,
+        callName,
+        args,
+      );
+      if (approvalCheck.required && !approvedSet.has(callSig) && !approvedSet.has(callName)) {
+        const pending: PendingApprovalAction = {
+          id: callSig,
+          toolName: callName,
+          actionSummary: approvalCheck.actionSummary,
+          reason: approvalCheck.reason,
+          args,
+        };
+        pendingApprovals.push(pending);
+        label = `Awaiting approval: ${approvalCheck.actionSummary}`;
+        inputSummary = approvalCheck.actionSummary;
+        outputSummary = approvalCheck.reason;
+        resultPayload = {
+          awaitingApproval: true,
+          actionSummary: approvalCheck.actionSummary,
+          reason: approvalCheck.reason,
+        };
+      } else {
         switch (callName) {
           case 'memory_recall': {
             const query = String(args.query ?? '').trim();
@@ -1290,7 +1186,12 @@ export async function runKovaAgent(
                 history: [],
                 thinkingLevel: subDepth,
               },
-              { isSubagent: true, maxTurns: 3, skipHistory: true },
+              {
+                isSubagent: true,
+                maxTurns: 3,
+                skipHistory: true,
+                openrouterApiKeyOverride: options.openrouterApiKeyOverride,
+              },
             );
 
             addTokenUsage(tokenUsage, subRes.tokenUsage);
@@ -1386,13 +1287,13 @@ export async function runKovaAgent(
           }
 
           case 'secrets_list': {
-            const status = getServerSecretsStatus();
-            label = `Checked server secrets (${status.configuredCount} configured)`;
+            const statusSummary = getServerSecretsStatus();
+            label = `Checked server secrets (${statusSummary.configuredCount} configured)`;
             inputSummary = 'server secrets status';
-            outputSummary = `${status.configuredCount} of ${status.secrets.length} API secrets configured`;
+            outputSummary = `${statusSummary.configuredCount} of ${statusSummary.secrets.length} API secrets configured`;
             resultPayload = {
-              configuredCount: status.configuredCount,
-              secrets: status.secrets.map((s) => ({
+              configuredCount: statusSummary.configuredCount,
+              secrets: statusSummary.secrets.map((s) => ({
                 envVar: s.envVar,
                 label: s.label,
                 category: s.category,
@@ -1454,53 +1355,256 @@ export async function runKovaAgent(
             resultPayload = { error: `Unknown tool: ${callName}` };
           }
         }
-        }
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        if (message.includes('BUDGET_LIMIT_REACHED')) {
-          throw err;
-        }
-        status = 'error';
-        label = `Tool error (${callName})`;
-        inputSummary = JSON.stringify(args).slice(0, 120);
-        outputSummary = message.slice(0, 200);
-        resultPayload = { error: message };
       }
-
-      const toolDurationMs = Math.max(1, Date.now() - toolStart);
-      toolTraces.push({
-        id: generateEntityId('trace'),
-        toolName: callName,
-        label,
-        inputSummary,
-        outputSummary,
-        status,
-        durationMs: toolDurationMs,
-      });
-
-      emit?.({
-        type: 'tool_done',
-        id: stepId,
-        toolName: callName,
-        label,
-        detail: outputSummary,
-        status,
-        durationMs: toolDurationMs,
-      });
-
-      functionResponseParts.push({
-        functionResponse: {
-          id: call.id,
-          name: callName,
-          response: resultPayload,
-        },
-      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message.includes('BUDGET_LIMIT_REACHED')) {
+        throw err;
+      }
+      status = 'error';
+      label = `Tool error (${callName})`;
+      inputSummary = JSON.stringify(args).slice(0, 120);
+      outputSummary = message.slice(0, 200);
+      resultPayload = { error: message };
     }
 
-    contents.push({
-      role: 'user',
-      parts: functionResponseParts,
+    const toolDurationMs = Math.max(1, Date.now() - toolStart);
+    toolTraces.push({
+      id: generateEntityId('trace'),
+      toolName: callName,
+      label,
+      inputSummary,
+      outputSummary,
+      status,
+      durationMs: toolDurationMs,
     });
+
+    emit?.({
+      type: 'tool_done',
+      id: stepId,
+      toolName: callName,
+      label,
+      detail: outputSummary,
+      status,
+      durationMs: toolDurationMs,
+    });
+
+    return resultPayload;
+  };
+
+  if (isOpenRouter) {
+    const modelInfo = await resolveOpenRouterModelInfo(activeModel);
+    activeModel = modelInfo.id;
+    const orTools = geminiDeclarationsToOpenAiTools(declarations);
+    const toolFallbackNote = !modelInfo.supportsTools
+      ? '\n\nWhen calling tools, emit a ```kova_tool JSON block with {"name":"web_extract","arguments":{"url":"..."}}.'
+      : '';
+    const orMessages: OpenRouterMessage[] = [
+      { role: 'system', content: `${systemInstruction}${toolFallbackNote}` },
+      ...(isSubagent || options.skipHistory
+        ? []
+        : req.history.slice(-8).map((msg) => ({
+            role: msg.role,
+            content: msg.content.slice(0, 4000),
+          }))),
+      {
+        role: 'user',
+        content: [
+          req.prompt.trim(),
+          referenceUrls.length > 0 ? `Reference URLs:\n${referenceUrls.join('\n')}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+      },
+    ];
+
+    for (let turn = 0; turn < maxTurns; turn++) {
+      emit?.({
+        type: 'phase',
+        phase:
+          turn === 0
+            ? `OpenRouter (${modelInfo.id}): thinking through your mission…`
+            : `Step ${turn + 1} (${modelInfo.id}): synthesizing findings & planning next action…`,
+        model: modelInfo.id,
+      });
+
+      const reply = await invokeOpenRouterChat({
+        model: modelInfo.id,
+        messages: orMessages,
+        tools: modelInfo.supportsTools ? orTools : undefined,
+        apiKeyOverride: options.openrouterApiKeyOverride,
+      });
+      activeModel = reply.modelUsed;
+      addTokenUsage(tokenUsage, {
+        promptTokens: reply.promptTokens,
+        outputTokens: reply.completionTokens,
+        thoughtTokens: reply.reasoningTokens,
+        totalTokens: reply.promptTokens + reply.completionTokens,
+        costInr: reply.costInr,
+      });
+      if (reply.thinking) {
+        thinkingChunks.push(reply.thinking);
+        emit?.({ type: 'thought', text: reply.thinking });
+      }
+      if (reply.toolCalls.length === 0) {
+        finalText = reply.content;
+        emit?.({ type: 'phase', phase: 'Finalizing response…', model: activeModel });
+        break;
+      }
+
+      orMessages.push(reply.rawAssistantMessage);
+      for (const tc of reply.toolCalls) {
+        const resultPayload = await runWorkspaceTool(tc.name, tc.args);
+        if (reply.rawAssistantMessage.tool_calls && reply.rawAssistantMessage.tool_calls.length > 0) {
+          orMessages.push({
+            role: 'tool',
+            tool_call_id: tc.id,
+            content: JSON.stringify(resultPayload).slice(0, 24_000),
+          });
+        } else {
+          orMessages.push({
+            role: 'user',
+            content: `Tool "${tc.name}" output:\n${JSON.stringify(resultPayload).slice(0, 24_000)}`,
+          });
+        }
+      }
+    }
+  } else {
+    const ai = getGeminiClient();
+    for (let turn = 0; turn < maxTurns; turn++) {
+      assertWithinBudget();
+      emit?.({
+        type: 'phase',
+        phase:
+          turn === 0
+            ? webSearchActive
+              ? 'Thinking & grounding with live web search…'
+              : 'Thinking through your mission…'
+            : `Step ${turn + 1}: Synthesizing findings & planning next action…`,
+        model: activeModel,
+      });
+
+      const callModel = async (modelName: string, allowSearch: boolean) => {
+        const turnTools: Array<Record<string, unknown>> = [{ functionDeclarations: declarations }];
+        if (allowSearch) {
+          turnTools.unshift({ googleSearch: {} }, { urlContext: {} });
+        }
+        const isLite = modelName === FALLBACK_FREE_MODEL;
+        return withRetry(() =>
+          ai.models.generateContent({
+            model: modelName,
+            contents,
+            config: {
+              systemInstruction,
+              thinkingConfig: isLite
+                ? { thinkingLevel: ThinkingLevel.LOW, includeThoughts: true }
+                : { thinkingLevel: THINKING_MAP[thinkingDepth], includeThoughts: true },
+              tools: turnTools as never,
+              toolConfig: allowSearch
+                ? ({ includeServerSideToolInvocations: true } as never)
+                : undefined,
+            },
+          }),
+        );
+      };
+
+      let response: GenerateContentResponse;
+      try {
+        response = await callModel(activeModel, webSearchActive);
+      } catch (err) {
+        if (isQuotaExceededError(err) && activeModel === PRIMARY_FREE_MODEL) {
+          activeModel = FALLBACK_FREE_MODEL;
+          webSearchActive = false;
+          emit?.({
+            type: 'phase',
+            phase: 'Switching to fast fallback model…',
+            model: activeModel,
+          });
+          response = await callModel(FALLBACK_FREE_MODEL, false);
+        } else {
+          throw err;
+        }
+      }
+
+      const turnThought = extractThinkingFromResponse(response);
+      if (turnThought) {
+        thinkingChunks.push(turnThought);
+        emit?.({ type: 'thought', text: turnThought });
+      }
+
+      const grounding = extractGroundingDetails(response);
+      for (const link of grounding.citations) {
+        if (!citationsMap.has(link.uri)) {
+          citationsMap.set(link.uri, link);
+        }
+      }
+      for (const q of grounding.searchQueries) {
+        searchQueriesSet.add(q);
+      }
+      for (const u of grounding.fetchedUrls) {
+        fetchedUrlsSet.add(u);
+      }
+      if (grounding.searchQueries.length > 0 && !isSubagent) {
+        const searchStepId = generateEntityId('step');
+        emit?.({
+          type: 'tool_start',
+          id: searchStepId,
+          toolName: 'web_research',
+          label: `Searched web: ${grounding.searchQueries.slice(0, 2).join(' · ').slice(0, 80)}`,
+          detail: `${grounding.citations.length} live source(s)`,
+        });
+        emit?.({
+          type: 'tool_done',
+          id: searchStepId,
+          toolName: 'web_research',
+          label: `Grounded with ${grounding.citations.length} live source${grounding.citations.length === 1 ? '' : 's'}`,
+          status: 'completed',
+          durationMs: 1,
+        });
+      }
+
+      const turnUsage = extractUsageMetadata(response);
+      const recorded = recordGeminiUsage({
+        model: activeModel,
+        promptTokens: turnUsage.promptTokens,
+        outputTokens: turnUsage.outputTokens,
+        thoughtTokens: turnUsage.thoughtTokens,
+      });
+      turnUsage.costInr = recorded.lastCostInr;
+      addTokenUsage(tokenUsage, turnUsage);
+
+      const modelContent = response.candidates?.[0]?.content;
+      const functionCalls = response.functionCalls;
+
+      if (!functionCalls || functionCalls.length === 0) {
+        finalText = extractNonThoughtText(response);
+        emit?.({ type: 'phase', phase: 'Finalizing response…', model: activeModel });
+        break;
+      }
+
+      if (modelContent) {
+        contents.push(modelContent);
+      }
+
+      const functionResponseParts: Part[] = [];
+      for (const call of functionCalls) {
+        const callName = call.name ?? 'unknown_tool';
+        const args = (call.args ?? {}) as Record<string, unknown>;
+        const resultPayload = await runWorkspaceTool(callName, args);
+        functionResponseParts.push({
+          functionResponse: {
+            id: call.id,
+            name: callName,
+            response: resultPayload,
+          },
+        });
+      }
+
+      contents.push({
+        role: 'user',
+        parts: functionResponseParts,
+      });
+    }
   }
 
   if (!finalText) {

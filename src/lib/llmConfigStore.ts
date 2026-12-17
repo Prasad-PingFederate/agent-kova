@@ -3,8 +3,9 @@ import type { LlmRuntimeConfig } from './types.ts';
 
 const LLM_CONFIG_STORAGE_KEY = 'kova_llm_runtime_v1';
 
-// In-memory only optional bearer token for custom local servers (never written to localStorage).
+// In-memory only optional bearer tokens (never written to localStorage).
 let ephemeralLocalAuthToken = '';
+let ephemeralOpenRouterApiKey = '';
 
 export function getLocalAuthToken(): string {
   return ephemeralLocalAuthToken;
@@ -12,6 +13,22 @@ export function getLocalAuthToken(): string {
 
 export function setLocalAuthToken(token: string): void {
   ephemeralLocalAuthToken = token.trim();
+}
+
+export function getOpenRouterSessionKey(): string {
+  return ephemeralOpenRouterApiKey;
+}
+
+export function setOpenRouterSessionKey(key: string): void {
+  ephemeralOpenRouterApiKey = key.trim();
+}
+
+export function buildOpenRouterRequestHeaders(extraHeaders?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extraHeaders ?? {}) };
+  if (ephemeralOpenRouterApiKey) {
+    headers['X-OpenRouter-Key'] = ephemeralOpenRouterApiKey;
+  }
+  return headers;
 }
 
 export function loadLlmRuntimeConfig(): LlmRuntimeConfig {

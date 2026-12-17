@@ -37,7 +37,11 @@ import {
   buildDeterministicCompactionSummary,
   compactMessageHistory,
 } from '../lib/contextCompactor';
-import { getLocalAuthToken, loadLlmRuntimeConfig } from '../lib/llmConfigStore';
+import {
+  buildOpenRouterRequestHeaders,
+  getLocalAuthToken,
+  loadLlmRuntimeConfig,
+} from '../lib/llmConfigStore';
 import {
   applyLiveEvent,
   createInitialLiveActivity,
@@ -983,7 +987,7 @@ export function useKovaWorkspace() {
 
         const res = await fetch('/api/agent/stream', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: buildOpenRouterRequestHeaders({ 'Content-Type': 'application/json' }),
           signal: abortController.signal,
           body: JSON.stringify({
             sessionId: targetSessionId,
@@ -1006,6 +1010,8 @@ export function useKovaWorkspace() {
             executionMode: params.executionMode ?? 'standard',
             contextBrief: params.contextBrief,
             approvedActionIds: params.approvedActionIds,
+            engine: runtimeConfig.engine === 'openrouter' ? 'openrouter' : undefined,
+            openrouterModel: runtimeConfig.openrouterModel,
           }),
         });
 
@@ -1225,11 +1231,13 @@ export function useKovaWorkspace() {
           try {
             const res = await fetch('/api/code/compact', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: buildOpenRouterRequestHeaders({ 'Content-Type': 'application/json' }),
               body: JSON.stringify({
                 messages: plainHistory,
                 focus,
                 projectName: workspace.sessions.find((s) => s.id === sessionId)?.title,
+                engine: runtimeConfig.engine === 'openrouter' ? 'openrouter' : undefined,
+                openrouterModel: runtimeConfig.openrouterModel,
               }),
             });
             if (res.ok) {

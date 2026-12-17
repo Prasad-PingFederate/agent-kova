@@ -18,6 +18,25 @@ import {
 import { runCodeAgent } from './codeAgentRunner.ts';
 import { verifyProjectInSandbox } from './codeSandbox.ts';
 import {
+  DEFAULT_OPENROUTER_MODEL,
+  fetchOpenRouterKeyCredits,
+  fetchOpenRouterModelsCatalog,
+  invokeOpenRouterChat,
+  isOpenRouterConfigured,
+} from './openRouterService.ts';
+import {
+  buildDisconnectGitHubCookie,
+  buildGitHubOAuthStart,
+  completeGitHubOAuthCallback,
+  createPatSessionCookie,
+  getGitHubAuthStatus,
+  importGitHubRepository,
+  listAccessibleGitHubRepos,
+  listGitHubRepoBranches,
+  pushProjectToGitHubWithToken,
+  resolveGitHubTokenForRequest,
+} from './githubService.ts';
+import {
   evaluateAutomationGate,
   evaluateCustomDecision,
   routeMissionDecision,
@@ -223,6 +242,9 @@ export function createApiApp(): express.Express {
       '/api/sales/mail/sync-replies',
       '/api/sales/voice/pstn-dial',
       '/api/code/verify',
+      '/api/github/auth/pat',
+      '/api/github/import',
+      '/api/github/push',
       '/api/ci-autopilot/trigger',
       '/api/ci-autopilot/heal',
       '/api/ci-autopilot/notify',
@@ -235,6 +257,10 @@ export function createApiApp(): express.Express {
       status: 'ok',
       agent: 'Kova',
       geminiConfigured: Boolean(getGeminiOrGoogleApiKey()),
+      openrouterConfigured: isOpenRouterConfigured(),
+      githubOAuthConfigured: Boolean(
+        process.env.GITHUB_CLIENT_ID?.trim() && process.env.GITHUB_CLIENT_SECRET?.trim(),
+      ),
       sandboxEngine: 'esbuild+node-test',
       streamingEngine: 'sse-replay-buffer',
     });
@@ -265,6 +291,10 @@ export function createApiApp(): express.Express {
         totalThoughtTokens: 0,
         requestCount: 0,
         locked: false,
+        openrouterMaxUsd: 5,
+        openrouterSpentUsd: 0,
+        openrouterRequests: 0,
+        openrouterLocked: false,
         updatedAt: new Date().toISOString(),
         callerAuthorized: false,
       });
@@ -278,7 +308,11 @@ export function createApiApp(): express.Express {
 
   app.post('/api/budget/config', async (req, res) => {
     if (!(await enforceSalesOutboundAccess(req, res))) return;
-    const body = req.body as { maxInr?: unknown; hardStopEnabled?: unknown };
+    const body = req.body as {
+      maxInr?: unknown;
+      hardStopEnabled?: unknown;
+      openrouterMaxUsd?: unknown;
+    };
     let nextMaxInr: number | undefined;
     if (body?.maxInr !== undefined) {
       const parsed = Number(body.maxInr);
@@ -288,12 +322,22 @@ export function createApiApp(): express.Express {
       }
       nextMaxInr = parsed;
     }
+    let nextOpenRouterMaxUsd: number | undefined;
+    if (body?.openrouterMaxUsd !== undefined) {
+      const parsedUsd = Number(body.openrouterMaxUsd);
+      if (!Number.isFinite(parsedUsd) || parsedUsd < 0 || parsedUsd > 1000) {
+        res.status(400).json({ error: 'OpenRouter USD cap must be between $0 and $1,000.' });
+        return;
+      }
+      nextOpenRouterMaxUsd = parsedUsd;
+    }
     const nextHardStop =
       typeof body?.hardStopEnabled === 'boolean' ? body.hardStopEnabled : undefined;
 
     const updated = updateBudgetSettings({
       maxInr: nextMaxInr,
       hardStopEnabled: nextHardStop,
+      openrouterMaxUsd: nextOpenRouterMaxUsd,
     });
     recordSecurityAuditEvent({
       event: 'budget_config_updated',
@@ -313,6 +357,294 @@ export function createApiApp(): express.Express {
       actorHint: 'owner',
     });
     res.json({ ...resetBudgetUsage(), callerAuthorized: true });
+  });
+
+  // OpenRouter Live Model Catalog, Credits & $5 Hard Budget Status
+  app.get('/api/openrouter/status', async (req, res) => {
+    const keyOverride = (req.header('x-openrouter-key') || '').trim().slice(0, 300) || undefined;
+    const configured = isOpenRouterConfigured(keyOverride);
+    const budget = getBudgetState();
+    const withCredits = req.query.credits === '1';
+    const credits =
+      withCredits && configured ? await fetchOpenRouterKeyCredits(keyOverride) : undefined;
+    res.json({
+      configured,
+      usingSessionKey: Boolean(keyOverride),
+      defaultModel: DEFAULT_OPENROUTER_MODEL,
+      budget: {
+        maxUsd: budget.openrouterMaxUsd,
+        spentUsd: budget.openrouterSpentUsd,
+        requests: budget.openrouterRequests,
+        locked: budget.openrouterLocked,
+        hardStopEnabled: budget.hardStopEnabled,
+      },
+      credits,
+    });
+  });
+
+  app.get('/api/openrouter/models', async (req, res) => {
+    try {
+      const refresh = req.query.refresh === '1';
+      const query = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+      const freeOnly = req.query.freeOnly === '1';
+      const toolsOnly = req.query.toolsOnly === '1';
+
+      const all = await fetchOpenRouterModelsCatalog({ forceRefresh: refresh });
+      let filtered = all;
+      if (freeOnly) {
+        filtered = filtered.filter((m) => m.isFree);
+      }
+      if (toolsOnly) {
+        filtered = filtered.filter((m) => m.supportsTools);
+      }
+      if (query) {
+        filtered = filtered.filter(
+          (m) =>
+            m.id.toLowerCase().includes(query) ||
+            m.name.toLowerCase().includes(query) ||
+            (m.description || '').toLowerCase().includes(query),
+        );
+      }
+      res.json({
+        models: filtered.slice(0, 500),
+        totalCount: all.length,
+        filteredCount: filtered.length,
+        freeCount: all.filter((m) => m.isFree).length,
+        freeModels: all.filter((m) => m.isFree),
+        ergoModels: all.filter((m) => /^amazon\/ergo/i.test(m.id)),
+      });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Unable to fetch OpenRouter models.',
+      });
+    }
+  });
+
+  app.get('/api/openrouter/credits', async (req, res) => {
+    const keyOverride = (req.header('x-openrouter-key') || '').trim().slice(0, 300) || undefined;
+    const credits = await fetchOpenRouterKeyCredits(keyOverride);
+    res.json(credits);
+  });
+
+  // Google AI Studio-Style GitHub OAuth + Repo Import & Push Integration
+  app.get('/api/github/auth/status', async (req, res) => {
+    try {
+      const status = await getGitHubAuthStatus(req);
+      res.json(status);
+    } catch (err) {
+      res.status(500).json({
+        connected: false,
+        source: 'none',
+        oauthAppConfigured: false,
+        serverTokenConfigured: false,
+        user: null,
+        error: err instanceof Error ? err.message : 'Unable to inspect GitHub connection.',
+      });
+    }
+  });
+
+  app.get('/api/github/auth/start', (req, res) => {
+    try {
+      const { authorizeUrl, stateCookieHeader } = buildGitHubOAuthStart(req);
+      res.setHeader('Set-Cookie', stateCookieHeader);
+      res.redirect(authorizeUrl);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'GitHub OAuth is not configured.';
+      const safeMsg = msg.replace(/[<>&"]/g, (ch) =>
+        ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '&' ? '&amp;' : '&quot;',
+      );
+      res.status(400).setHeader('Content-Type', 'text/html; charset=utf-8').send(
+        `<!doctype html><html><body style="font-family:sans-serif;background:#090b10;color:#e2e8f0;padding:24px;"><h3>GitHub OAuth Not Available</h3><p>${safeMsg}</p><button onclick="window.close()">Close Window</button></body></html>`,
+      );
+    }
+  });
+
+  app.get('/api/github/auth/callback', async (req, res) => {
+    try {
+      const { sessionCookieHeader, clearStateCookieHeader, user } =
+        await completeGitHubOAuthCallback(req);
+      res.setHeader('Set-Cookie', [sessionCookieHeader, clearStateCookieHeader]);
+      const payloadJson = JSON.stringify({
+        type: 'kova:github-oauth',
+        ok: true,
+        user,
+      }).replace(/</g, '\\u003c');
+      res.setHeader('Content-Type', 'text/html; charset=utf-8').send(
+        `<!doctype html><html><body style="font-family:sans-serif;background:#090b10;color:#e2e8f0;padding:24px;"><h3>GitHub Connected</h3><p>Authenticated as <strong>${user.login.replace(/[<>&"]/g, '')}</strong>. Returning to Kova Code Studio…</p><script>(function(){try{if(window.opener){window.opener.postMessage(${payloadJson}, window.location.origin);}}catch(e){}setTimeout(function(){window.close();},350);})();</script></body></html>`,
+      );
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'GitHub OAuth callback failed.';
+      const payloadJson = JSON.stringify({
+        type: 'kova:github-oauth',
+        ok: false,
+        error: errMsg,
+      }).replace(/</g, '\\u003c');
+      const safeErr = errMsg.replace(/[<>&"]/g, (ch) =>
+        ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '&' ? '&amp;' : '&quot;',
+      );
+      res.status(400).setHeader('Content-Type', 'text/html; charset=utf-8').send(
+        `<!doctype html><html><body style="font-family:sans-serif;background:#090b10;color:#fecaca;padding:24px;"><h3>GitHub Connection Error</h3><p>${safeErr}</p><script>(function(){try{if(window.opener){window.opener.postMessage(${payloadJson}, window.location.origin);}}catch(e){}})();</script></body></html>`,
+      );
+    }
+  });
+
+  app.post('/api/github/auth/pat', async (req, res) => {
+    try {
+      const body = req.body as { token?: unknown };
+      const rawToken = typeof body?.token === 'string' ? body.token.trim() : '';
+      if (!rawToken) {
+        res.status(400).json({ error: 'GitHub Personal Access Token is required.' });
+        return;
+      }
+      const { sessionCookieHeader, user } = await createPatSessionCookie(req, rawToken);
+      res.setHeader('Set-Cookie', sessionCookieHeader);
+      res.json({
+        connected: true,
+        source: 'pat_session',
+        user,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Invalid GitHub token.',
+      });
+    }
+  });
+
+  app.post('/api/github/auth/disconnect', (req, res) => {
+    res.setHeader('Set-Cookie', buildDisconnectGitHubCookie(req));
+    res.json({ ok: true, connected: false });
+  });
+
+  app.get('/api/github/repos', async (req, res) => {
+    try {
+      const resolved = await resolveGitHubTokenForRequest(req);
+      if (!resolved) {
+        res.status(401).json({
+          error: 'Connect GitHub via OAuth or Personal Access Token first.',
+        });
+        return;
+      }
+      const query = typeof req.query.q === 'string' ? req.query.q : undefined;
+      const repos = await listAccessibleGitHubRepos(resolved.token, query);
+      res.json({ repos, source: resolved.source, user: resolved.user });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Failed to list GitHub repositories.',
+      });
+    }
+  });
+
+  app.get('/api/github/repos/:owner/:repo/branches', async (req, res) => {
+    try {
+      const resolved = await resolveGitHubTokenForRequest(req);
+      if (!resolved) {
+        res.status(401).json({
+          error: 'Connect GitHub via OAuth or Personal Access Token first.',
+        });
+        return;
+      }
+      const branches = await listGitHubRepoBranches(
+        resolved.token,
+        req.params.owner,
+        req.params.repo,
+      );
+      res.json({ branches });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Failed to list branches.',
+      });
+    }
+  });
+
+  app.post('/api/github/import', async (req, res) => {
+    try {
+      const resolved = await resolveGitHubTokenForRequest(req);
+      if (!resolved) {
+        res.status(401).json({
+          error: 'Connect GitHub via OAuth or Personal Access Token before importing repositories.',
+        });
+        return;
+      }
+      const body = req.body as {
+        ownerRepo?: unknown;
+        branch?: unknown;
+        subdir?: unknown;
+        paths?: unknown;
+      };
+      const ownerRepo = typeof body?.ownerRepo === 'string' ? body.ownerRepo.trim() : '';
+      if (!ownerRepo) {
+        res.status(400).json({ error: 'ownerRepo (e.g. "owner/repo") is required.' });
+        return;
+      }
+      const result = await importGitHubRepository(resolved.token, {
+        ownerRepo,
+        branch: typeof body?.branch === 'string' ? body.branch : undefined,
+        subdir: typeof body?.subdir === 'string' ? body.subdir : undefined,
+        paths: Array.isArray(body?.paths)
+          ? body.paths.filter((p): p is string => typeof p === 'string').slice(0, 64)
+          : undefined,
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Failed to import GitHub repository.',
+      });
+    }
+  });
+
+  app.post('/api/github/push', async (req, res) => {
+    try {
+      const resolved = await resolveGitHubTokenForRequest(req);
+      if (!resolved) {
+        res.status(401).json({
+          error: 'Connect GitHub via OAuth or Personal Access Token before pushing commits.',
+        });
+        return;
+      }
+      const body = req.body as {
+        ownerRepo?: unknown;
+        branch?: unknown;
+        baseBranch?: unknown;
+        commitMessage?: unknown;
+        createPullRequest?: unknown;
+        prTitle?: unknown;
+        subdir?: unknown;
+        files?: unknown;
+        deletedPaths?: unknown;
+      };
+      if (!Array.isArray(body?.files) || body.files.length === 0) {
+        res.status(400).json({ error: 'Provide project files to push.' });
+        return;
+      }
+      const files: VirtualProjectFile[] = body.files
+        .filter(
+          (f): f is { path: string; content: string; language?: string } =>
+            Boolean(f) && typeof f.path === 'string' && typeof f.content === 'string',
+        )
+        .map((f) => ({
+          path: f.path,
+          content: f.content,
+          language: typeof f.language === 'string' ? f.language : undefined,
+        }));
+      const result = await pushProjectToGitHubWithToken(resolved.token, {
+        ownerRepo: typeof body.ownerRepo === 'string' ? body.ownerRepo : '',
+        branch: typeof body.branch === 'string' ? body.branch : '',
+        baseBranch: typeof body.baseBranch === 'string' ? body.baseBranch : 'main',
+        commitMessage: typeof body.commitMessage === 'string' ? body.commitMessage : '',
+        createPullRequest: Boolean(body.createPullRequest),
+        prTitle: typeof body.prTitle === 'string' ? body.prTitle : undefined,
+        subdir: typeof body.subdir === 'string' ? body.subdir : undefined,
+        files,
+        deletedPaths: Array.isArray(body.deletedPaths)
+          ? body.deletedPaths.filter((p): p is string => typeof p === 'string')
+          : undefined,
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Failed to push changes to GitHub.',
+      });
+    }
   });
 
   app.post('/api/agent/run', async (req, res) => {
@@ -336,7 +668,12 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      assertWithinBudget();
+      const isOpenRouter = body.engine === 'openrouter';
+      const openrouterApiKeyOverride =
+        (req.header('x-openrouter-key') || '').trim().slice(0, 300) || undefined;
+      if (!isOpenRouter) {
+        assertWithinBudget();
+      }
 
       const executionMode: ExecutionMode =
         body.executionMode === 'auto_decision' || body.executionMode === 'harness'
@@ -409,7 +746,20 @@ export function createApiApp(): express.Express {
               .filter((id): id is string => typeof id === 'string')
               .slice(0, 20)
           : undefined,
+        engine: isOpenRouter ? 'openrouter' : undefined,
+        openrouterModel:
+          typeof body.openrouterModel === 'string' && body.openrouterModel.trim()
+            ? body.openrouterModel.trim().slice(0, 140)
+            : undefined,
       };
+
+      if (isOpenRouter) {
+        const result = await runKovaAgent(safeRequest, {
+          openrouterApiKeyOverride,
+        });
+        res.json(result);
+        return;
+      }
 
       if (executionMode === 'auto_decision') {
         const routing = await routeMissionDecision({
@@ -503,8 +853,13 @@ export function createApiApp(): express.Express {
       return;
     }
 
+    const isOpenRouter = body.engine === 'openrouter';
+    const openrouterApiKeyOverride =
+      (req.header('x-openrouter-key') || '').trim().slice(0, 300) || undefined;
     try {
-      assertWithinBudget();
+      if (!isOpenRouter) {
+        assertWithinBudget();
+      }
     } catch (err) {
       const formatted = formatAgentApiError(err);
       res.status(formatted.status).json({ error: formatted.message });
@@ -582,13 +937,23 @@ export function createApiApp(): express.Express {
             .filter((id): id is string => typeof id === 'string')
             .slice(0, 20)
         : undefined,
+      engine: isOpenRouter ? 'openrouter' : undefined,
+      openrouterModel:
+        typeof body.openrouterModel === 'string' && body.openrouterModel.trim()
+          ? body.openrouterModel.trim().slice(0, 140)
+          : undefined,
     };
 
     const stream = beginNdjsonStream(req, res);
 
     try {
       let result;
-      if (executionMode === 'auto_decision') {
+      if (isOpenRouter) {
+        result = await runKovaAgent(safeRequest, {
+          onEvent: stream.emit,
+          openrouterApiKeyOverride,
+        });
+      } else if (executionMode === 'auto_decision') {
         const routeStepId = generateEntityId('step');
         stream.emit({
           type: 'phase',
@@ -896,7 +1261,12 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      assertWithinBudget();
+      const isOpenRouter = body.engine === 'openrouter';
+      const openrouterApiKeyOverride =
+        (req.header('x-openrouter-key') || '').trim().slice(0, 300) || undefined;
+      if (!isOpenRouter) {
+        assertWithinBudget();
+      }
 
       const files: VirtualProjectFile[] = body.files
         .filter(
@@ -915,38 +1285,46 @@ export function createApiApp(): express.Express {
           ? body.webSearchMode
           : 'off';
 
-      const result = await runCodeAgent({
-        projectName:
-          typeof body.projectName === 'string' && body.projectName.trim()
-            ? body.projectName.trim().slice(0, 120)
-            : 'Kova Code Project',
-        prompt: rawPrompt || DEFAULT_ATTACHMENT_ONLY_PROMPT,
-        files,
-        history: Array.isArray(body.history)
-          ? body.history
-              .filter(
-                (h): h is { role: 'user' | 'assistant'; content: string } =>
-                  Boolean(h) &&
-                  (h.role === 'user' || h.role === 'assistant') &&
-                  typeof h.content === 'string',
-              )
-              .slice(-8)
-          : [],
-        mode,
-        thinkingLevel:
-          body.thinkingLevel === 'LOW' ||
-          body.thinkingLevel === 'MEDIUM' ||
-          body.thinkingLevel === 'HIGH' ||
-          body.thinkingLevel === 'XHIGH'
-            ? body.thinkingLevel
-            : 'HIGH',
-        webSearchMode,
-        referenceUrls: Array.isArray(body.referenceUrls)
-          ? body.referenceUrls.filter((u): u is string => typeof u === 'string').slice(0, 5)
-          : undefined,
-        attachments: attachments.length > 0 ? attachments : undefined,
-        autoRunTests: body.autoRunTests !== false,
-      });
+      const result = await runCodeAgent(
+        {
+          projectName:
+            typeof body.projectName === 'string' && body.projectName.trim()
+              ? body.projectName.trim().slice(0, 120)
+              : 'Kova Code Project',
+          prompt: rawPrompt || DEFAULT_ATTACHMENT_ONLY_PROMPT,
+          files,
+          history: Array.isArray(body.history)
+            ? body.history
+                .filter(
+                  (h): h is { role: 'user' | 'assistant'; content: string } =>
+                    Boolean(h) &&
+                    (h.role === 'user' || h.role === 'assistant') &&
+                    typeof h.content === 'string',
+                )
+                .slice(-8)
+            : [],
+          mode,
+          thinkingLevel:
+            body.thinkingLevel === 'LOW' ||
+            body.thinkingLevel === 'MEDIUM' ||
+            body.thinkingLevel === 'HIGH' ||
+            body.thinkingLevel === 'XHIGH'
+              ? body.thinkingLevel
+              : 'HIGH',
+          webSearchMode,
+          referenceUrls: Array.isArray(body.referenceUrls)
+            ? body.referenceUrls.filter((u): u is string => typeof u === 'string').slice(0, 5)
+            : undefined,
+          attachments: attachments.length > 0 ? attachments : undefined,
+          autoRunTests: body.autoRunTests !== false,
+          engine: isOpenRouter ? 'openrouter' : 'cloud_gemini',
+          openrouterModel:
+            typeof body.openrouterModel === 'string' && body.openrouterModel.trim()
+              ? body.openrouterModel.trim().slice(0, 140)
+              : undefined,
+        },
+        { openrouterApiKeyOverride },
+      );
 
       res.json(result);
     } catch (err) {
@@ -973,8 +1351,13 @@ export function createApiApp(): express.Express {
       return;
     }
 
+    const isOpenRouter = body.engine === 'openrouter';
+    const openrouterApiKeyOverride =
+      (req.header('x-openrouter-key') || '').trim().slice(0, 300) || undefined;
     try {
-      assertWithinBudget();
+      if (!isOpenRouter) {
+        assertWithinBudget();
+      }
     } catch (err) {
       const formatted = formatAgentApiError(err);
       res.status(formatted.status).json({ error: formatted.message });
@@ -1033,8 +1416,13 @@ export function createApiApp(): express.Express {
             : undefined,
           attachments: attachments.length > 0 ? attachments : undefined,
           autoRunTests: body.autoRunTests !== false,
+          engine: isOpenRouter ? 'openrouter' : 'cloud_gemini',
+          openrouterModel:
+            typeof body.openrouterModel === 'string' && body.openrouterModel.trim()
+              ? body.openrouterModel.trim().slice(0, 140)
+              : undefined,
         },
-        { onEvent: stream.emit },
+        { onEvent: stream.emit, openrouterApiKeyOverride },
       );
 
       stream.emit({ type: 'result', payload: result });
@@ -1055,6 +1443,8 @@ export function createApiApp(): express.Express {
         files?: unknown;
         focus?: unknown;
         projectName?: unknown;
+        engine?: unknown;
+        openrouterModel?: unknown;
       };
       if (!body || !Array.isArray(body.messages) || body.messages.length === 0) {
         res.status(400).json({ error: 'Provide at least one conversation message to compact.' });
@@ -1103,24 +1493,6 @@ export function createApiApp(): express.Express {
         0,
       );
 
-      // If Gemini API key is not configured or budget is locked, fall back cleanly to deterministic compaction
-      if (!getGeminiOrGoogleApiKey()) {
-        const fallback = buildDeterministicCompactionSummary({ messages, files, focus });
-        const tokensAfter = estimateTextTokens(fallback) + 12;
-        res.json({
-          summary: fallback,
-          tokensBefore,
-          tokensAfter,
-          savedTokens: Math.max(0, tokensBefore - tokensAfter),
-          modelUsed: 'deterministic-compactor',
-          durationMs: Date.now() - startedAt,
-        });
-        return;
-      }
-
-      assertWithinBudget();
-      const ai = getGeminiClient();
-
       const transcript = messages
         .map((m) => `[${m.role.toUpperCase()}]: ${m.content.slice(0, 2400)}`)
         .join('\n\n')
@@ -1147,6 +1519,76 @@ export function createApiApp(): express.Express {
       ]
         .filter(Boolean)
         .join('\n\n');
+
+      const isOpenRouterCompact = body.engine === 'openrouter';
+      const openrouterKeyOverride =
+        (req.header('x-openrouter-key') || '').trim().slice(0, 300) || undefined;
+
+      if (isOpenRouterCompact) {
+        if (!isOpenRouterConfigured(openrouterKeyOverride)) {
+          const fallback = buildDeterministicCompactionSummary({ messages, files, focus });
+          const tokensAfter = estimateTextTokens(fallback) + 12;
+          res.json({
+            summary: fallback,
+            tokensBefore,
+            tokensAfter,
+            savedTokens: Math.max(0, tokensBefore - tokensAfter),
+            modelUsed: 'deterministic-compactor',
+            durationMs: Date.now() - startedAt,
+          });
+          return;
+        }
+        const orReply = await invokeOpenRouterChat({
+          model:
+            typeof body.openrouterModel === 'string' && body.openrouterModel.trim()
+              ? body.openrouterModel.trim().slice(0, 140)
+              : DEFAULT_OPENROUTER_MODEL,
+          messages: [
+            { role: 'system', content: systemInstruction },
+            { role: 'user', content: prompt },
+          ],
+          temperature: 0.1,
+          maxTokens: 2048,
+          apiKeyOverride: openrouterKeyOverride,
+        });
+        const summary =
+          orReply.content.trim() || buildDeterministicCompactionSummary({ messages, files, focus });
+        const tokensAfter = estimateTextTokens(summary) + 12;
+        res.json({
+          summary,
+          tokensBefore,
+          tokensAfter,
+          savedTokens: Math.max(0, tokensBefore - tokensAfter),
+          modelUsed: orReply.modelUsed,
+          durationMs: Date.now() - startedAt,
+          tokenUsage: {
+            promptTokens: orReply.promptTokens,
+            outputTokens: orReply.completionTokens,
+            thoughtTokens: orReply.reasoningTokens,
+            totalTokens: orReply.promptTokens + orReply.completionTokens,
+            costInr: orReply.costInr,
+          },
+        });
+        return;
+      }
+
+      // If Gemini API key is not configured or budget is locked, fall back cleanly to deterministic compaction
+      if (!getGeminiOrGoogleApiKey()) {
+        const fallback = buildDeterministicCompactionSummary({ messages, files, focus });
+        const tokensAfter = estimateTextTokens(fallback) + 12;
+        res.json({
+          summary: fallback,
+          tokensBefore,
+          tokensAfter,
+          savedTokens: Math.max(0, tokensBefore - tokensAfter),
+          modelUsed: 'deterministic-compactor',
+          durationMs: Date.now() - startedAt,
+        });
+        return;
+      }
+
+      assertWithinBudget();
+      const ai = getGeminiClient();
 
       const response = await ai.models.generateContent({
         model: PRIMARY_FREE_MODEL,
