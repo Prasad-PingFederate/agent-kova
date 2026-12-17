@@ -495,7 +495,28 @@ export function createApiApp(): express.Express {
     }
   });
 
+  const verifyGitHubPostOrigin = (req: express.Request, res: express.Response): boolean => {
+    const origin = (req.header('origin') || '').trim();
+    if (!origin) return true;
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      const expectedHost = (req.header('x-forwarded-host') || req.get('host') || '')
+        .split(',')[0]
+        .trim()
+        .toLowerCase();
+      if (expectedHost && originHost !== expectedHost) {
+        res.status(403).json({ error: 'Cross-origin GitHub mutation blocked.' });
+        return false;
+      }
+    } catch {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return false;
+    }
+    return true;
+  };
+
   app.post('/api/github/auth/pat', async (req, res) => {
+    if (!verifyGitHubPostOrigin(req, res)) return;
     try {
       const body = req.body as { token?: unknown };
       const rawToken = typeof body?.token === 'string' ? body.token.trim() : '';
@@ -518,6 +539,7 @@ export function createApiApp(): express.Express {
   });
 
   app.post('/api/github/auth/disconnect', (req, res) => {
+    if (!verifyGitHubPostOrigin(req, res)) return;
     res.setHeader('Set-Cookie', buildDisconnectGitHubCookie(req));
     res.json({ ok: true, connected: false });
   });
@@ -564,6 +586,7 @@ export function createApiApp(): express.Express {
   });
 
   app.post('/api/github/import', async (req, res) => {
+    if (!verifyGitHubPostOrigin(req, res)) return;
     try {
       const resolved = await resolveGitHubTokenForRequest(req);
       if (!resolved) {
@@ -600,6 +623,7 @@ export function createApiApp(): express.Express {
   });
 
   app.post('/api/github/push', async (req, res) => {
+    if (!verifyGitHubPostOrigin(req, res)) return;
     try {
       const resolved = await resolveGitHubTokenForRequest(req);
       if (!resolved) {

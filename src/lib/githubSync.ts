@@ -247,7 +247,10 @@ export async function pushProjectToGitHub(
 }
 
 function buildOptionalPatHeaders(patToken?: string): Record<string, string> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+  };
   if (patToken?.trim()) {
     headers['X-GitHub-Token'] = patToken.trim();
   }
@@ -257,7 +260,7 @@ function buildOptionalPatHeaders(patToken?: string): Record<string, string> {
 export async function fetchGitHubAuthStatus(idToken?: string | null): Promise<GitHubAuthStatusResponse> {
   const headers: Record<string, string> = {};
   if (idToken) headers.Authorization = `Bearer ${idToken}`;
-  const res = await fetch('/api/github/auth/status', { headers });
+  const res = await fetch('/api/github/auth/status', { headers, credentials: 'same-origin' });
   const data = (await res.json().catch(() => ({}))) as GitHubAuthStatusResponse;
   if (!res.ok) {
     throw new Error(data.error || `Unable to check GitHub status (${res.status}).`);
@@ -270,7 +273,8 @@ export async function connectGitHubWithPatSession(
 ): Promise<{ connected: boolean; source: 'pat_session'; user: GitHubUserSummary }> {
   const res = await fetch('/api/github/auth/pat', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
     body: JSON.stringify({ token: token.trim() }),
   });
   const data = (await res.json().catch(() => ({}))) as {
@@ -286,7 +290,11 @@ export async function connectGitHubWithPatSession(
 }
 
 export async function disconnectGitHubSession(): Promise<void> {
-  await fetch('/api/github/auth/disconnect', { method: 'POST' });
+  await fetch('/api/github/auth/disconnect', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+  });
 }
 
 export function openGitHubOAuthPopup(): Promise<{ ok: boolean; user?: GitHubUserSummary; error?: string }> {
