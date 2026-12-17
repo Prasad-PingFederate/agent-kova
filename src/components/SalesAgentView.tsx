@@ -14,6 +14,8 @@ import {
   Inbox,
   Loader2,
   Mail,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   RefreshCw,
   Search,
@@ -113,8 +115,12 @@ import {
 
 import { DetailHint } from './sales/DetailHint';
 import {
+  filterPipelineLeads,
+  getSalesStageForTab,
   getSalesTabMeta,
   SALES_WORKFLOW_STAGES,
+  type PipelineStatFilter,
+  type SalesStageId,
   type SalesWorkspaceTabId,
 } from '../lib/salesWorkflowNav';
 
@@ -238,8 +244,12 @@ export function SalesAgentView({
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(() =>
     loadStoredLeads().length === 0 ? 'market_research' : 'research',
   );
+  const lastTabByStageRef = useRef<Partial<Record<SalesStageId, WorkspaceTab>>>({});
 
-  // Discovery & filters
+  // Pipeline rail, discovery drawer & interactive filters
+  const [pipelineOpen, setPipelineOpen] = useState(true);
+  const [discoveryOpen, setDiscoveryOpen] = useState(() => loadStoredLeads().length === 0);
+  const [statFilter, setStatFilter] = useState<PipelineStatFilter>('all');
   const [selectedIndustryId, setSelectedIndustryId] = useState('any');
   const [prospectQuery, setProspectQuery] = useState('');
   const [prospectCount, setProspectCount] = useState(5);
@@ -612,9 +622,21 @@ export function SalesAgentView({
     }
   }, [standaloneCallLogs]);
 
+  const openDirectUrlAdder = () => {
+    setPipelineOpen(true);
+    setDiscoveryOpen(true);
+    window.setTimeout(() => {
+      directUrlRef.current?.focus();
+    }, 60);
+  };
+
+  useEffect(() => {
+    lastTabByStageRef.current[getSalesTabMeta(activeTab).stageId] = activeTab;
+  }, [activeTab]);
+
   useEffect(() => {
     if (externalNewLeadTrigger > 0) {
-      directUrlRef.current?.focus();
+      openDirectUrlAdder();
     }
   }, [externalNewLeadTrigger]);
 
@@ -652,19 +674,15 @@ export function SalesAgentView({
     }
   }, [selectedLead?.id, selectedLead?.contactEmail, selectedLead?.outreachSequence.length]);
 
-  const filteredLeads = useMemo(() => {
-    const q = searchFilter.trim().toLowerCase();
-    return leads.filter((lead) => {
-      if (stageFilter !== 'all' && lead.stage !== stageFilter) return false;
-      if (!q) return true;
-      return (
-        lead.companyName.toLowerCase().includes(q) ||
-        lead.websiteUrl.toLowerCase().includes(q) ||
-        lead.industry.toLowerCase().includes(q) ||
-        (lead.contactEmail ?? '').toLowerCase().includes(q)
-      );
-    });
-  }, [leads, searchFilter, stageFilter]);
+  const filteredLeads = useMemo(
+    () =>
+      filterPipelineLeads(leads, {
+        statFilter,
+        stageFilter,
+        query: searchFilter,
+      }),
+    [leads, statFilter, searchFilter, stageFilter],
+  );
 
   const activeIndustry = useMemo(
     () =>
@@ -1754,311 +1772,503 @@ export function SalesAgentView({
   const activeTouch: SalesOutreachTouch | null =
     selectedLead?.outreachSequence.find((t) => t.id === selectedTouchId) ?? null;
 
+  const activeStage = getSalesStageForTab(activeTab);
+  const activeTabMeta = getSalesTabMeta(activeTab);
+
+  const handleSelectStage = (stageId: SalesStageId) => {
+    const stageGroup = SALES_WORKFLOW_STAGES.find((s) => s.id === stageId);
+    if (!stageGroup || stageGroup.tabs.length === 0) return;
+    const remembered = lastTabByStageRef.current[stageId];
+    const validRemembered = remembered && stageGroup.tabs.some((t) => t.id === remembered);
+    setActiveTab(validRemembered ? remembered : stageGroup.tabs[0].id);
+  };
+
+  const handleSelectStatFilter = (nextStat: PipelineStatFilter) => {
+    if (nextStat === 'all') {
+      setStatFilter('all');
+      setStageFilter('all');
+      return;
+    }
+    setStatFilter((prev) => {
+      const toggled = prev === nextStat ? 'all' : nextStat;
+      if (toggled !== 'all') {
+        setStageFilter('all');
+      }
+      return toggled;
+    });
+  };
+
+  const pipelineKpis: Array<{
+    id: PipelineStatFilter;
+    label: string;
+    value: number;
+    accentClass: string;
+    activeClass: string;
+    hint: string;
+  }> = [
+    {
+      id: 'all',
+      label: 'Leads',
+      value: metrics.total,
+      accentClass: 'text-zinc-900 dark:text-zinc-100',
+      activeClass: 'bg-zinc-900/5 dark:bg-white/[0.08] ring-1 ring-inset ring-zinc-300 dark:ring-white/[0.18]',
+      hint: 'Show all leads in pipeline',
+    },
+    {
+      id: 'has_email',
+      label: 'Emails',
+      value: metrics.emailsFound,
+      accentClass: 'text-[#1D4ED8] dark:text-[#60A5FA]',
+      activeClass: 'bg-blue-500/10 ring-1 ring-inset ring-blue-500/35',
+      hint: 'Filter to leads with verified email addresses',
+    },
+    {
+      id: 'replied',
+      label: 'Replies',
+      value: metrics.replied,
+      accentClass: 'text-amber-600 dark:text-amber-400',
+      activeClass: 'bg-amber-500/10 ring-1 ring-inset ring-amber-500/35',
+      hint: 'Filter to leads that have replied',
+    },
+    {
+      id: 'deals',
+      label: 'Deals',
+      value: metrics.hotDeals,
+      accentClass: 'text-emerald-600 dark:text-emerald-400',
+      activeClass: 'bg-emerald-500/10 ring-1 ring-inset ring-emerald-500/35',
+      hint: 'Filter to qualified or high-fit deals',
+    },
+  ];
+
+  const hasActiveLeadFilters =
+    statFilter !== 'all' || stageFilter !== 'all' || searchFilter.trim().length > 0;
+
   return (
     <div className="h-full flex flex-col lg:flex-row min-h-0 bg-[#FAFAFA] dark:bg-[#111114]">
-      {/* Left Rail: Pipeline Metrics, Company/Email Discovery, Lead Queue */}
-      <aside className="w-full lg:w-[340px] shrink-0 flex flex-col min-h-0 border-b lg:border-b-0 lg:border-r border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B]">
-        {/* Tabular KPI Strip */}
-        <div className="px-4 py-3 border-b border-zinc-200/80 dark:border-white/[0.08] grid grid-cols-4 gap-2 text-center">
-          <div className="py-1">
-            <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-              {metrics.total}
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400">Leads</div>
-          </div>
-          <div className="py-1 border-l border-slate-100 dark:border-slate-800">
-            <div className="text-sm font-bold font-mono tabular-nums text-[#1D4ED8] dark:text-[#60A5FA]">
-              {metrics.emailsFound}
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400">Emails</div>
-          </div>
-          <div className="py-1 border-l border-slate-100 dark:border-slate-800">
-            <div className="text-sm font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400">
-              {metrics.replied}
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400">Replies</div>
-          </div>
-          <div className="py-1 border-l border-slate-100 dark:border-slate-800">
-            <div className="text-sm font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-              {metrics.hotDeals}
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400">Deals</div>
-          </div>
-        </div>
-
-        {/* Weighted Revenue Forecast Strip (when priced deals exist) */}
-        {forecast.pricedDealCount > 0 && (
-          <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F19]/60 flex items-center justify-between gap-2 text-[11px]">
-            <div className="min-w-0 truncate">
-              <span className="text-slate-500 dark:text-slate-400">Pipeline </span>
-              <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                {forecast.currency}
-                {forecast.totalPipelineValue.toLocaleString()}
-              </span>
-            </div>
-            <div className="min-w-0 truncate">
-              <span className="text-slate-500 dark:text-slate-400">Weighted </span>
-              <span className="font-mono font-semibold tabular-nums text-[#1D4ED8] dark:text-[#60A5FA]">
-                {forecast.currency}
-                {forecast.weightedForecastValue.toLocaleString()}
-              </span>
-            </div>
-            {forecast.closedWonValue > 0 && (
-              <div className="min-w-0 truncate">
-                <span className="text-slate-500 dark:text-slate-400">Won </span>
-                <span className="font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
-                  {forecast.currency}
-                  {forecast.closedWonValue.toLocaleString()}
-                </span>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Discovery Controls */}
-        <div className="p-3.5 border-b border-zinc-200/80 dark:border-white/[0.08] space-y-3">
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs font-medium text-zinc-700 dark:text-zinc-300">
-              <label htmlFor="sales-industry-select" className="inline-flex items-center gap-0.5">
-                <span>Industry Playbook</span>
-                <DetailHint
-                  title="Target Industry Playbook"
-                  detail={
-                    activeIndustry.id !== 'any'
-                      ? `Target buyers: ${activeIndustry.targetPersonas}. Pick an industry or choose Custom to search any business niche.`
-                      : 'Choose an industry preset or keep Custom to search for companies and crawl verified contact emails.'
-                  }
-                />
-              </label>
-              <select
-                aria-label="Number of leads to discover"
-                value={prospectCount}
-                onChange={(e) => setProspectCount(Number(e.target.value))}
-                className="text-[11px] font-mono bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-white/[0.1] rounded px-1.5 py-0.5 text-zinc-700 dark:text-zinc-200"
-              >
-                <option value={3}>3 leads</option>
-                <option value={5}>5 leads</option>
-                <option value={8}>8 leads</option>
-              </select>
-            </div>
-            <select
-              id="sales-industry-select"
-              value={selectedIndustryId}
-              onChange={(e) => handleSelectIndustry(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-white/[0.1] bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
-            >
-              {INDUSTRY_SALES_PLAYBOOKS.map((ind) => (
-                <option key={ind.id} value={ind.id}>
-                  {ind.label}
-                </option>
-              ))}
-            </select>
-            <div className="flex gap-1.5 pt-0.5">
-              <input
-                id="sales-prospect-query"
-                aria-label="Find companies and business emails query"
-                type="text"
-                value={prospectQuery}
-                onChange={(e) => setProspectQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    void handleFindRealLeads();
-                  }
-                }}
-                placeholder="Describe target businesses, industry & region…"
-                className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-white/[0.1] bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
-              />
-              <button
-                type="button"
-                disabled={runningAction !== null}
-                onClick={() => void handleFindRealLeads()}
-                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
-              >
-                {runningAction === 'prospect' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Search className="w-3.5 h-3.5" aria-hidden="true" />
-                )}
-                Find
-              </button>
-            </div>
-          </div>
-
-          <form onSubmit={(e) => void handleAddCompanyWebsite(e, false)} className="space-y-1.5">
-            <label
-              htmlFor="sales-direct-url-input"
-              className="inline-flex items-center gap-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300"
-            >
-              <span>Add Company Website</span>
-              <DetailHint
-                title="Crawl Emails + Research"
-                detail="Paste any company URL. Click Add to queue it immediately, or Scan to crawl its public pages for emails and generate a fit brief."
-              />
-            </label>
-            <div className="flex gap-1.5">
-              <input
-                ref={directUrlRef}
-                id="sales-direct-url-input"
-                type="text"
-                value={directUrlInput}
-                onChange={(e) => setDirectUrlInput(e.target.value)}
-                placeholder="https://company.com"
-                className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono rounded-lg border border-zinc-300 dark:border-white/[0.1] bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
-              />
-              <button
-                type="button"
-                disabled={runningAction !== null || !directUrlInput.trim()}
-                onClick={(e) => void handleAddCompanyWebsite(e, true)}
-                title="Add to pipeline without waiting for research"
-                className="px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-white/[0.1] hover:bg-zinc-100 dark:hover:bg-white/[0.06] disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
-              >
-                Add
-              </button>
-              <button
-                type="submit"
-                disabled={runningAction !== null || !directUrlInput.trim()}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
-              >
-                {runningAction === 'research' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                )}
-                Scan
-              </button>
-            </div>
-          </form>
-        </div>
-
-        {/* Filter & Export Bar */}
-        <div className="px-3.5 py-2 border-b border-slate-200 dark:border-slate-800 flex items-center gap-1.5">
-          <input
-            type="text"
-            aria-label="Filter pipeline leads"
-            value={searchFilter}
-            onChange={(e) => setSearchFilter(e.target.value)}
-            placeholder="Filter leads or emails…"
-            className="flex-1 min-w-0 px-2 py-1 text-xs rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F19] text-slate-800 dark:text-slate-200 focus:outline-none focus:border-[#1D4ED8]"
-          />
-          <select
-            aria-label="Filter by CRM stage"
-            value={stageFilter}
-            onChange={(e) => setStageFilter(e.target.value as 'all' | SalesStage)}
-            className="px-1.5 py-1 text-[11px] rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-700 dark:text-slate-200"
+      {/* Left Rail: Interactive Pipeline Menu, Collapsible Discovery, Lead Queue */}
+      {pipelineOpen && (
+        <aside
+          id="sales-pipeline-sidebar"
+          className="w-full lg:w-[312px] max-h-[46vh] lg:max-h-none shrink-0 flex flex-col min-h-0 border-b lg:border-b-0 lg:border-r border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B]"
+        >
+          {/* Interactive Pipeline Filter Bar */}
+          <div
+            role="group"
+            aria-label="Filter pipeline by metric"
+            className="p-2 border-b border-zinc-200/80 dark:border-white/[0.08] grid grid-cols-4 gap-1"
           >
-            <option value="all">All Stages</option>
-            {SALES_STAGES.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            disabled={leads.length === 0}
-            onClick={handleExportCsv}
-            title="Export CRM pipeline & discovered emails to CSV"
-            aria-label="Export pipeline CSV"
-            className="p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white disabled:opacity-40 rounded border border-slate-200 dark:border-slate-700 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-        </div>
-
-        {/* Pipeline List */}
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
-          {filteredLeads.length === 0 ? (
-            <div className="p-5 text-center space-y-2">
-              <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                No companies in your pipeline yet
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Configure <strong>My Product &amp; Site</strong>, then search for target companies or paste any company URL above to automatically extract business emails and draft pitches.
-              </p>
-            </div>
-          ) : (
-            filteredLeads.map((lead) => {
-              const isSelected = lead.id === selectedLead?.id;
+            {pipelineKpis.map((item) => {
+              const active = statFilter === item.id;
               return (
-                <div
-                  key={lead.id}
-                  className={`group px-3.5 py-3 flex items-start justify-between gap-2 transition-colors ${
-                    isSelected
-                      ? 'bg-[#1D4ED8]/8 dark:bg-[#3B82F6]/15'
-                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={active}
+                  title={item.hint}
+                  onClick={() => handleSelectStatFilter(item.id)}
+                  className={`py-1.5 px-1 rounded-lg text-center transition-all cursor-pointer ${
+                    active
+                      ? item.activeClass
+                      : 'hover:bg-zinc-100/80 dark:hover:bg-white/[0.05]'
                   }`}
                 >
+                  <div className={`text-sm font-bold font-mono tabular-nums leading-tight ${item.accentClass}`}>
+                    {item.value}
+                  </div>
+                  <div
+                    className={`text-[11px] leading-tight mt-0.5 ${
+                      active
+                        ? 'font-semibold text-zinc-900 dark:text-zinc-100'
+                        : 'text-zinc-500 dark:text-zinc-400'
+                    }`}
+                  >
+                    {item.label}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Weighted Revenue Forecast Strip (when priced deals exist) */}
+          {forecast.pricedDealCount > 0 && (
+            <div className="px-3.5 py-1.5 border-b border-zinc-200/80 dark:border-white/[0.08] bg-zinc-50/80 dark:bg-white/[0.02] flex items-center justify-between gap-2 text-[11px]">
+              <div className="min-w-0 truncate">
+                <span className="text-zinc-500 dark:text-zinc-400">Pipeline </span>
+                <span className="font-mono font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+                  {forecast.currency}
+                  {forecast.totalPipelineValue.toLocaleString()}
+                </span>
+              </div>
+              <div className="min-w-0 truncate">
+                <span className="text-zinc-500 dark:text-zinc-400">Weighted </span>
+                <span className="font-mono font-semibold tabular-nums text-[#1D4ED8] dark:text-[#60A5FA]">
+                  {forecast.currency}
+                  {forecast.weightedForecastValue.toLocaleString()}
+                </span>
+              </div>
+              {forecast.closedWonValue > 0 && (
+                <div className="min-w-0 truncate">
+                  <span className="text-zinc-500 dark:text-zinc-400">Won </span>
+                  <span className="font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                    {forecast.currency}
+                    {forecast.closedWonValue.toLocaleString()}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Search, Stage Filter, Discovery Toggle & Export */}
+          <div className="px-3 py-2 border-b border-zinc-200/80 dark:border-white/[0.08] space-y-2">
+            <div className="flex items-center gap-1.5">
+              <div className="relative flex-1 min-w-0">
+                <Search
+                  className="w-3 h-3 text-zinc-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  aria-label="Filter pipeline leads"
+                  value={searchFilter}
+                  onChange={(e) => setSearchFilter(e.target.value)}
+                  placeholder="Search leads…"
+                  className="w-full pl-6 pr-2 py-1 text-xs rounded-md border border-zinc-200 dark:border-white/[0.1] bg-zinc-50 dark:bg-[#111114] text-zinc-800 dark:text-zinc-200 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <select
+                aria-label="Filter by CRM stage"
+                value={stageFilter}
+                onChange={(e) => setStageFilter(e.target.value as 'all' | SalesStage)}
+                className="px-1.5 py-1 text-[11px] rounded-md border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#111114] text-zinc-700 dark:text-zinc-200"
+              >
+                <option value="all">All Stages</option>
+                {SALES_STAGES.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={leads.length === 0}
+                onClick={handleExportCsv}
+                title="Export CRM pipeline & discovered emails to CSV"
+                aria-label="Export CSV"
+                className="p-1.5 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white disabled:opacity-40 rounded-md border border-zinc-200 dark:border-white/[0.1] cursor-pointer shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                aria-expanded={discoveryOpen}
+                onClick={() => setDiscoveryOpen((v) => !v)}
+                className={`flex-1 inline-flex items-center justify-between gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-md border transition-colors cursor-pointer ${
+                  discoveryOpen
+                    ? 'border-blue-500/40 bg-blue-500/10 text-[#1D4ED8] dark:text-[#60A5FA]'
+                    : 'border-zinc-200 dark:border-white/[0.1] text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-white/[0.05]'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Plus className="w-3 h-3" aria-hidden="true" />
+                  Find Companies &amp; Add URL
+                </span>
+                {discoveryOpen ? (
+                  <ChevronUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                )}
+              </button>
+              {hasActiveLeadFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatFilter('all');
+                    setStageFilter('all');
+                    setSearchFilter('');
+                  }}
+                  className="px-2 py-1 text-[11px] font-medium text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 rounded-md hover:bg-zinc-100 dark:hover:bg-white/[0.06] cursor-pointer whitespace-nowrap"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Collapsible Discovery & Add Website Drawer */}
+          {discoveryOpen && (
+            <div className="p-3 border-b border-zinc-200/80 dark:border-white/[0.08] bg-zinc-50/70 dark:bg-[#111114]/70 space-y-2.5">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  <label htmlFor="sales-industry-select" className="inline-flex items-center gap-0.5">
+                    <span>Industry Playbook</span>
+                    <DetailHint
+                      title="Target Industry Playbook"
+                      detail={
+                        activeIndustry.id !== 'any'
+                          ? `Target buyers: ${activeIndustry.targetPersonas}. Pick an industry or choose Custom to search any business niche.`
+                          : 'Choose an industry preset or keep Custom to search for companies and crawl verified contact emails.'
+                      }
+                    />
+                  </label>
+                  <select
+                    aria-label="Number of leads to discover"
+                    value={prospectCount}
+                    onChange={(e) => setProspectCount(Number(e.target.value))}
+                    className="text-[11px] font-mono bg-white dark:bg-[#16161B] border border-zinc-200 dark:border-white/[0.1] rounded px-1.5 py-0.5 text-zinc-700 dark:text-zinc-200"
+                  >
+                    <option value={3}>3 leads</option>
+                    <option value={5}>5 leads</option>
+                    <option value={8}>8 leads</option>
+                  </select>
+                </div>
+                <select
+                  id="sales-industry-select"
+                  value={selectedIndustryId}
+                  onChange={(e) => handleSelectIndustry(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-white/[0.1] bg-white dark:bg-[#16161B] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                >
+                  {INDUSTRY_SALES_PLAYBOOKS.map((ind) => (
+                    <option key={ind.id} value={ind.id}>
+                      {ind.label}
+                    </option>
+                  ))}
+                </select>
+                <div className="flex gap-1.5 pt-0.5">
+                  <input
+                    id="sales-prospect-query"
+                    aria-label="Find companies and business emails query"
+                    type="text"
+                    value={prospectQuery}
+                    onChange={(e) => setProspectQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleFindRealLeads();
+                      }
+                    }}
+                    placeholder="Describe target businesses, industry & region…"
+                    className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-white/[0.1] bg-white dark:bg-[#16161B] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={runningAction !== null}
+                    onClick={() => void handleFindRealLeads()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    {runningAction === 'prospect' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Search className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    Find
+                  </button>
+                </div>
+              </div>
+
+              <form onSubmit={(e) => void handleAddCompanyWebsite(e, false)} className="space-y-1.5">
+                <label
+                  htmlFor="sales-direct-url-input"
+                  className="inline-flex items-center gap-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                >
+                  <span>Add Company Website</span>
+                  <DetailHint
+                    title="Crawl Emails + Research"
+                    detail="Paste any company URL. Click Add to queue it immediately, or Scan to crawl its public pages for emails and generate a fit brief."
+                  />
+                </label>
+                <div className="flex gap-1.5">
+                  <input
+                    ref={directUrlRef}
+                    id="sales-direct-url-input"
+                    type="text"
+                    value={directUrlInput}
+                    onChange={(e) => setDirectUrlInput(e.target.value)}
+                    placeholder="https://company.com"
+                    className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono rounded-lg border border-zinc-300 dark:border-white/[0.1] bg-white dark:bg-[#16161B] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={runningAction !== null || !directUrlInput.trim()}
+                    onClick={(e) => void handleAddCompanyWebsite(e, true)}
+                    title="Add to pipeline without waiting for research"
+                    className="px-2 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-white/[0.1] hover:bg-zinc-100 dark:hover:bg-white/[0.06] disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Add
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={runningAction !== null || !directUrlInput.trim()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    {runningAction === 'research' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    Scan
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* Pipeline List */}
+          <div className="flex-1 overflow-y-auto divide-y divide-zinc-100 dark:divide-white/[0.06]">
+            {filteredLeads.length === 0 ? (
+              <div className="p-5 text-center space-y-2.5">
+                <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  {leads.length > 0 && hasActiveLeadFilters
+                    ? 'No leads match this filter'
+                    : 'No companies in your pipeline yet'}
+                </p>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                  {leads.length > 0 && hasActiveLeadFilters
+                    ? 'Switch back to All Leads or clear your search query to view the full pipeline.'
+                    : 'Open Find Companies & Add URL above, or configure Step 1 (My Product) first.'}
+                </p>
+                {leads.length > 0 && hasActiveLeadFilters && (
                   <button
                     type="button"
                     onClick={() => {
-                      setSelectedLeadId(lead.id);
-                      if (activeTab === 'offer') setActiveTab('research');
+                      setStatFilter('all');
+                      setStageFilter('all');
+                      setSearchFilter('');
                     }}
-                    className="flex-1 min-w-0 text-left space-y-1 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] bg-blue-500/10 hover:bg-blue-500/15 rounded-lg cursor-pointer"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                        {lead.companyName}
-                      </span>
-                      <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
-                        {lead.fitScore}%
-                      </span>
-                    </div>
-                    <div className="text-[11px] font-mono text-slate-600 dark:text-slate-400 truncate">
-                      {lead.contactEmail || 'No email found yet'}
-                    </div>
-                    <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                      <span className={`font-medium ${stageTextClass(lead.stage)}`}>
-                        {SALES_STAGES.find((s) => s.id === lead.stage)?.label ?? lead.stage}
-                      </span>
-                      {lead.hasUnreadReply && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                            New Reply
-                          </span>
-                        </>
-                      )}
-                      {lead.latestReplyAnalysis?.intent === 'hot_deal' && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                            Hot Deal
-                          </span>
-                        </>
-                      )}
-                    </div>
+                    Show all {leads.length} leads
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteLead(lead.id)}
-                    aria-label={`Delete ${lead.companyName}`}
-                    className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded cursor-pointer shrink-0"
+                )}
+              </div>
+            ) : (
+              filteredLeads.map((lead) => {
+                const isSelected = lead.id === selectedLead?.id;
+                return (
+                  <div
+                    key={lead.id}
+                    className={`group px-3.5 py-2.5 flex items-start justify-between gap-2 transition-colors border-l-2 ${
+                      isSelected
+                        ? 'border-l-[#1D4ED8] dark:border-l-[#60A5FA] bg-[#1D4ED8]/[0.07] dark:bg-[#3B82F6]/15'
+                        : 'border-l-transparent hover:bg-zinc-50 dark:hover:bg-white/[0.03]'
+                    }`}
                   >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-              );
-            })
-          )}
-        </div>
-      </aside>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedLeadId(lead.id);
+                        if (activeTab === 'offer') setActiveTab('research');
+                      }}
+                      className="flex-1 min-w-0 text-left space-y-0.5 cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                          {lead.companyName}
+                        </span>
+                        <span className="text-[11px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400 shrink-0">
+                          {lead.fitScore}%
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-mono text-zinc-600 dark:text-zinc-400 truncate">
+                        {lead.contactEmail || 'No email found yet'}
+                      </div>
+                      <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                        <span className={`font-medium ${stageTextClass(lead.stage)}`}>
+                          {SALES_STAGES.find((s) => s.id === lead.stage)?.label ?? lead.stage}
+                        </span>
+                        {lead.hasUnreadReply && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                              New Reply
+                            </span>
+                          </>
+                        )}
+                        {lead.latestReplyAnalysis?.intent === 'hot_deal' && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                              Hot Deal
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteLead(lead.id)}
+                      aria-label={`Delete ${lead.companyName}`}
+                      className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 text-zinc-400 hover:text-red-600 dark:hover:text-red-400 rounded cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </aside>
+      )}
 
       {/* Right Main Revenue Workspace */}
       <section className="flex-1 min-w-0 min-h-0 flex flex-col">
-        {/* Ordered Funnel Workflow Toolbar */}
-        <div className="px-4 sm:px-5 py-2.5 border-b border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B] space-y-2 shrink-0">
+        {/* Clean 2-Row Stage & Step Toolbar */}
+        <div className="px-4 sm:px-5 py-2 border-b border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B] space-y-2 shrink-0">
+          {/* Row 1: Pipeline Toggle + 4 Primary Stages + Mail Controls */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs text-zinc-700 dark:text-zinc-200">
-              <span className="font-mono text-[11px] font-semibold text-zinc-400 dark:text-zinc-500">
-                {String(getSalesTabMeta(activeTab).step).padStart(2, '0')}
-              </span>
-              <span className="font-semibold">{getSalesTabMeta(activeTab).label}</span>
-              <DetailHint
-                title={`Step ${getSalesTabMeta(activeTab).step}: ${getSalesTabMeta(activeTab).label}`}
-                detail={getSalesTabMeta(activeTab).detail}
-              />
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <button
+                type="button"
+                aria-expanded={pipelineOpen}
+                aria-controls="sales-pipeline-sidebar"
+                onClick={() => setPipelineOpen((v) => !v)}
+                title={pipelineOpen ? 'Collapse lead pipeline sidebar' : 'Show lead pipeline sidebar'}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-white/[0.1] hover:bg-zinc-100 dark:hover:bg-white/[0.06] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {pipelineOpen ? (
+                  <PanelLeftClose className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" aria-hidden="true" />
+                ) : (
+                  <PanelLeftOpen className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
+                )}
+                <span>Pipeline</span>
+                <span className="font-mono tabular-nums text-[11px] text-zinc-500 dark:text-zinc-400">
+                  {metrics.total}
+                </span>
+              </button>
+
+              <div
+                role="tablist"
+                aria-label="Sales workflow stages"
+                className="flex flex-wrap items-center gap-0.5 p-0.5 bg-zinc-100 dark:bg-white/[0.05] rounded-lg"
+              >
+                {SALES_WORKFLOW_STAGES.map((stage) => {
+                  const stageActive = activeStage.id === stage.id;
+                  return (
+                    <button
+                      key={stage.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={stageActive}
+                      title={stage.detail}
+                      onClick={() => handleSelectStage(stage.id)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                        stageActive
+                          ? 'bg-white dark:bg-[#222229] text-zinc-900 dark:text-zinc-100 shadow-xs'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
+                      }`}
+                    >
+                      <span>{stage.shortLabel}</span>
+                      {stage.id === 'close' && metrics.replied > 0 && (
+                        <span className="font-mono text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                          {metrics.replied}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -2118,45 +2328,72 @@ export function SalesAgentView({
             </div>
           </div>
 
-          <div
-            role="tablist"
-            aria-label="Sales Agent views"
-            className="flex flex-wrap items-center gap-y-1.5 gap-x-3 pt-1 border-t border-zinc-100 dark:border-white/[0.06]"
-          >
-            {SALES_WORKFLOW_STAGES.map((stage) => (
-              <div key={stage.id} className="flex flex-wrap items-center gap-1">
-                <span className="inline-flex items-center gap-0.5 text-[10px] font-medium uppercase tracking-wider text-zinc-400 dark:text-zinc-500 mr-0.5">
-                  <span>{stage.label}</span>
-                  <DetailHint title={stage.label} detail={stage.detail} />
-                </span>
-                <div className="flex flex-wrap items-center gap-0.5 p-0.5 bg-zinc-100 dark:bg-white/[0.04] rounded-lg">
-                  {stage.tabs.map((tab) => {
-                    const active = activeTab === tab.id;
-                    const displayLabel =
-                      tab.id === 'replies' && metrics.replied > 0
-                        ? `${tab.step}. ${tab.label} (${metrics.replied})`
-                        : `${tab.step}. ${tab.label}`;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        title={tab.detail}
-                        onClick={() => setActiveTab(tab.id)}
-                        className={`px-2 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                          active
-                            ? 'bg-white dark:bg-[#222229] text-zinc-900 dark:text-zinc-100 shadow-xs'
-                            : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
-                        }`}
-                      >
-                        {displayLabel}
-                      </button>
-                    );
-                  })}
-                </div>
+          {/* Row 2: Active Stage Sub-Steps + Current Step Hint + Active Lead Indicator */}
+          <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-zinc-100 dark:border-white/[0.06]">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <div
+                role="tablist"
+                aria-label={`${activeStage.shortLabel} views`}
+                className="flex items-center gap-1 overflow-x-auto no-scrollbar"
+              >
+                {activeStage.tabs.map((tab) => {
+                  const active = activeTab === tab.id;
+                  const displayLabel =
+                    tab.id === 'replies' && metrics.replied > 0
+                      ? `${tab.step}. ${tab.label} (${metrics.replied})`
+                      : `${tab.step}. ${tab.label}`;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      title={tab.detail}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        active
+                          ? 'bg-[#1D4ED8] text-white dark:bg-[#2563EB] dark:text-white shadow-xs'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      {displayLabel}
+                    </button>
+                  );
+                })}
               </div>
-            ))}
+              <div className="shrink-0">
+                <DetailHint
+                  title={`Step ${activeTabMeta.step}: ${activeTabMeta.label}`}
+                  detail={activeTabMeta.detail}
+                />
+              </div>
+            </div>
+
+            {selectedLead && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!pipelineOpen) {
+                    setPipelineOpen(true);
+                  } else {
+                    setActiveTab('research');
+                  }
+                }}
+                title={
+                  pipelineOpen
+                    ? `Inspect ${selectedLead.companyName} dossier`
+                    : 'Open pipeline sidebar'
+                }
+                className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 truncate max-w-[320px] cursor-pointer"
+              >
+                <span className="font-medium text-zinc-700 dark:text-zinc-300 truncate">
+                  {selectedLead.companyName}
+                </span>
+                {selectedLead.contactEmail && (
+                  <span className="font-mono truncate">· {selectedLead.contactEmail}</span>
+                )}
+              </button>
+            )}
           </div>
         </div>
 
@@ -2164,7 +2401,7 @@ export function SalesAgentView({
         {authDomainIssue?.isUnauthorizedDomain && (
           <div
             role="alert"
-            className="px-4 sm:px-6 py-2.5 border-b border-amber-300 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/30 text-xs text-amber-950 dark:text-amber-200 flex flex-wrap items-center justify-between gap-3 shrink-0"
+            className="px-4 sm:px-6 py-2 border-b border-amber-300 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/30 text-xs text-amber-950 dark:text-amber-200 flex flex-wrap items-center justify-between gap-3 shrink-0"
           >
             <div className="leading-snug">
               <strong className="font-semibold">Authorize domain for Gmail Sign-In:</strong>{' '}
@@ -2203,13 +2440,13 @@ export function SalesAgentView({
         {statusNotice && (
           <div
             role="status"
-            className={`px-4 sm:px-6 py-2.5 border-b text-xs flex items-center justify-between gap-3 shrink-0 ${
+            className={`px-4 sm:px-5 py-1.5 border-b text-xs flex items-center justify-between gap-3 shrink-0 ${
               statusNotice.ok
                 ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900 text-emerald-900 dark:text-emerald-200'
                 : 'bg-red-50/80 dark:bg-red-950/30 border-red-200 dark:border-red-900 text-red-900 dark:text-red-200'
             }`}
           >
-            <span className="leading-snug">{statusNotice.text}</span>
+            <span className="leading-snug line-clamp-2">{statusNotice.text}</span>
             <div className="flex items-center gap-2 shrink-0">
               {!statusNotice.ok && /app\.brevo\.com\/security\/authorised_ips/i.test(statusNotice.text) && (
                 <a
@@ -2920,7 +3157,7 @@ export function SalesAgentView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => directUrlRef.current?.focus()}
+                  onClick={openDirectUrlAdder}
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-white/[0.12] hover:bg-zinc-100 dark:hover:bg-white/[0.06] rounded-lg cursor-pointer whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />

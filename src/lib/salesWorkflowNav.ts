@@ -1,3 +1,5 @@
+import type { SalesLead, SalesStage } from './types';
+
 export type SalesWorkspaceTabId =
   | 'offer'
   | 'market_research'
@@ -11,17 +13,22 @@ export type SalesWorkspaceTabId =
   | 'autopilot'
   | 'growth_sales';
 
+export type SalesStageId = 'setup_find' | 'engage' | 'close' | 'automate';
+
+export type PipelineStatFilter = 'all' | 'has_email' | 'replied' | 'deals';
+
 export interface SalesTabMeta {
   id: SalesWorkspaceTabId;
   step: number;
   label: string;
-  stageId: 'setup_find' | 'engage' | 'close' | 'automate';
+  stageId: SalesStageId;
   detail: string;
 }
 
 export interface SalesWorkflowStageGroup {
-  id: 'setup_find' | 'engage' | 'close' | 'automate';
+  id: SalesStageId;
   label: string;
+  shortLabel: string;
   detail: string;
   tabs: SalesTabMeta[];
 }
@@ -121,24 +128,28 @@ export const SALES_WORKFLOW_STAGES: SalesWorkflowStageGroup[] = [
   {
     id: 'setup_find',
     label: '1 · Setup & Find',
+    shortLabel: '1. Setup & Find',
     detail: 'Define your product first, then discover target companies and verified contact emails.',
     tabs: SALES_WORKFLOW_TABS.filter((t) => t.stageId === 'setup_find'),
   },
   {
     id: 'engage',
     label: '2 · Reach Out',
+    shortLabel: '2. Reach Out',
     detail: 'Contact researched leads through personalized emails, voice calls, and social channels.',
     tabs: SALES_WORKFLOW_TABS.filter((t) => t.stageId === 'engage'),
   },
   {
     id: 'close',
     label: '3 · Convert & Close',
+    shortLabel: '3. Convert & Close',
     detail: 'Triage replies, qualify deals in Deal Room, and track pipeline stages.',
     tabs: SALES_WORKFLOW_TABS.filter((t) => t.stageId === 'close'),
   },
   {
     id: 'automate',
     label: '4 · Autopilot',
+    shortLabel: '4. Autopilot',
     detail: 'Schedule and run daily closed-loop outreach and store growth workflows.',
     tabs: SALES_WORKFLOW_TABS.filter((t) => t.stageId === 'automate'),
   },
@@ -146,4 +157,59 @@ export const SALES_WORKFLOW_STAGES: SalesWorkflowStageGroup[] = [
 
 export function getSalesTabMeta(id: SalesWorkspaceTabId): SalesTabMeta {
   return SALES_WORKFLOW_TABS.find((t) => t.id === id) ?? SALES_WORKFLOW_TABS[0];
+}
+
+export function getSalesStageForTab(id: SalesWorkspaceTabId): SalesWorkflowStageGroup {
+  const meta = getSalesTabMeta(id);
+  return SALES_WORKFLOW_STAGES.find((s) => s.id === meta.stageId) ?? SALES_WORKFLOW_STAGES[0];
+}
+
+export function matchesPipelineStatFilter(
+  lead: SalesLead,
+  statFilter: PipelineStatFilter,
+): boolean {
+  switch (statFilter) {
+    case 'has_email':
+      return Boolean(lead.contactEmail);
+    case 'replied':
+      return (
+        lead.stage === 'replied' ||
+        (lead.emailHistory ?? []).some((e) => e.direction === 'inbound')
+      );
+    case 'deals':
+      return (
+        lead.stage === 'meeting' ||
+        lead.stage === 'won' ||
+        lead.latestReplyAnalysis?.dealTemperature === 'hot' ||
+        (lead.fitScore >= 85 && Boolean(lead.contactEmail) && lead.stage !== 'lost')
+      );
+    case 'all':
+    default:
+      return true;
+  }
+}
+
+export function filterPipelineLeads(
+  leads: SalesLead[],
+  options: {
+    statFilter?: PipelineStatFilter;
+    stageFilter?: 'all' | SalesStage;
+    query?: string;
+  },
+): SalesLead[] {
+  const statFilter = options.statFilter ?? 'all';
+  const stageFilter = options.stageFilter ?? 'all';
+  const q = (options.query ?? '').trim().toLowerCase();
+
+  return leads.filter((lead) => {
+    if (!matchesPipelineStatFilter(lead, statFilter)) return false;
+    if (stageFilter !== 'all' && lead.stage !== stageFilter) return false;
+    if (!q) return true;
+    return (
+      lead.companyName.toLowerCase().includes(q) ||
+      lead.websiteUrl.toLowerCase().includes(q) ||
+      lead.industry.toLowerCase().includes(q) ||
+      (lead.contactEmail ?? '').toLowerCase().includes(q)
+    );
+  });
 }
