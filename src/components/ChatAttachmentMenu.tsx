@@ -20,6 +20,7 @@ interface ChatAttachmentTriggerProps {
   attachmentsCount: number;
   disabled?: boolean;
   compact?: boolean;
+  menuPlacement?: 'top' | 'bottom';
   onAddAttachments: (files: FileList | File[]) => Promise<void> | void;
   onCaptureAttachment: (attachment: ChatAttachment) => void;
   onError?: (message: string) => void;
@@ -29,6 +30,7 @@ export function ChatAttachmentTrigger({
   attachmentsCount,
   disabled = false,
   compact = false,
+  menuPlacement = 'top',
   onAddAttachments,
   onCaptureAttachment,
   onError,
@@ -97,22 +99,24 @@ export function ChatAttachmentTrigger({
         aria-expanded={menuOpen}
         title="Attach files, images, or camera photo"
         onClick={() => setMenuOpen((prev) => !prev)}
-        className={`inline-flex items-center justify-center rounded-lg border transition-colors cursor-pointer disabled:opacity-50 ${
+        className={`inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer disabled:opacity-50 ${
           compact ? 'w-7 h-7' : 'w-8 h-8'
         } ${
           menuOpen || attachmentsCount > 0
-            ? 'border-[#1D4ED8]/50 bg-[#1D4ED8]/10 text-[#1D4ED8] dark:border-[#3B82F6]/60 dark:bg-[#3B82F6]/15 dark:text-[#93C5FD]'
-            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800'
+            ? 'bg-zinc-200/80 dark:bg-white/[0.12] text-zinc-950 dark:text-white'
+            : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-white/[0.06]'
         }`}
       >
-        <Plus className={compact ? 'w-3.5 h-3.5' : 'w-4 h-4'} aria-hidden="true" />
+        <Plus className={compact ? 'w-4 h-4' : 'w-4 h-4'} aria-hidden="true" />
       </button>
 
       {menuOpen && (
         <div
           role="menu"
           aria-label="Add attachments"
-          className="absolute bottom-full left-0 mb-2 z-40 w-[308px] max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#1E232E] shadow-xl p-3.5"
+          className={`absolute left-0 z-40 w-[308px] max-w-[calc(100vw-2rem)] rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#1E1E24] shadow-xl p-3.5 ${
+            menuPlacement === 'bottom' ? 'top-full mt-2' : 'bottom-full mb-2'
+          }`}
         >
           <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2.5 px-0.5">
             Add

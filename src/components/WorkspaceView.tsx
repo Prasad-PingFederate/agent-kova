@@ -20,6 +20,8 @@ import {
   RefreshCw,
   Scale,
   Search,
+  SlidersHorizontal,
+  Sparkles,
   Square,
   Terminal,
   Wrench,
@@ -39,14 +41,17 @@ import type {
   WebSearchMode,
 } from '../lib/types';
 import { MAX_CHAT_ATTACHMENTS } from '../lib/chatAttachments';
-import { formatActiveModelBadge } from '../lib/localLlm';
 import { getLocalAuthToken, saveLlmRuntimeConfig } from '../lib/llmConfigStore';
 import { pullOllamaModel, type OllamaPullProgress } from '../lib/localLlmClient';
 import { createInitialLiveActivity, type LiveActivityState } from '../lib/liveActivity';
 import { buildWindowsFixOllamaCorsCmd } from '../lib/windowsDesktopKit';
 import { STARTER_MISSIONS } from '../lib/seedData';
-import { formatRelativeDate, sanitizeExternalUrl } from '../lib/agentEngine';
+import { sanitizeExternalUrl } from '../lib/agentEngine';
 import { estimateInrCost, formatInrAmount } from '../lib/budgetMath';
+import {
+  formatCompactModelChip,
+  formatMissionControlsLabel,
+} from '../lib/workspaceControls';
 import { ArtifactStudio } from './ArtifactStudio';
 import {
   ChatAttachmentTrigger,
@@ -56,8 +61,6 @@ import {
 } from './ChatAttachmentMenu';
 import { LiveThinkingCard } from './LiveThinkingCard';
 import { MarkdownContent } from './MarkdownContent';
-
-const EMBLEM_SRC = '/src/assets/images/agent_kova_logo_1796987745146.jpg';
 
 const DEPTH_OPTIONS: Array<{ value: ThinkingDepth; label: string }> = [
   { value: 'LOW', label: 'Fast' },
@@ -71,9 +74,9 @@ const EXECUTION_MODE_OPTIONS: Array<{
   label: string;
   hint: string;
 }> = [
-  { value: 'standard', label: 'Standard', hint: 'Hermes tools + progressive skills' },
-  { value: 'auto_decision', label: 'Decision Auto', hint: 'gemini-decision-1 0-token router' },
-  { value: 'harness', label: 'Harness²', hint: 'Propose-Probe-Compose loop' },
+  { value: 'standard', label: 'Standard', hint: 'Tools + progressive skills' },
+  { value: 'auto_decision', label: 'Auto Router', hint: '0-token complexity routing' },
+  { value: 'harness', label: 'Harness²', hint: 'Propose, probe & compose' },
 ];
 
 const WEB_SEARCH_OPTIONS: Array<{
@@ -81,9 +84,9 @@ const WEB_SEARCH_OPTIONS: Array<{
   label: string;
   hint: string;
 }> = [
-  { value: 'off', label: 'Off', hint: 'No live web requests (saves tokens)' },
-  { value: 'live', label: 'Live', hint: 'Google Search + URL Context grounding' },
-  { value: 'deep', label: 'Deep', hint: 'Multi-query research with cross-source citations' },
+  { value: 'off', label: 'Off', hint: 'No web search' },
+  { value: 'live', label: 'Live', hint: 'Google Search + URLs' },
+  { value: 'deep', label: 'Deep', hint: 'Multi-query citations' },
 ];
 
 interface WorkspaceViewProps {
@@ -159,6 +162,7 @@ export function WorkspaceView({
   const [webSearchMode, setWebSearchMode] = useState<WebSearchMode>(
     defaultWebSearch ? 'live' : 'off',
   );
+  const [controlsOpen, setControlsOpen] = useState(false);
   const [showUrlBar, setShowUrlBar] = useState(false);
   const [urlInput, setUrlInput] = useState('');
   const [urlError, setUrlError] = useState<string | null>(null);
@@ -172,12 +176,12 @@ export function WorkspaceView({
   const [appliedProposals, setAppliedProposals] = useState<Record<string, boolean>>({});
   const [resolvedApprovals, setResolvedApprovals] = useState<Record<string, 'approved' | 'skipped'>>({});
   const [studioWide, setStudioWide] = useState(false);
-  const [emblemFailed, setEmblemFailed] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [inlinePulling, setInlinePulling] = useState(false);
   const [inlinePullProgress, setInlinePullProgress] = useState<OllamaPullProgress | null>(null);
   const [inlinePullError, setInlinePullError] = useState<string | null>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
+  const controlsMenuRef = useRef<HTMLDivElement>(null);
   const prevMessageCountRef = useRef<number>(messages.length);
   const prevSessionIdRef = useRef<string>(session.id);
 
@@ -188,6 +192,24 @@ export function WorkspaceView({
   useEffect(() => {
     setWebSearchMode(defaultWebSearch ? 'live' : 'off');
   }, [defaultWebSearch]);
+
+  useEffect(() => {
+    if (!controlsOpen) return;
+    const onPointerDown = (evt: MouseEvent) => {
+      if (controlsMenuRef.current && !controlsMenuRef.current.contains(evt.target as Node)) {
+        setControlsOpen(false);
+      }
+    };
+    const onKeyDown = (evt: KeyboardEvent) => {
+      if (evt.key === 'Escape') setControlsOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [controlsOpen]);
 
   const [elapsedSec, setElapsedSec] = useState(0);
 
@@ -243,6 +265,13 @@ export function WorkspaceView({
     (a) => a.sessionId === session.id || a.id === activeArtifactId,
   );
   const showStudio = Boolean(activeArtifactId && artifacts.some((a) => a.id === activeArtifactId));
+  const controlsSummary = formatMissionControlsLabel({
+    executionMode,
+    thinkingLevel,
+    webSearchMode,
+  });
+  const modelChip = formatCompactModelChip(llmConfig, localLlmStatus);
+  const isEmptySession = messages.length === 0 && !isRunning && !error;
 
   const toggleTrace = (messageId: string) => {
     setExpandedTraces((prev) => ({ ...prev, [messageId]: !prev[messageId] }));
@@ -318,6 +347,7 @@ export function WorkspaceView({
     }
     if (isRunning) return;
     setValidationError(null);
+    setControlsOpen(false);
     setPrompt('');
 
     if (cleaned.toLowerCase() === '/compact' || cleaned.toLowerCase().startsWith('/compact ')) {
@@ -351,73 +381,377 @@ export function WorkspaceView({
     }
   };
 
+  const composerBox = (centeredHero: boolean) => (
+    <form
+      onSubmit={handleSubmit}
+      className={centeredHero ? 'w-full max-w-2xl mx-auto' : 'max-w-3xl mx-auto'}
+    >
+      {validationError && (
+        <p role="alert" className="text-xs text-red-600 dark:text-red-400 mb-2">
+          {validationError}
+        </p>
+      )}
+
+      {showUrlBar && (
+        <div className="mb-2.5 p-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#18181C] space-y-2">
+          <div className="flex items-center gap-2">
+            <input
+              type="url"
+              aria-label="Attach reference URL for URL Context"
+              value={urlInput}
+              onChange={(e) => {
+                setUrlInput(e.target.value);
+                if (urlError) setUrlError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddReferenceUrl();
+                }
+              }}
+              placeholder="Paste https:// URL for Kova to read directly…"
+              className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-500"
+            />
+            <button
+              type="button"
+              onClick={handleAddReferenceUrl}
+              className="px-3 py-1.5 text-xs font-medium text-white bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 rounded-lg cursor-pointer whitespace-nowrap"
+            >
+              Attach
+            </button>
+          </div>
+          {urlError && (
+            <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+              {urlError}
+            </p>
+          )}
+          {referenceUrls.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {referenceUrls.map((u) => (
+                <span
+                  key={u}
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-mono rounded-md bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 max-w-full"
+                >
+                  <span className="truncate max-w-[260px]">{u}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove reference URL ${u}`}
+                    onClick={() => setReferenceUrls((prev) => prev.filter((item) => item !== u))}
+                    className="text-zinc-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" aria-hidden="true" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div
+        onDragOver={(e) => {
+          if (e.dataTransfer?.types?.includes('Files')) {
+            e.preventDefault();
+            setIsComposerDragOver(true);
+          }
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+            setIsComposerDragOver(false);
+          }
+        }}
+        onDrop={(e) => {
+          const files = e.dataTransfer?.files;
+          setIsComposerDragOver(false);
+          if (files && files.length > 0) {
+            e.preventDefault();
+            void handleAddFiles(files);
+          }
+        }}
+        className={`rounded-2xl border transition-colors ${
+          isComposerDragOver
+            ? 'border-[#1D4ED8] bg-[#1D4ED8]/5 dark:bg-[#1D4ED8]/10'
+            : 'border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-[#1B1B20] shadow-xs focus-within:border-zinc-400 dark:focus-within:border-zinc-600'
+        }`}
+      >
+        <ComposerAttachmentList
+          attachments={attachments}
+          onRemove={(id) => setAttachments((prev) => prev.filter((item) => item.id !== id))}
+        />
+        <textarea
+          aria-label="Mission prompt"
+          value={prompt}
+          onChange={(e) => {
+            setPrompt(e.target.value);
+            if (validationError) setValidationError(null);
+          }}
+          onPaste={handleComposerPaste}
+          onKeyDown={handleKeyDown}
+          rows={centeredHero ? 3 : 2}
+          placeholder="What do you want Kova to build or solve today?"
+          className="w-full bg-transparent px-4 pt-3.5 pb-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 resize-none focus:outline-none"
+        />
+
+        {/* Quiet Single-Row Composer Bar */}
+        <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-1">
+          <div className="flex items-center gap-1 min-w-0">
+            <ChatAttachmentTrigger
+              compact
+              menuPlacement={centeredHero ? 'bottom' : 'top'}
+              attachmentsCount={attachments.length}
+              disabled={isRunning}
+              onAddAttachments={handleAddFiles}
+              onCaptureAttachment={handleCaptureAttachment}
+              onError={(msg) => setValidationError(msg)}
+            />
+
+            <button
+              type="button"
+              aria-expanded={showUrlBar}
+              aria-label="Attach reference URLs"
+              title="Attach reference URLs for live reading"
+              onClick={() => setShowUrlBar((v) => !v)}
+              className={`inline-flex items-center gap-1 h-7 px-2 text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                showUrlBar || referenceUrls.length > 0
+                  ? 'bg-zinc-200/80 dark:bg-white/[0.1] text-zinc-900 dark:text-white font-medium'
+                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-white/[0.06]'
+              }`}
+            >
+              <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+              {referenceUrls.length > 0 && (
+                <span className="font-mono text-[11px]">{referenceUrls.length}</span>
+              )}
+            </button>
+
+            {messages.length >= 2 && (
+              <button
+                type="button"
+                disabled={isRunning}
+                onClick={() => void onCompactSession()}
+                title="Compress older messages into a working memory checkpoint (/compact)"
+                className="inline-flex items-center gap-1 h-7 px-2 text-xs text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-white/[0.06] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Compact</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* Compact Mode + Depth + Web Popover (AI Studio style) */}
+            <div ref={controlsMenuRef} className="relative">
+              <button
+                type="button"
+                aria-expanded={controlsOpen}
+                aria-haspopup="dialog"
+                aria-label="Mission mode, reasoning depth, and web grounding"
+                onClick={() => setControlsOpen((o) => !o)}
+                className="inline-flex items-center gap-1.5 h-7 px-2.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/[0.06] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <SlidersHorizontal className="w-3 h-3 opacity-75" aria-hidden="true" />
+                <span>{controlsSummary}</span>
+                <ChevronDown className="w-3 h-3 opacity-70" aria-hidden="true" />
+              </button>
+
+              {controlsOpen && (
+                <div
+                  role="dialog"
+                  aria-label="Execution settings"
+                  className={`absolute right-0 z-40 w-[300px] max-w-[calc(100vw-2rem)] rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#1E1E24] shadow-xl p-3.5 space-y-3.5 ${
+                    centeredHero ? 'top-full mt-2' : 'bottom-full mb-2'
+                  }`}
+                >
+                  <div>
+                    <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+                      Execution Mode
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-zinc-100 dark:bg-white/[0.06]">
+                      {EXECUTION_MODE_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          title={opt.hint}
+                          onClick={() => setExecutionMode(opt.value)}
+                          className={`px-2 py-1.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                            executionMode === opt.value
+                              ? 'bg-white dark:bg-[#2A2A32] text-zinc-950 dark:text-white shadow-xs'
+                              : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+                      Reasoning Depth
+                    </div>
+                    <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-zinc-100 dark:bg-white/[0.06]">
+                      {DEPTH_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setThinkingLevel(opt.value)}
+                          className={`px-2 py-1.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                            thinkingLevel === opt.value
+                              ? 'bg-white dark:bg-[#2A2A32] text-zinc-950 dark:text-white shadow-xs'
+                              : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+                      <span className="inline-flex items-center gap-1">
+                        <Globe className="w-3 h-3" aria-hidden="true" />
+                        Web Search
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-zinc-100 dark:bg-white/[0.06]">
+                      {WEB_SEARCH_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          title={opt.hint}
+                          onClick={() => setWebSearchMode(opt.value)}
+                          className={`px-2 py-1.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                            webSearchMode === opt.value
+                              ? 'bg-white dark:bg-[#2A2A32] text-zinc-950 dark:text-white shadow-xs'
+                              : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between text-[11px] text-zinc-500 dark:text-zinc-400">
+                    <span className="tabular-nums">
+                      {enabledSkillsCount} skills · {memories.length} memories
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setControlsOpen(false);
+                        onOpenModelHub();
+                      }}
+                      className="text-zinc-700 dark:text-zinc-200 hover:underline font-medium cursor-pointer"
+                    >
+                      Switch Model
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Quiet Model Engine Trigger */}
+            <button
+              type="button"
+              onClick={onOpenModelHub}
+              title="Switch between Gemini Cloud and Local LLMs"
+              className={`hidden sm:inline-flex items-center gap-1.5 h-7 px-2.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                modelChip.tone === 'warn'
+                  ? 'text-amber-700 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/15'
+                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/[0.06]'
+              }`}
+            >
+              <Cpu className="w-3 h-3 opacity-75 shrink-0" aria-hidden="true" />
+              <span className="max-w-[130px] truncate">{modelChip.label}</span>
+            </button>
+
+            {/* Circular Send / Stop Button */}
+            {isRunning && onStopMission ? (
+              <button
+                type="button"
+                onClick={onStopMission}
+                aria-label="Stop mission"
+                title={elapsedSec > 0 ? `Stop (${elapsedSec}s)` : 'Stop'}
+                className="inline-flex items-center justify-center w-8 h-8 rounded-full text-white bg-red-600 hover:bg-red-700 transition-colors shrink-0 cursor-pointer"
+              >
+                <Square className="w-3 h-3 fill-current" aria-hidden="true" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={isRunning}
+                aria-label="Run mission"
+                title="Run mission (Enter)"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-full text-white bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
+              >
+                {isRunning ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <ArrowUp className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </form>
+  );
+
   return (
     <div className="flex h-full min-h-0">
       {/* Main Agent Thread & Composer */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
-        {/* Session Sub-bar */}
-        <div className="flex items-center justify-between gap-4 px-6 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-[#0E1422]/80">
-          <div className="min-w-0">
-            <h1 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+        {/* Minimal Context Strip (shown only during active conversation) */}
+        {messages.length > 0 && (
+          <div className="flex items-center justify-between gap-4 px-6 py-2.5 min-h-[44px]">
+            <h1 className="text-xs font-medium text-zinc-500 dark:text-zinc-400 truncate">
               {session.title}
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums truncate">
-              {messages.length} {messages.length === 1 ? 'message' : 'messages'}
-              <span className="mx-1.5" aria-hidden="true">·</span>
-              <span className="capitalize">{session.channel}</span>
-              <span className="hidden sm:inline">
-                <span className="mx-1.5" aria-hidden="true">·</span>
-                {enabledSkillsCount} skills · {memories.length} memories
-              </span>
-              <span className="mx-1.5" aria-hidden="true">·</span>
-              {formatRelativeDate(session.updatedAt)}
-            </p>
+
+            {!showStudio && artifacts.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onSelectArtifact(sessionArtifacts[0]?.id ?? artifacts[0].id)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-zinc-700 dark:text-zinc-300 bg-white dark:bg-[#1B1B20] border border-zinc-200 dark:border-zinc-800 rounded-lg hover:bg-zinc-50 dark:hover:bg-[#232329] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <PanelRightOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Artifacts ({artifacts.length})</span>
+              </button>
+            )}
           </div>
+        )}
 
-          {!showStudio && artifacts.length > 0 && (
-            <button
-              type="button"
-              onClick={() => onSelectArtifact(sessionArtifacts[0]?.id ?? artifacts[0].id)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <PanelRightOpen className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>
-                <span className="hidden sm:inline">Open Artifact </span>Studio
-              </span>
-            </button>
-          )}
-        </div>
-
-        {/* Scrollable Thread */}
-        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6">
-          <div className="max-w-3xl mx-auto space-y-6">
-            {messages.length === 0 ? (
-              <div className="py-10">
-                <div className="flex items-center gap-3.5 mb-5">
-                  {!emblemFailed ? (
-                    <img
-                      src={EMBLEM_SRC}
-                      alt="Kova emblem"
-                      referrerPolicy="no-referrer"
-                      onError={() => setEmblemFailed(true)}
-                      className="w-11 h-11 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-                    />
-                  ) : (
-                    <div className="w-11 h-11 rounded-xl bg-slate-900 dark:bg-[#1D4ED8] text-white flex items-center justify-center font-display font-bold text-lg shrink-0">
-                      K
-                    </div>
-                  )}
-                  <div>
-                    <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                      What should Kova execute?
-                    </h2>
-                    <p className="text-sm text-slate-600 dark:text-slate-400">
-                      Hermes progressive skills & subagents, Decision Model routing, and Harness² Propose-Probe-Compose.
-                    </p>
-                  </div>
+        {/* Scrollable Canvas */}
+        <div className="flex-1 overflow-y-auto px-4 sm:px-6">
+          {isEmptySession ? (
+            <div className="min-h-full flex flex-col items-center justify-center py-10">
+              <div className="w-full max-w-2xl mx-auto space-y-6">
+                {/* Quiet Model Indicator Badge */}
+                <div className="flex justify-center">
+                  <button
+                    type="button"
+                    onClick={onOpenModelHub}
+                    className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-zinc-200/70 dark:bg-white/[0.06] text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-white/[0.1] transition-colors cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
+                    <span>{modelChip.label}</span>
+                    {modelChip.tone === 'warn' && (
+                      <span className="text-[11px] text-amber-600 dark:text-amber-400">· Setup</span>
+                    )}
+                  </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-6">
+                {/* Calm Centered Hero Heading */}
+                <h1 className="text-center font-display text-2xl sm:text-4xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+                  Build and automate with Kova
+                </h1>
+
+                {/* Unified Centered Composer */}
+                {composerBox(true)}
+
+                {/* Concise Quick-Start Prompt Chips */}
+                <div className="flex flex-wrap items-center justify-center gap-2">
                   {STARTER_MISSIONS.map((mission) => (
                     <button
                       key={mission.label}
@@ -426,20 +760,48 @@ export function WorkspaceView({
                         setPrompt(mission.prompt);
                         setValidationError(null);
                       }}
-                      className="text-left p-4 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 hover:border-[#1D4ED8]/50 dark:hover:border-[#3B82F6]/50 transition-colors cursor-pointer group"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-white dark:bg-[#1B1B20] border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600 hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer"
                     >
-                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 group-hover:text-[#1D4ED8] dark:group-hover:text-[#60A5FA] transition-colors mb-1">
-                        {mission.label}
-                      </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
-                        {mission.prompt}
-                      </p>
+                      <span>{mission.label}</span>
                     </button>
                   ))}
                 </div>
+
+                {/* Subtle Recent Artifacts Row (if any exist) */}
+                {artifacts.length > 0 && (
+                  <div className="pt-4">
+                    <div className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500 mb-2.5 text-center">
+                      Recent artifacts
+                    </div>
+                    <div className="flex flex-wrap items-stretch justify-center gap-2.5">
+                      {artifacts.slice(0, 2).map((art) => (
+                        <button
+                          key={art.id}
+                          type="button"
+                          onClick={() => onSelectArtifact(art.id)}
+                          className={`flex items-center gap-2.5 p-3 rounded-xl bg-white dark:bg-[#18181C] border border-zinc-200/80 dark:border-zinc-800/80 hover:border-zinc-400 dark:hover:border-zinc-600 text-left transition-colors cursor-pointer ${
+                            artifacts.length === 1 ? 'w-full max-w-md' : 'w-full sm:w-[calc(50%-0.375rem)]'
+                          }`}
+                        >
+                          <FileText className="w-4 h-4 text-zinc-400 shrink-0" aria-hidden="true" />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                              {art.title}
+                            </div>
+                            <div className="text-[11px] text-zinc-500 dark:text-zinc-400 capitalize">
+                              {art.kind}
+                            </div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
-            ) : (
-              messages.map((msg) => {
+            </div>
+          ) : (
+            <div className="max-w-3xl mx-auto py-4 space-y-6">
+              {messages.map((msg) => {
                 const isUser = msg.role === 'user';
                 const linkedArtifact = msg.artifactId
                   ? artifacts.find((a) => a.id === msg.artifactId)
@@ -463,8 +825,8 @@ export function WorkspaceView({
                     key={msg.id}
                     className={
                       isUser
-                        ? 'ml-auto max-w-2xl bg-slate-900 dark:bg-[#1E293B] text-white rounded-xl px-5 py-3.5'
-                        : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl px-5 py-4'
+                        ? 'ml-auto max-w-2xl bg-zinc-900 dark:bg-[#232329] text-white rounded-2xl px-4 py-3'
+                        : 'space-y-3'
                     }
                   >
                     {isUser ? (
@@ -475,46 +837,29 @@ export function WorkspaceView({
                         )}
                       </div>
                     ) : (
-                      <div className="space-y-3.5">
-                        {/* Assistant metadata header (zero pills) */}
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800/80">
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                            <span className="font-display font-semibold text-slate-900 dark:text-slate-100">
+                      <div className="space-y-3">
+                        {/* Quiet Assistant Header */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-display font-semibold text-zinc-900 dark:text-zinc-100">
                               Kova
                             </span>
                             {msg.executionMode && msg.executionMode !== 'standard' && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-medium text-[#1D4ED8] dark:text-[#60A5FA]">
-                                  {msg.executionMode === 'harness' ? 'Harness²' : 'Decision Auto'}
-                                </span>
-                              </>
-                            )}
-                            {msg.thinkingLevel && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>{msg.thinkingLevel.toLowerCase()} depth</span>
-                              </>
+                              <span className="font-medium text-[#1D4ED8] dark:text-[#60A5FA]">
+                                · {msg.executionMode === 'harness' ? 'Harness²' : 'Auto Router'}
+                              </span>
                             )}
                             {msg.durationMs ? (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-mono tabular-nums">
-                                  {(msg.durationMs / 1000).toFixed(1)}s
-                                </span>
-                              </>
-                            ) : null}
-                            {msg.tokenUsage && msg.tokenUsage.totalTokens > 0 ? (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span
-                                  className="font-mono tabular-nums text-slate-600 dark:text-slate-300"
-                                  title={`Input: ${msg.tokenUsage.promptTokens.toLocaleString('en-US')} · Output: ${msg.tokenUsage.outputTokens.toLocaleString('en-US')} · Thinking: ${msg.tokenUsage.thoughtTokens.toLocaleString('en-US')} · Est. ${formatInrAmount(replyCostInr)}`}
-                                >
-                                  {msg.tokenUsage.totalTokens.toLocaleString('en-US')} tok ·{' '}
-                                  {formatInrAmount(replyCostInr)}
-                                </span>
-                              </>
+                              <span
+                                className="font-mono tabular-nums"
+                                title={
+                                  msg.tokenUsage && msg.tokenUsage.totalTokens > 0
+                                    ? `${msg.tokenUsage.totalTokens.toLocaleString('en-US')} tokens · Est. ${formatInrAmount(replyCostInr)}`
+                                    : undefined
+                                }
+                              >
+                                · {(msg.durationMs / 1000).toFixed(1)}s
+                              </span>
                             ) : null}
                           </div>
 
@@ -524,7 +869,7 @@ export function WorkspaceView({
                                 type="button"
                                 aria-expanded={harnessOpen}
                                 onClick={() => toggleHarness(msg.id)}
-                                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] transition-colors cursor-pointer"
+                                className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors cursor-pointer"
                               >
                                 <Layers className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span className="tabular-nums">
@@ -548,10 +893,10 @@ export function WorkspaceView({
                                     [msg.id]: !prev[msg.id],
                                   }))
                                 }
-                                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] transition-colors cursor-pointer"
+                                className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors cursor-pointer"
                               >
                                 <Brain className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>Thought Process</span>
+                                <span>Thoughts</span>
                                 {expandedThoughts[msg.id] ? (
                                   <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
                                 ) : (
@@ -565,12 +910,12 @@ export function WorkspaceView({
                                 type="button"
                                 aria-expanded={tracesOpen}
                                 onClick={() => toggleTrace(msg.id)}
-                                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] transition-colors cursor-pointer"
+                                className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors cursor-pointer"
                               >
                                 <Terminal className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span className="tabular-nums">
                                   {msg.toolTraces.length}{' '}
-                                  {msg.toolTraces.length === 1 ? 'tool step' : 'tool steps'}
+                                  {msg.toolTraces.length === 1 ? 'step' : 'steps'}
                                 </span>
                                 {tracesOpen ? (
                                   <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
@@ -584,51 +929,48 @@ export function WorkspaceView({
 
                         {/* Collapsible Thought Process */}
                         {expandedThoughts[msg.id] && msg.thinkingTrace && (
-                          <div className="rounded-lg bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 px-3.5 py-2.5">
-                            <div className="pl-3 border-l-2 border-[#1D4ED8]/35 dark:border-[#60A5FA]/40 text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-wrap max-h-60 overflow-y-auto">
+                          <div className="rounded-xl bg-zinc-100/80 dark:bg-[#18181C] border border-zinc-200 dark:border-zinc-800 px-3.5 py-2.5">
+                            <div className="pl-3 border-l-2 border-zinc-400/50 dark:border-zinc-600 text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed whitespace-pre-wrap max-h-60 overflow-y-auto">
                               {msg.thinkingTrace}
                             </div>
                           </div>
                         )}
 
-                        {/* Decision Model Router Summary */}
-                        {msg.decisionRouting && (
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
+                        {/* Decision Model Router Summary (only when auto_decision routed) */}
+                        {msg.decisionRouting && msg.executionMode === 'auto_decision' && (
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 rounded-lg bg-zinc-100/80 dark:bg-[#18181C] text-[11px] text-zinc-500 dark:text-zinc-400">
                             <Scale className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
-                            <span className="font-medium text-slate-900 dark:text-slate-100">
-                              Decision Router
-                            </span>
-                            <span className="font-mono text-[11px]">
-                              tier={msg.decisionRouting.complexityTier} · web={msg.decisionRouting.needsWebSearch ? 'on' : 'off'} ({msg.decisionRouting.webSearchProbability}) · harness={msg.decisionRouting.useHarness ? 'yes' : 'no'} · 0 output tok
+                            <span className="font-mono">
+                              Auto routed · {msg.decisionRouting.complexityTier} · web {msg.decisionRouting.needsWebSearch ? 'on' : 'off'}
                             </span>
                           </div>
                         )}
 
                         {/* Harness² Expandable Probe Scorecard */}
                         {harnessOpen && msg.harnessReport && (
-                          <div className="rounded-lg bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 p-3.5 space-y-2.5 text-xs">
-                            <div className="font-semibold text-slate-900 dark:text-slate-100">
-                              Harness² Candidate Probes (Scored by gemini-decision-1)
+                          <div className="rounded-xl bg-zinc-100/80 dark:bg-[#18181C] border border-zinc-200 dark:border-zinc-800 p-3.5 space-y-2.5 text-xs">
+                            <div className="font-semibold text-zinc-900 dark:text-zinc-100">
+                              Harness² Candidate Probes
                             </div>
-                            <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                            <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
                               {msg.harnessReport.candidates.map((cand) => {
                                 const isWinner = cand.id === msg.harnessReport?.winningCandidateId;
                                 return (
                                   <div key={cand.id} className="py-2 first:pt-0 last:pb-0 space-y-1">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
-                                      <span className="font-medium text-slate-900 dark:text-slate-100">
+                                      <span className="font-medium text-zinc-900 dark:text-zinc-100">
                                         {cand.angle}
                                         {isWinner && (
                                           <span className="ml-2 font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
-                                            [Top Probe]
+                                            [Top]
                                           </span>
                                         )}
                                       </span>
-                                      <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                                        score {cand.compositeScore.toFixed(2)} (acc {cand.accuracyScore.toFixed(2)} · comp {cand.completenessScore.toFixed(2)} · act {cand.actionabilityScore.toFixed(2)})
+                                      <span className="font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
+                                        score {cand.compositeScore.toFixed(2)}
                                       </span>
                                     </div>
-                                    <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                                    <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">
                                       {cand.summary}
                                     </p>
                                   </div>
@@ -640,28 +982,26 @@ export function WorkspaceView({
 
                         {/* Expandable Execution Trace */}
                         {tracesOpen && msg.toolTraces && msg.toolTraces.length > 0 && (
-                          <div className="rounded-lg bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800">
+                          <div className="rounded-xl bg-zinc-100/80 dark:bg-[#18181C] border border-zinc-200 dark:border-zinc-800 divide-y divide-zinc-200 dark:divide-zinc-800">
                             {msg.toolTraces.map((step) => (
                               <div key={step.id} className="px-3.5 py-2.5 text-xs">
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="font-mono font-medium text-slate-900 dark:text-slate-100">
+                                  <span className="font-mono font-medium text-zinc-900 dark:text-zinc-100">
                                     {step.toolName}
                                   </span>
-                                  <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                                  <span className="font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                                     {step.status === 'error' ? 'Error' : 'Done'} · {step.durationMs}ms
                                   </span>
                                 </div>
-                                <p className="text-slate-700 dark:text-slate-300 mt-0.5">
-                                  {step.label}
-                                </p>
+                                <p className="text-zinc-700 dark:text-zinc-300 mt-0.5">{step.label}</p>
                                 {step.inputSummary && (
-                                  <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate">
-                                    Input: {step.inputSummary}
+                                  <p className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400 mt-1 truncate">
+                                    {step.inputSummary}
                                   </p>
                                 )}
                                 {step.outputSummary && (
-                                  <p className="font-mono text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
-                                    Output: {step.outputSummary}
+                                  <p className="font-mono text-[11px] text-zinc-600 dark:text-zinc-300 mt-0.5">
+                                    {step.outputSummary}
                                   </p>
                                 )}
                               </div>
@@ -674,13 +1014,13 @@ export function WorkspaceView({
 
                         {/* Harness² Evolution Lesson Proposal */}
                         {msg.harnessReport?.evolutionProposal && (
-                          <div className="p-3.5 rounded-lg bg-[#1D4ED8]/5 dark:bg-[#3B82F6]/10 border border-[#1D4ED8]/25 dark:border-[#3B82F6]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="p-3.5 rounded-xl bg-[#1D4ED8]/5 dark:bg-[#3B82F6]/10 border border-[#1D4ED8]/20 dark:border-[#3B82F6]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div className="min-w-0 space-y-0.5 text-xs">
-                              <div className="font-semibold text-slate-900 dark:text-slate-100">
+                              <div className="font-semibold text-zinc-900 dark:text-zinc-100">
                                 Harness² Lesson ({msg.harnessReport.evolutionProposal.target}):{' '}
                                 {msg.harnessReport.evolutionProposal.title}
                               </div>
-                              <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                              <p className="text-zinc-600 dark:text-zinc-300 leading-relaxed">
                                 {msg.harnessReport.evolutionProposal.rationale}
                               </p>
                             </div>
@@ -693,12 +1033,12 @@ export function WorkspaceView({
                                   setAppliedProposals((prev) => ({ ...prev, [msg.id]: true }));
                                 }
                               }}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-70 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-70 bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-white"
                             >
                               {proposalApplied ? (
                                 <>
                                   <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                                  Saved to Harness
+                                  Saved
                                 </>
                               ) : (
                                 `Apply to ${msg.harnessReport.evolutionProposal.target}`
@@ -709,9 +1049,9 @@ export function WorkspaceView({
 
                         {/* Supervised Mode Approval Gate */}
                         {msg.pendingApprovals && msg.pendingApprovals.length > 0 && (
-                          <div className="p-3.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/80 space-y-2.5 text-xs">
+                          <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/80 space-y-2.5 text-xs">
                             <div className="font-semibold text-amber-900 dark:text-amber-200">
-                              Supervised Approval Checkpoint ({msg.pendingApprovals.length})
+                              Approval Required ({msg.pendingApprovals.length})
                             </div>
                             <div className="space-y-2">
                               {msg.pendingApprovals.map((pending) => {
@@ -722,16 +1062,16 @@ export function WorkspaceView({
                                     className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 first:pt-0 border-t first:border-t-0 border-amber-200/70 dark:border-amber-800/60"
                                   >
                                     <div className="min-w-0 space-y-0.5">
-                                      <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                      <div className="font-mono font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                                         {pending.actionSummary}
                                       </div>
-                                      <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                                      <p className="text-zinc-600 dark:text-zinc-300 leading-relaxed">
                                         {pending.reason}
                                       </p>
                                     </div>
                                     <div className="flex items-center gap-1.5 shrink-0">
                                       {resolution ? (
-                                        <span className="font-mono text-[11px] font-semibold text-slate-600 dark:text-slate-300 capitalize">
+                                        <span className="font-mono text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 capitalize">
                                           {resolution}
                                         </span>
                                       ) : (
@@ -786,11 +1126,11 @@ export function WorkspaceView({
 
                         {/* Linked Artifact Action */}
                         {linkedArtifact && (
-                          <div className="pt-2">
+                          <div className="pt-1">
                             <button
                               type="button"
                               onClick={() => onSelectArtifact(linkedArtifact.id)}
-                              className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-lg bg-slate-50 dark:bg-[#0D1321] border border-slate-200 dark:border-slate-800 hover:border-[#1D4ED8]/50 dark:hover:border-[#3B82F6]/50 text-left transition-colors cursor-pointer"
+                              className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white dark:bg-[#18181C] border border-zinc-200 dark:border-zinc-800 hover:border-zinc-400 dark:hover:border-zinc-600 text-left transition-colors cursor-pointer"
                             >
                               <div className="flex items-center gap-3 min-w-0">
                                 <FileText
@@ -798,16 +1138,16 @@ export function WorkspaceView({
                                   aria-hidden="true"
                                 />
                                 <div className="min-w-0">
-                                  <div className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
+                                  <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
                                     {linkedArtifact.title}
                                   </div>
-                                  <div className="text-xs text-slate-500 dark:text-slate-400 capitalize">
-                                    {linkedArtifact.kind} artifact · Open in Studio
+                                  <div className="text-xs text-zinc-500 dark:text-zinc-400 capitalize">
+                                    {linkedArtifact.kind} artifact · View in Studio
                                   </div>
                                 </div>
                               </div>
                               <ChevronRight
-                                className="w-4 h-4 text-slate-400 shrink-0"
+                                className="w-4 h-4 text-zinc-400 shrink-0"
                                 aria-hidden="true"
                               />
                             </button>
@@ -818,640 +1158,311 @@ export function WorkspaceView({
                         {((msg.citations && msg.citations.length > 0) ||
                           (msg.searchQueries && msg.searchQueries.length > 0) ||
                           (msg.fetchedUrls && msg.fetchedUrls.length > 0)) && (
-                          <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5">
+                          <div className="pt-2.5 border-t border-zinc-200/70 dark:border-zinc-800/70 space-y-2">
                             {msg.searchQueries && msg.searchQueries.length > 0 && (
-                              <div className="space-y-1">
-                                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-                                  <Search className="w-3 h-3" aria-hidden="true" />
-                                  <span>
-                                    {msg.webSearchMode === 'deep'
-                                      ? 'Deep Search Queries Executed'
-                                      : 'Google Search Queries'}
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                <Search className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />
+                                {msg.searchQueries.map((q, idx) => (
+                                  <span
+                                    key={`${q}_${idx}`}
+                                    className="px-2 py-0.5 font-mono rounded bg-zinc-100 dark:bg-[#1B1B20] text-zinc-600 dark:text-zinc-300"
+                                  >
+                                    {q}
                                   </span>
-                                </div>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {msg.searchQueries.map((q, idx) => (
-                                    <span
-                                      key={`${q}_${idx}`}
-                                      className="px-2 py-0.5 text-[11px] font-mono rounded bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
-                                    >
-                                      {q}
-                                    </span>
-                                  ))}
-                                </div>
+                                ))}
                               </div>
                             )}
 
                             {msg.citations && msg.citations.length > 0 && (
-                              <div>
-                                <div className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
-                                  Grounded Sources ({msg.citations.length})
-                                </div>
-                                <ul className="space-y-1">
-                                  {msg.citations.map((cite, idx) => (
-                                    <li key={`${cite.uri}_${idx}`} className="text-xs">
-                                      <a
-                                        href={cite.uri}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="inline-flex items-center gap-1.5 text-[#1D4ED8] dark:text-[#60A5FA] hover:underline break-all"
-                                      >
-                                        <span className="font-mono tabular-nums text-slate-400">
-                                          [{idx + 1}]
-                                        </span>
-                                        <span>{cite.title}</span>
-                                        <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
-                                      </a>
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
+                              <ul className="space-y-1">
+                                {msg.citations.map((cite, idx) => (
+                                  <li key={`${cite.uri}_${idx}`} className="text-xs">
+                                    <a
+                                      href={cite.uri}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1.5 text-[#1D4ED8] dark:text-[#60A5FA] hover:underline break-all"
+                                    >
+                                      <span className="font-mono tabular-nums text-zinc-400">
+                                        [{idx + 1}]
+                                      </span>
+                                      <span>{cite.title}</span>
+                                      <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                    </a>
+                                  </li>
+                                ))}
+                              </ul>
                             )}
 
                             {msg.fetchedUrls && msg.fetchedUrls.length > 0 && (
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                                <span className="font-medium">Inspected URL Context: </span>
-                                <span className="font-mono break-all">
-                                  {msg.fetchedUrls.join(' · ')}
-                                </span>
+                              <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono break-all">
+                                Read: {msg.fetchedUrls.join(' · ')}
                               </div>
                             )}
-                          </div>
-                        )}
-                        {/* Per-Reply Token & Spend Consumption Breakdown */}
-                        {msg.tokenUsage && msg.tokenUsage.totalTokens > 0 && (
-                          <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                            <span>
-                              Reply usage: {msg.tokenUsage.promptTokens.toLocaleString('en-IN')} in ·{' '}
-                              {msg.tokenUsage.outputTokens.toLocaleString('en-IN')} out
-                              {msg.tokenUsage.thoughtTokens > 0
-                                ? ` · ${msg.tokenUsage.thoughtTokens.toLocaleString('en-IN')} think`
-                                : ''}{' '}
-                              = {msg.tokenUsage.totalTokens.toLocaleString('en-IN')} tok
-                            </span>
-                            <span className="font-semibold text-slate-700 dark:text-slate-200">
-                              Est. {formatInrAmount(replyCostInr)}
-                            </span>
                           </div>
                         )}
                       </div>
                     )}
                   </article>
                 );
-              })
-            )}
+              })}
 
-            {/* Live Running / Thinking / Building State */}
-            {isRunning && (() => {
-              const fallbackPhase =
-                llmConfig.engine === 'local_llm'
-                  ? elapsedSec >= 4
-                    ? `Loading ${llmConfig.model} into RAM/VRAM & reading prompt — stays warm 30m once loaded…`
-                    : `Sending prompt to local ${llmConfig.model}…`
-                  : executionMode === 'harness'
-                    ? 'Running Harness² Propose → Probe → Decision Score → Compose…'
-                    : executionMode === 'auto_decision'
-                      ? 'Routing with Decision Model (0 output tokens)…'
-                      : `Kova is reasoning and executing tools (${thinkingLevel.toLowerCase()} depth)…`;
+              {/* Live Running / Thinking / Building State */}
+              {isRunning && (() => {
+                const fallbackPhase =
+                  llmConfig.engine === 'local_llm'
+                    ? elapsedSec >= 4
+                      ? `Loading ${llmConfig.model}…`
+                      : `Sending to ${llmConfig.model}…`
+                    : executionMode === 'harness'
+                      ? 'Running Harness²…'
+                      : executionMode === 'auto_decision'
+                        ? 'Routing mission…'
+                        : `Thinking (${thinkingLevel.toLowerCase()})…`;
 
-              const activeCardState: LiveActivityState =
-                liveActivity ??
-                createInitialLiveActivity(
-                  fallbackPhase,
-                  streamingReply?.model,
-                  streamingReply?.startedAt ?? Date.now(),
-                );
+                const activeCardState: LiveActivityState =
+                  liveActivity ??
+                  createInitialLiveActivity(
+                    fallbackPhase,
+                    streamingReply?.model,
+                    streamingReply?.startedAt ?? Date.now(),
+                  );
 
-              return (
-                <LiveThinkingCard
-                  activity={activeCardState}
-                  fallbackPhase={fallbackPhase}
-                  onStop={onStopMission}
-                  footer={
-                    !activeCardState.streamedText &&
-                    llmConfig.engine === 'local_llm' &&
-                    elapsedSec >= 8 ? (
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
-                        <span>
-                          Tip: 7B+ models run slower on laptop CPUs. For 3× faster local replies, pull{' '}
-                          <span className="font-mono text-slate-700 dark:text-slate-200">
-                            qwen2.5-coder:1.5b
-                          </span>{' '}
-                          (1 GB) or switch to Gemini 4 Cloud.
-                        </span>
-                        {onSwitchToCloud && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onStopMission?.();
-                              onSwitchToCloud();
-                            }}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-[#60A5FA] font-semibold hover:bg-[#1D4ED8]/20 cursor-pointer"
-                          >
-                            <Cloud className="w-3 h-3" aria-hidden="true" />
-                            Use Cloud Instead
-                          </button>
-                        )}
-                      </div>
-                    ) : undefined
-                  }
-                />
-              );
-            })()}
-
-            {/* Error State */}
-            {error && (
-              <div
-                role="alert"
-                className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl px-4 py-3.5 text-sm text-red-800 dark:text-red-200 overflow-hidden space-y-3"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                    <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
-                    <p className="min-w-0 break-words leading-relaxed">{error}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onClearError}
-                    aria-label="Dismiss error"
-                    className="p-1 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 rounded cursor-pointer shrink-0"
-                  >
-                    <X className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                </div>
-
-                {(llmConfig.engine === 'local_llm' ||
-                  /ollama|127\.0\.0\.1|localhost|could not reach|cors|404/i.test(error)) && (() => {
-                  const isMissingModelError =
-                    /404|not downloaded|not installed|no models|model.*not found/i.test(error);
-                  const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user');
-                  const quickPullModel = 'qwen2.5-coder:3b';
-
-                  const handleInlinePullStarterModel = async () => {
-                    if (inlinePulling) return;
-                    setInlinePulling(true);
-                    setInlinePullError(null);
-                    setInlinePullProgress({ status: `Downloading ${quickPullModel} into Ollama…` });
-                    const res = await pullOllamaModel({
-                      baseUrl: llmConfig.baseUrl,
-                      model: quickPullModel,
-                      authToken: getLocalAuthToken(),
-                      onProgress: (p) => setInlinePullProgress(p),
-                    });
-                    setInlinePulling(false);
-                    if (res.ok) {
-                      setInlinePullProgress({ status: `Ready: ${quickPullModel}`, percent: 100 });
-                      saveLlmRuntimeConfig({
-                        ...llmConfig,
-                        model: quickPullModel,
-                        lastConnectedAt: new Date().toISOString(),
-                      });
-                      onClearError();
-                      if (lastUserMsg) {
-                        void onSendPrompt({
-                          prompt: lastUserMsg.content,
-                          thinkingLevel,
-                          enableWebSearch: webSearchMode !== 'off',
-                          webSearchMode,
-                          executionMode,
-                        });
-                      }
-                    } else {
-                      setInlinePullProgress(null);
-                      setInlinePullError(res.message);
-                    }
-                  };
-
-                  return (
-                    <div className="space-y-2.5 pl-6">
-                      {inlinePullProgress && (
-                        <div className="rounded-lg bg-white/80 dark:bg-[#0B0F19] border border-red-200 dark:border-red-900/70 px-3 py-2 space-y-1.5 text-xs text-slate-800 dark:text-slate-200">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 font-medium truncate">
-                              {inlinePulling && (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1D4ED8]" aria-hidden="true" />
-                              )}
-                              {inlinePullProgress.status}
-                            </span>
-                            {typeof inlinePullProgress.percent === 'number' && (
-                              <span className="font-mono font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
-                                {inlinePullProgress.percent}%
-                              </span>
-                            )}
-                          </div>
-                          {typeof inlinePullProgress.percent === 'number' && (
-                            <progress
-                              max={100}
-                              value={inlinePullProgress.percent}
-                              aria-label="Model download progress"
-                              className="block h-1.5 w-full overflow-hidden rounded-full accent-[#1D4ED8] [&::-webkit-progress-bar]:bg-slate-200 dark:[&::-webkit-progress-bar]:bg-slate-800 [&::-webkit-progress-value]:bg-[#1D4ED8] [&::-moz-progress-bar]:bg-[#1D4ED8]"
-                            />
+                return (
+                  <LiveThinkingCard
+                    activity={activeCardState}
+                    fallbackPhase={fallbackPhase}
+                    onStop={onStopMission}
+                    footer={
+                      !activeCardState.streamedText &&
+                      llmConfig.engine === 'local_llm' &&
+                      elapsedSec >= 8 ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800 text-[11px] text-zinc-500 dark:text-zinc-400">
+                          <span>
+                            Slow local response? Try <span className="font-mono">qwen2.5-coder:1.5b</span> or Cloud.
+                          </span>
+                          {onSwitchToCloud && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onStopMission?.();
+                                onSwitchToCloud();
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-[#60A5FA] font-medium hover:bg-[#1D4ED8]/20 cursor-pointer"
+                            >
+                              <Cloud className="w-3 h-3" aria-hidden="true" />
+                              Use Cloud
+                            </button>
                           )}
                         </div>
-                      )}
+                      ) : undefined
+                    }
+                  />
+                );
+              })()}
 
-                      {inlinePullError && (
-                        <p className="text-xs text-red-700 dark:text-red-300">{inlinePullError}</p>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        {/local network access|loopback/i.test(error) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onClearError();
-                              if (lastUserMsg) {
-                                void onSendPrompt({
-                                  prompt: lastUserMsg.content,
-                                  thinkingLevel,
-                                  enableWebSearch: webSearchMode !== 'off',
-                                  webSearchMode,
-                                  executionMode,
-                                });
-                              } else {
-                                onOpenModelHub();
-                              }
-                            }}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
-                          >
-                            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                            Allow Local Network &amp; Retry
-                          </button>
-                        )}
-                        {isMissingModelError && llmConfig.provider === 'ollama' && (
-                          <button
-                            type="button"
-                            disabled={inlinePulling}
-                            onClick={() => void handleInlinePullStarterModel()}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white cursor-pointer"
-                          >
-                            {inlinePulling ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                            ) : (
-                              <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                            )}
-                            {inlinePulling
-                              ? `Pulling ${quickPullModel}…`
-                              : `Pull ${quickPullModel} (1.9 GB) & Retry`}
-                          </button>
-                        )}
-
-                        {onSwitchToCloud && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onSwitchToCloud();
-                              if (lastUserMsg) {
-                                void onSendPrompt({
-                                  prompt: lastUserMsg.content,
-                                  thinkingLevel,
-                                  enableWebSearch: webSearchMode !== 'off',
-                                  webSearchMode,
-                                  executionMode,
-                                });
-                              }
-                            }}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white cursor-pointer"
-                          >
-                            <Cloud className="w-3.5 h-3.5" aria-hidden="true" />
-                            Switch to Gemini 4 Cloud &amp; Retry
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={onOpenModelHub}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-[#0B0F19] text-red-900 dark:text-red-200 hover:bg-red-100/70 dark:hover:bg-red-950/60 cursor-pointer"
-                        >
-                          <Cpu className="w-3.5 h-3.5" aria-hidden="true" />
-                          Open Model Engine
-                        </button>
-
-                        {!isMissingModelError && llmConfig.provider === 'ollama' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const content = buildWindowsFixOllamaCorsCmd();
-                              const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-                              const url = URL.createObjectURL(blob);
-                              const link = document.createElement('a');
-                              link.href = url;
-                              link.download = 'Fix-Ollama-For-Kova.cmd';
-                              document.body.appendChild(link);
-                              link.click();
-                              link.remove();
-                              setTimeout(() => URL.revokeObjectURL(url), 1000);
-                            }}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-[#0B0F19] text-red-900 dark:text-red-200 hover:bg-red-100/70 dark:hover:bg-red-950/60 cursor-pointer"
-                          >
-                            <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
-                            Download Fix-Ollama-For-Kova.cmd
-                          </button>
-                        )}
-
-                        {lastUserMsg && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onClearError();
-                              void onSendPrompt({
-                                prompt: lastUserMsg.content,
-                                thinkingLevel,
-                                enableWebSearch: webSearchMode !== 'off',
-                                webSearchMode,
-                                executionMode,
-                              });
-                            }}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg text-red-800 dark:text-red-200 hover:bg-red-100 dark:hover:bg-red-900/50 cursor-pointer"
-                          >
-                            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                            Retry Local LLM
-                          </button>
-                        )}
-                      </div>
+              {/* Error State */}
+              {error && (
+                <div
+                  role="alert"
+                  className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl px-4 py-3.5 text-sm text-red-800 dark:text-red-200 overflow-hidden space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                      <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+                      <p className="min-w-0 break-words leading-relaxed">{error}</p>
                     </div>
-                  );
-                })()}
-              </div>
-            )}
-
-            <div ref={threadEndRef} />
-          </div>
-        </div>
-
-        {/* Mission Composer */}
-        <div className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] px-4 sm:px-6 py-4">
-          <form onSubmit={handleSubmit} className="max-w-3xl mx-auto">
-            {validationError && (
-              <p role="alert" className="text-xs text-red-600 dark:text-red-400 mb-2">
-                {validationError}
-              </p>
-            )}
-            {showUrlBar && (
-              <div className="mb-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0B0F19] space-y-2">
-                <div className="flex items-center gap-2">
-                  <input
-                    type="url"
-                    aria-label="Attach reference URL for URL Context"
-                    value={urlInput}
-                    onChange={(e) => {
-                      setUrlInput(e.target.value);
-                      if (urlError) setUrlError(null);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddReferenceUrl();
-                      }
-                    }}
-                    placeholder="Paste https:// docs, paper, or article URL for Kova to read directly…"
-                    className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddReferenceUrl}
-                    className="px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer whitespace-nowrap"
-                  >
-                    Attach URL
-                  </button>
-                </div>
-                {urlError && (
-                  <p role="alert" className="text-xs text-red-600 dark:text-red-400">
-                    {urlError}
-                  </p>
-                )}
-                {referenceUrls.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {referenceUrls.map((u) => (
-                      <span
-                        key={u}
-                        className="inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-mono rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 max-w-full"
-                      >
-                        <span className="truncate max-w-[260px]">{u}</span>
-                        <button
-                          type="button"
-                          aria-label={`Remove reference URL ${u}`}
-                          onClick={() => setReferenceUrls((prev) => prev.filter((item) => item !== u))}
-                          className="text-slate-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
-                        >
-                          <X className="w-3 h-3" aria-hidden="true" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div
-              onDragOver={(e) => {
-                if (e.dataTransfer?.types?.includes('Files')) {
-                  e.preventDefault();
-                  setIsComposerDragOver(true);
-                }
-              }}
-              onDragLeave={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                  setIsComposerDragOver(false);
-                }
-              }}
-              onDrop={(e) => {
-                const files = e.dataTransfer?.files;
-                setIsComposerDragOver(false);
-                if (files && files.length > 0) {
-                  e.preventDefault();
-                  void handleAddFiles(files);
-                }
-              }}
-              className={`rounded-xl border transition-colors ${
-                isComposerDragOver
-                  ? 'border-[#1D4ED8] bg-[#1D4ED8]/5 dark:bg-[#1D4ED8]/10'
-                  : 'border-slate-300 dark:border-slate-700 bg-[#F8F9FA] dark:bg-[#0B0F19] focus-within:border-[#1D4ED8] dark:focus-within:border-[#3B82F6]'
-              }`}
-            >
-              <ComposerAttachmentList
-                attachments={attachments}
-                onRemove={(id) => setAttachments((prev) => prev.filter((item) => item.id !== id))}
-              />
-              <textarea
-                aria-label="Mission prompt"
-                value={prompt}
-                onChange={(e) => {
-                  setPrompt(e.target.value);
-                  if (validationError) setValidationError(null);
-                }}
-                onPaste={handleComposerPaste}
-                onKeyDown={handleKeyDown}
-                rows={3}
-                placeholder="Assign a mission to Kova — upload files or images (+), attach URLs, solve STEM problems, or run Harness²…"
-                className="w-full bg-transparent px-4 pt-3.5 pb-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 resize-none focus:outline-none"
-              />
-
-              <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-2.5 pt-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <ChatAttachmentTrigger
-                    attachmentsCount={attachments.length}
-                    disabled={isRunning}
-                    onAddAttachments={handleAddFiles}
-                    onCaptureAttachment={handleCaptureAttachment}
-                    onError={(msg) => setValidationError(msg)}
-                  />
-
-                  {/* Execution Strategy Mode */}
-                  <div
-                    role="group"
-                    aria-label="Execution mode"
-                    className="inline-flex items-center p-0.5 bg-slate-200/70 dark:bg-slate-800 rounded-lg"
-                  >
-                    {EXECUTION_MODE_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        title={opt.hint}
-                        onClick={() => setExecutionMode(opt.value)}
-                        className={`px-2 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                          executionMode === opt.value
-                            ? 'bg-white dark:bg-slate-900 text-[#1D4ED8] dark:text-[#60A5FA] shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Reasoning depth segmented buttons */}
-                  <div
-                    role="group"
-                    aria-label="Reasoning depth"
-                    className="inline-flex items-center p-0.5 bg-slate-200/70 dark:bg-slate-800 rounded-lg"
-                  >
-                    {DEPTH_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => setThinkingLevel(opt.value)}
-                        className={`px-2 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                          thinkingLevel === opt.value
-                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* 3-Tier Web Search Selector: Off | Live | Deep */}
-                  <div
-                    role="group"
-                    aria-label="Web search mode"
-                    className="inline-flex items-center p-0.5 bg-slate-200/70 dark:bg-slate-800 rounded-lg"
-                  >
-                    <Globe className="w-3.5 h-3.5 mx-1.5 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
-                    {WEB_SEARCH_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        title={opt.hint}
-                        aria-pressed={webSearchMode === opt.value}
-                        onClick={() => setWebSearchMode(opt.value)}
-                        className={`px-2 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                          webSearchMode === opt.value
-                            ? 'bg-white dark:bg-slate-900 text-[#1D4ED8] dark:text-[#60A5FA] shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* URL Context Bar Toggle */}
-                  <button
-                    type="button"
-                    aria-expanded={showUrlBar}
-                    onClick={() => setShowUrlBar((v) => !v)}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      showUrlBar || referenceUrls.length > 0
-                        ? 'border-[#1D4ED8]/40 bg-[#1D4ED8]/10 text-[#1D4ED8] dark:border-[#3B82F6]/50 dark:bg-[#3B82F6]/15 dark:text-[#93C5FD]'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    URLs{referenceUrls.length > 0 ? ` (${referenceUrls.length})` : ''}
-                  </button>
-
-                  {/* Model / Local LLM Switcher */}
-                  <button
-                    type="button"
-                    onClick={onOpenModelHub}
-                    title="Switch between Gemini Cloud and Local LLMs (Ollama, LM Studio, vLLM, llama.cpp)"
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      llmConfig.engine === 'local_llm'
-                        ? localLlmStatus === 'offline' || localLlmStatus === 'no_models'
-                          ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
-                          : 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    <Cpu className="w-3.5 h-3.5" aria-hidden="true" />
-                    {llmConfig.engine === 'local_llm' && localLlmStatus === 'no_models'
-                      ? `${llmConfig.provider === 'ollama' ? 'Ollama' : 'Local'} · Pull a model`
-                      : formatActiveModelBadge(llmConfig)}
-                    {llmConfig.engine === 'local_llm' && localLlmStatus === 'offline' ? ' · Offline' : ''}
-                  </button>
-
-                  {/* /compact Context Compaction Button */}
-                  {messages.length >= 2 && (
                     <button
                       type="button"
-                      disabled={isRunning}
-                      onClick={() => void onCompactSession()}
-                      title="Run /compact to compress older messages into a lossless Working Memory Checkpoint"
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] hover:border-[#1D4ED8]/40 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      onClick={onClearError}
+                      aria-label="Dismiss error"
+                      className="p-1 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 rounded cursor-pointer shrink-0"
                     >
-                      <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      /compact
+                      <X className="w-4 h-4" aria-hidden="true" />
                     </button>
-                  )}
-                </div>
+                  </div>
 
-                {isRunning && onStopMission ? (
-                  <button
-                    type="button"
-                    onClick={onStopMission}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <Square className="w-3 h-3 fill-current" aria-hidden="true" />
-                    Stop{elapsedSec > 0 ? ` (${elapsedSec}s)` : ''}
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={isRunning}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    {isRunning ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                        Running
-                      </>
-                    ) : (
-                      <>
-                        Run Mission
-                        <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
-                      </>
-                    )}
-                  </button>
-                )}
-              </div>
+                  {(llmConfig.engine === 'local_llm' ||
+                    /ollama|127\.0\.0\.1|localhost|could not reach|cors|404/i.test(error)) && (() => {
+                    const isMissingModelError =
+                      /404|not downloaded|not installed|no models|model.*not found/i.test(error);
+                    const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user');
+                    const quickPullModel = 'qwen2.5-coder:3b';
+
+                    const handleInlinePullStarterModel = async () => {
+                      if (inlinePulling) return;
+                      setInlinePulling(true);
+                      setInlinePullError(null);
+                      setInlinePullProgress({ status: `Downloading ${quickPullModel}…` });
+                      const res = await pullOllamaModel({
+                        baseUrl: llmConfig.baseUrl,
+                        model: quickPullModel,
+                        authToken: getLocalAuthToken(),
+                        onProgress: (p) => setInlinePullProgress(p),
+                      });
+                      setInlinePulling(false);
+                      if (res.ok) {
+                        setInlinePullProgress({ status: `Ready: ${quickPullModel}`, percent: 100 });
+                        saveLlmRuntimeConfig({
+                          ...llmConfig,
+                          model: quickPullModel,
+                          lastConnectedAt: new Date().toISOString(),
+                        });
+                        onClearError();
+                        if (lastUserMsg) {
+                          void onSendPrompt({
+                            prompt: lastUserMsg.content,
+                            thinkingLevel,
+                            enableWebSearch: webSearchMode !== 'off',
+                            webSearchMode,
+                            executionMode,
+                          });
+                        }
+                      } else {
+                        setInlinePullProgress(null);
+                        setInlinePullError(res.message);
+                      }
+                    };
+
+                    return (
+                      <div className="space-y-2.5 pl-6">
+                        {inlinePullProgress && (
+                          <div className="rounded-lg bg-white/80 dark:bg-[#111114] border border-red-200 dark:border-red-900/70 px-3 py-2 space-y-1.5 text-xs text-zinc-800 dark:text-zinc-200">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 font-medium truncate">
+                                {inlinePulling && (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1D4ED8]" aria-hidden="true" />
+                                )}
+                                {inlinePullProgress.status}
+                              </span>
+                              {typeof inlinePullProgress.percent === 'number' && (
+                                <span className="font-mono font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
+                                  {inlinePullProgress.percent}%
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {inlinePullError && (
+                          <p className="text-xs text-red-700 dark:text-red-300">{inlinePullError}</p>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {/local network access|loopback/i.test(error) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onClearError();
+                                if (lastUserMsg) {
+                                  void onSendPrompt({
+                                    prompt: lastUserMsg.content,
+                                    thinkingLevel,
+                                    enableWebSearch: webSearchMode !== 'off',
+                                    webSearchMode,
+                                    executionMode,
+                                  });
+                                } else {
+                                  onOpenModelHub();
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                              Allow Local Network &amp; Retry
+                            </button>
+                          )}
+                          {isMissingModelError && llmConfig.provider === 'ollama' && (
+                            <button
+                              type="button"
+                              disabled={inlinePulling}
+                              onClick={() => void handleInlinePullStarterModel()}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white cursor-pointer"
+                            >
+                              {inlinePulling ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                              ) : (
+                                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                              )}
+                              {inlinePulling
+                                ? `Pulling ${quickPullModel}…`
+                                : `Pull ${quickPullModel} & Retry`}
+                            </button>
+                          )}
+
+                          {onSwitchToCloud && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSwitchToCloud();
+                                if (lastUserMsg) {
+                                  void onSendPrompt({
+                                    prompt: lastUserMsg.content,
+                                    thinkingLevel,
+                                    enableWebSearch: webSearchMode !== 'off',
+                                    webSearchMode,
+                                    executionMode,
+                                  });
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white cursor-pointer"
+                            >
+                              <Cloud className="w-3.5 h-3.5" aria-hidden="true" />
+                              Use Cloud &amp; Retry
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={onOpenModelHub}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-[#111114] text-red-900 dark:text-red-200 hover:bg-red-100/70 dark:hover:bg-red-950/60 cursor-pointer"
+                          >
+                            <Cpu className="w-3.5 h-3.5" aria-hidden="true" />
+                            Model Settings
+                          </button>
+
+                          {!isMissingModelError && llmConfig.provider === 'ollama' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const content = buildWindowsFixOllamaCorsCmd();
+                                const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+                                const url = URL.createObjectURL(blob);
+                                const link = document.createElement('a');
+                                link.href = url;
+                                link.download = 'Fix-Ollama-For-Kova.cmd';
+                                document.body.appendChild(link);
+                                link.click();
+                                link.remove();
+                                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-[#111114] text-red-900 dark:text-red-200 hover:bg-red-100/70 dark:hover:bg-red-950/60 cursor-pointer"
+                            >
+                              <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
+                              Fix-Ollama.cmd
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+
+              <div ref={threadEndRef} />
             </div>
-          </form>
+          )}
         </div>
+
+        {/* Bottom Docked Composer (only when conversation is active or running/error) */}
+        {!isEmptySession && (
+          <div className="px-4 sm:px-6 pb-4 pt-2 bg-[#FAFAFA] dark:bg-[#111114]">
+            {composerBox(false)}
+          </div>
+        )}
       </div>
 
-      {/* Split-Pane Artifact Studio */}
+      {/* Split-Pane Artifact Studio (only mounted when explicitly opened or generated) */}
       {showStudio && (
         <div
           className={`hidden xl:flex shrink-0 h-full min-h-0 min-w-[340px] transition-all duration-150 ${
@@ -1472,7 +1483,7 @@ export function WorkspaceView({
 
       {/* Compact Artifact Overlay on Smaller Viewports */}
       {showStudio && (
-        <div className="xl:hidden fixed inset-0 z-40 bg-black/40 flex justify-end">
+        <div className="xl:hidden fixed inset-0 z-40 bg-black/50 flex justify-end">
           <div className="w-full max-w-xl h-full">
             <ArtifactStudio
               artifacts={artifacts}

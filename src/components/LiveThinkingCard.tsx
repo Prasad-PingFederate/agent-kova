@@ -102,7 +102,7 @@ export function LiveThinkingCard({
       role="status"
       aria-live="polite"
       data-testid="live-thinking-card"
-      className={`bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs ${
+      className={`bg-white dark:bg-[#18181C] border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-xs ${
         compact ? 'p-3 space-y-2.5' : 'px-5 py-4 space-y-3'
       }`}
     >
@@ -115,10 +115,10 @@ export function LiveThinkingCard({
           />
           <div className="min-w-0">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+              <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                 {activePhase}
               </span>
-              <span className="text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-500 shrink-0">
+              <span className="text-[11px] font-mono tabular-nums text-zinc-400 dark:text-zinc-500 shrink-0">
                 {elapsedSec}s
               </span>
               {activity.tokensPerSec ? (
@@ -128,7 +128,7 @@ export function LiveThinkingCard({
               ) : null}
             </div>
             {activity.model ? (
-              <div className="text-[11px] font-mono text-slate-400 dark:text-slate-500 truncate">
+              <div className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500 truncate">
                 {activity.model}
               </div>
             ) : null}
@@ -139,7 +139,7 @@ export function LiveThinkingCard({
           <button
             type="button"
             onClick={onStop}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-700 dark:hover:text-red-300 hover:border-red-300 dark:hover:border-red-800 shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-700 dark:hover:text-red-300 hover:border-red-300 dark:hover:border-red-800 shrink-0 cursor-pointer"
           >
             <Square className="w-3 h-3 fill-current" aria-hidden="true" />
             Stop
@@ -149,29 +149,29 @@ export function LiveThinkingCard({
 
       {/* Live Thinking / Reasoning Section */}
       {hasThinking && (
-        <div className="rounded-lg bg-slate-50 dark:bg-[#0B0F19] border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+        <div className="rounded-xl bg-zinc-50 dark:bg-[#121216] border border-zinc-200/80 dark:border-zinc-800 overflow-hidden">
           <button
             type="button"
             aria-expanded={thinkingOpen}
             onClick={() => setThinkingOpen((v) => !v)}
-            className="w-full flex items-center justify-between gap-2 px-3 py-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100/70 dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
           >
             <span className="inline-flex items-center gap-1.5">
               <Brain className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
               <span>Thinking</span>
-              <span className="font-normal text-slate-400 dark:text-slate-500">
+              <span className="font-normal text-zinc-400 dark:text-zinc-500">
                 (live reasoning)
               </span>
             </span>
             {thinkingOpen ? (
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+              <ChevronDown className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
             ) : (
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+              <ChevronRight className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
             )}
           </button>
           {thinkingOpen && (
             <div className="px-3 pb-2.5 pt-0.5 max-h-44 overflow-y-auto">
-              <div className="pl-3 border-l-2 border-[#1D4ED8]/35 dark:border-[#60A5FA]/40 text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-wrap font-sans">
+              <div className="pl-3 border-l-2 border-zinc-400/40 dark:border-zinc-600 text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed whitespace-pre-wrap font-sans">
                 {activity.thinkingText}
               </div>
             </div>
@@ -181,12 +181,12 @@ export function LiveThinkingCard({
 
       {/* Live "What It Is Building" Progress & File Mutations */}
       {(hasSteps || hasFiles) && (
-        <div className="rounded-lg bg-slate-50 dark:bg-[#0B0F19] border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+        <div className="rounded-xl bg-zinc-50 dark:bg-[#121216] border border-zinc-200/80 dark:border-zinc-800 overflow-hidden">
           <button
             type="button"
             aria-expanded={stepsOpen}
             onClick={() => setStepsOpen((v) => !v)}
-            className="w-full flex items-center justify-between gap-2 px-3 py-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100/70 dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
           >
             <span className="inline-flex items-center gap-1.5">
               <Hammer className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />

@@ -89,6 +89,16 @@ export interface KovaExecutionCycle {
 
   const sessions: AgentSession[] = [
     {
+      id: 'sess_new_home',
+      title: 'New Mission',
+      summary: 'Ready for a new mission.',
+      channel: 'web',
+      status: 'active',
+      messageCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
       id: 'sess_kova_blueprint',
       title: 'Kova Architecture & Competitive Positioning',
       summary: 'Benchmarked Hermes, OpenClaw, and Muse and authored Kova’s architectural differentiation blueprint.',
@@ -101,6 +111,7 @@ export interface KovaExecutionCycle {
   ];
 
   const messagesBySession: Record<string, AgentMessage[]> = {
+    sess_new_home: [],
     sess_kova_blueprint: [
       {
         id: 'msg_seed_01',
@@ -321,17 +332,17 @@ export const STARTER_MISSIONS = [
       'Search the web for the latest capabilities of Hermes Agent, OpenClaw, and Muse, then write a crisp competitive teardown and 5 high-impact features Kova should ship next as an artifact.',
   },
   {
-    label: 'Compute Token Economics',
+    label: 'Token Economics',
     prompt:
       'Use sandbox_compute to model monthly API costs for 25,000 Kova agent sessions averaging 5 tool turns (12,000 input tokens and 3,500 output tokens per session) at $0.25/1M input and $1.25/1M output, plus a 3x scale scenario. Publish a financial table artifact.',
   },
   {
-    label: 'Forge a Reusable Skill',
+    label: 'Forge a Skill',
     prompt:
       'Create a new reusable skill in my Skills Registry called "PR Security & Performance Reviewer" with concrete checklist instructions for auditing React + Express pull requests, and save a summary memory of our review standard.',
   },
   {
-    label: 'Schedule Morning Radar',
+    label: 'Morning Radar',
     prompt:
       'Create a daily morning heartbeat automation called "AI Infrastructure Briefing" that tracks model releases and agent frameworks, and summarize how Kova will execute it.',
   },

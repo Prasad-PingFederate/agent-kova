@@ -108,9 +108,7 @@ export function useKovaWorkspace() {
   const [activeSessionId, setActiveSessionId] = useState<string>(
     () => loadLocalWorkspace().sessions[0]?.id ?? 'sess_kova_blueprint',
   );
-  const [activeArtifactId, setActiveArtifactId] = useState<string | null>(
-    () => loadLocalWorkspace().artifacts[0]?.id ?? null,
-  );
+  const [activeArtifactId, setActiveArtifactId] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(() =>
     getGoogleAccessToken(),
@@ -197,7 +195,7 @@ export function useKovaWorkspace() {
           };
           setWorkspace(hydrated);
           setActiveSessionId(hydrated.sessions[0]?.id ?? fallback.sessions[0].id);
-          setActiveArtifactId(hydrated.artifacts[0]?.id ?? null);
+          setActiveArtifactId(null);
         } else {
           // First-time cloud sync: seed the user's current workspace to Firestore once
           const initial = workspace;

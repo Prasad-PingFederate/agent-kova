@@ -2046,11 +2046,11 @@ export function SalesAgentView({
       {/* Right Main Revenue Workspace */}
       <section className="flex-1 min-w-0 min-h-0 flex flex-col">
         {/* Clean Workspace Toolbar */}
-        <div className="px-4 sm:px-5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="px-4 sm:px-5 py-2.5 border-b border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B] flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div
             role="tablist"
             aria-label="Sales Agent views"
-            className="flex items-center gap-0.5 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg overflow-x-auto max-w-full"
+            className="flex flex-wrap items-center gap-1 p-1 bg-zinc-100 dark:bg-white/[0.05] rounded-lg max-w-full"
           >
             {(
               [
@@ -2083,8 +2083,8 @@ export function SalesAgentView({
                   onClick={() => setActiveTab(tab.id)}
                   className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      ? 'bg-white dark:bg-[#222229] text-zinc-900 dark:text-zinc-100 shadow-xs'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
                   }`}
                 >
                   {tab.label}

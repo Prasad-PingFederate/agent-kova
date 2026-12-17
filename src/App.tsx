@@ -18,7 +18,10 @@ import {
   MessageSquare,
   Monitor,
   Moon,
+  MoreHorizontal,
   Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Scale,
   ShieldCheck,
@@ -55,12 +58,14 @@ import { useKovaWorkspace } from './hooks/useKovaWorkspace';
 import { usePWAInstall, useServerHealthStatus } from './hooks/usePWAInstall';
 import { buildWorkspaceExportBundle } from './lib/agentEngine';
 import { getLocalAuthToken, loadLlmRuntimeConfig, saveLlmRuntimeConfig } from './lib/llmConfigStore';
-import { formatActiveModelBadge, selectBestInstalledModel } from './lib/localLlm';
+import { selectBestInstalledModel } from './lib/localLlm';
 import { discoverLocalModels, warmUpOllamaModel } from './lib/localLlmClient';
+import { formatCompactModelChip } from './lib/workspaceControls';
 import type { AgentArtifact, LlmRuntimeConfig, WorkspaceView as ActiveView } from './lib/types';
 
 const EMBLEM_SRC = '/src/assets/images/agent_kova_logo_1796987745146.jpg';
 const THEME_STORAGE_KEY = 'kova_theme_v1';
+const SIDEBAR_COLLAPSED_KEY = 'kova_sidebar_collapsed_v1';
 const APP_MODULE_VIEWS: ActiveView[] = ['minis', 'monitor', 'creative', 'decisions'];
 
 function KovaAppShell() {
@@ -116,6 +121,11 @@ function KovaAppShell() {
   const [activeView, setActiveView] = useState<ActiveView>('workspace');
   const [appsDrawerOpen, setAppsDrawerOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true';
+  });
+  const [resourcesOpen, setResourcesOpen] = useState(false);
   const [emblemFailed, setEmblemFailed] = useState(false);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -140,6 +150,7 @@ function KovaAppShell() {
   const [codeImportedArtifact, setCodeImportedArtifact] = useState<AgentArtifact | null>(null);
   const [selectedCodeProjectId, setSelectedCodeProjectId] = useState<string | null>(null);
   const lastNonTerminalViewRef = useRef<ActiveView>('workspace');
+  const resourcesRef = useRef<HTMLDivElement>(null);
 
   // Global Ctrl+` shortcut to toggle the integrated Terminal
   useEffect(() => {
@@ -164,6 +175,30 @@ function KovaAppShell() {
       setAppsDrawerOpen(true);
     }
   }, [activeView]);
+
+  useEffect(() => {
+    if (!resourcesOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (resourcesRef.current && !resourcesRef.current.contains(e.target as Node)) {
+        setResourcesOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setResourcesOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [resourcesOpen]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, sidebarCollapsed ? 'true' : 'false');
+    }
+  }, [sidebarCollapsed]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -316,22 +351,28 @@ function KovaAppShell() {
     });
   };
 
-  const coreNavItems: Array<{
+  const studioNavItems: Array<{
     id: ActiveView;
     label: string;
     icon: typeof MessageSquare;
-    count?: number;
   }> = [
-    { id: 'workspace', label: 'Workspace', icon: MessageSquare, count: workspace.sessions.length },
+    { id: 'workspace', label: 'Workspace', icon: MessageSquare },
     { id: 'workflows', label: 'Workflow Studio', icon: GitBranch },
     { id: 'sales', label: 'Sales Agent', icon: Briefcase },
     { id: 'code', label: 'Code Studio', icon: Code2 },
     { id: 'ci_autopilot', label: 'CI Autopilot', icon: ShieldCheck },
     { id: 'terminal', label: 'Terminal', icon: Terminal },
+  ];
+
+  const systemNavItems: Array<{
+    id: ActiveView;
+    label: string;
+    icon: typeof MessageSquare;
+  }> = [
     { id: 'tasks', label: 'Google Workspace', icon: CheckSquare },
-    { id: 'automations', label: 'Scheduled Tasks', icon: Clock, count: workspace.automations.length },
-    { id: 'memory', label: 'Memory Vault', icon: Brain, count: workspace.memories.length },
-    { id: 'skills', label: 'Skills', icon: Wrench, count: workspace.skills.length },
+    { id: 'automations', label: 'Scheduled Tasks', icon: Clock },
+    { id: 'memory', label: 'Memory Vault', icon: Brain },
+    { id: 'skills', label: 'Skills', icon: Wrench },
     { id: 'soul', label: 'Soul & Config', icon: SlidersHorizontal },
   ];
 
@@ -339,9 +380,8 @@ function KovaAppShell() {
     id: ActiveView;
     label: string;
     icon: typeof MessageSquare;
-    count?: number;
   }> = [
-    { id: 'minis', label: 'Sparks', icon: Sparkles, count: workspace.minis.length },
+    { id: 'minis', label: 'Sparks', icon: Sparkles },
     { id: 'monitor', label: 'Device Monitor', icon: Monitor },
     { id: 'creative', label: 'Creative Studio', icon: Palette },
     { id: 'decisions', label: 'Decision Model', icon: Scale },
@@ -427,423 +467,498 @@ function KovaAppShell() {
     creative: 'New Mission',
     decisions: 'New Mission',
     tasks: googleAccessToken ? 'Add Task' : 'Connect Google',
-    automations: 'New Scheduled Task',
+    automations: 'New Task',
     memory: 'Add Memory',
     skills: 'New Skill',
     soul: 'Export JSON',
   };
 
-  const SidebarContent = (
-    <div className="flex flex-col h-full bg-white dark:bg-[#111827] border-r border-slate-200 dark:border-slate-800">
-      {/* Brand Header (Single-line clean lockup) */}
-      <div className="h-14 flex items-center justify-between px-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
-        <button
-          type="button"
-          onClick={() => {
-            setActiveView('workspace');
-            setMobileNavOpen(false);
-          }}
-          className="flex items-center gap-2.5 text-left cursor-pointer"
-        >
-          {!emblemFailed ? (
-            <img
-              src={EMBLEM_SRC}
-              alt="Kova emblem"
-              referrerPolicy="no-referrer"
-              onError={() => setEmblemFailed(true)}
-              className="w-7 h-7 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-            />
-          ) : (
-            <div className="w-7 h-7 rounded-lg bg-slate-900 dark:bg-[#1D4ED8] text-white flex items-center justify-center font-display font-bold text-sm shrink-0">
-              K
-            </div>
-          )}
-          <span className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
-            {workspace.soul.agentName}
-          </span>
-        </button>
+  const modelChip = formatCompactModelChip(llmConfig, localLlmStatus);
 
-        <button
-          type="button"
-          onClick={() => setMobileNavOpen(false)}
-          aria-label="Close navigation"
-          className="lg:hidden p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded-md cursor-pointer"
-        >
-          <X className="w-4 h-4" aria-hidden="true" />
-        </button>
-      </div>
+  const renderNavRow = (
+    item: { id: ActiveView; label: string; icon: typeof MessageSquare },
+    collapsed: boolean,
+    nested = false,
+  ) => {
+    const Icon = item.icon;
+    const isActive = activeView === item.id;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        title={collapsed ? item.label : undefined}
+        aria-current={isActive ? 'page' : undefined}
+        onClick={() => {
+          setActiveView(item.id);
+          setMobileNavOpen(false);
+        }}
+        className={`w-full flex items-center ${
+          collapsed ? 'justify-center px-2 py-2' : nested ? 'gap-2.5 px-3 py-1.5 text-xs' : 'gap-2.5 px-3 py-1.5 text-[13px]'
+        } rounded-lg transition-colors cursor-pointer ${
+          isActive
+            ? 'bg-zinc-200/80 dark:bg-white/[0.09] text-zinc-950 dark:text-white font-medium'
+            : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/[0.05] hover:text-zinc-900 dark:hover:text-zinc-100 font-normal'
+        }`}
+      >
+        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+        {!collapsed && <span className="truncate">{item.label}</span>}
+      </button>
+    );
+  };
 
-      {/* Primary Navigation */}
-      <nav aria-label="Main navigation" className="px-3 py-3 space-y-0.5 shrink-0 max-h-[56%] overflow-y-auto">
-        {coreNavItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeView === item.id;
-          return (
+  const renderSidebar = (isMobileDrawer: boolean) => {
+    const collapsed = !isMobileDrawer && sidebarCollapsed;
+    return (
+      <div className="flex flex-col h-full bg-[#F7F7F8] dark:bg-[#131316] border-r border-zinc-200/80 dark:border-zinc-800/80 select-none">
+        {/* Brand Header with AI Studio-style Collapse Toggle */}
+        <div
+          className={`h-14 flex items-center ${
+            collapsed ? 'justify-center px-2' : 'justify-between px-4'
+          } shrink-0`}
+        >
+          {!collapsed && (
             <button
-              key={item.id}
               type="button"
-              aria-current={isActive ? 'page' : undefined}
               onClick={() => {
-                setActiveView(item.id);
+                setActiveView('workspace');
                 setMobileNavOpen(false);
               }}
-              className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-sm rounded-lg transition-colors cursor-pointer ${
-                isActive
-                  ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] dark:bg-[#3B82F6]/15 dark:text-[#93C5FD] font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100 font-medium'
-              }`}
+              className="flex items-center gap-2.5 text-left cursor-pointer min-w-0"
             >
-              <span className="flex items-center gap-2.5 min-w-0">
-                <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span className="truncate">{item.label}</span>
+              {!emblemFailed ? (
+                <img
+                  src={EMBLEM_SRC}
+                  alt="Kova emblem"
+                  referrerPolicy="no-referrer"
+                  onError={() => setEmblemFailed(true)}
+                  className="w-6 h-6 rounded-md object-cover border border-zinc-200 dark:border-zinc-700 shrink-0"
+                />
+              ) : (
+                <div className="w-6 h-6 rounded-md bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 flex items-center justify-center font-display font-bold text-xs shrink-0">
+                  K
+                </div>
+              )}
+              <span className="font-display text-[15px] font-semibold tracking-tight text-zinc-900 dark:text-zinc-100 whitespace-nowrap truncate">
+                {workspace.soul.agentName}
               </span>
-              {typeof item.count === 'number' && (
-                <span className="text-xs font-mono tabular-nums text-slate-400 dark:text-slate-500">
-                  {item.count}
-                </span>
+            </button>
+          )}
+
+          {isMobileDrawer ? (
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(false)}
+              aria-label="Close navigation"
+              className="p-1.5 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 rounded-md cursor-pointer"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="p-1.5 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-200/70 dark:hover:bg-white/[0.06] rounded-md transition-colors cursor-pointer shrink-0"
+            >
+              {collapsed ? (
+                <PanelLeftOpen className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
               )}
             </button>
-          );
-        })}
-
-        <div className="pt-1.5 mt-1.5 border-t border-slate-100 dark:border-slate-800/80">
-          <button
-            type="button"
-            aria-expanded={appsDrawerOpen}
-            onClick={() => setAppsDrawerOpen((open) => !open)}
-            className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-sm rounded-lg transition-colors cursor-pointer ${
-              APP_MODULE_VIEWS.includes(activeView)
-                ? 'text-[#1D4ED8] dark:text-[#93C5FD] font-semibold'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100 font-medium'
-            }`}
-          >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <Layers className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="truncate">Apps &amp; Modules</span>
-            </span>
-            <span className="flex items-center gap-1.5 shrink-0">
-              <span className="text-xs font-mono tabular-nums text-slate-400 dark:text-slate-500">
-                {moduleNavItems.length}
-              </span>
-              {appsDrawerOpen ? (
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-              ) : (
-                <ChevronRight className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-              )}
-            </span>
-          </button>
-
-          {appsDrawerOpen && (
-            <div className="mt-0.5 pl-3 space-y-0.5">
-              {moduleNavItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeView === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-current={isActive ? 'page' : undefined}
-                    onClick={() => {
-                      setActiveView(item.id);
-                      setMobileNavOpen(false);
-                    }}
-                    className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 text-xs rounded-lg transition-colors cursor-pointer ${
-                      isActive
-                        ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] dark:bg-[#3B82F6]/15 dark:text-[#93C5FD] font-semibold'
-                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100 font-medium'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    {typeof item.count === 'number' && (
-                      <span className="text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-500">
-                        {item.count}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
           )}
         </div>
-      </nav>
 
-      {/* Recent Sessions */}
-      <div className="flex-1 min-h-0 flex flex-col border-t border-slate-200 dark:border-slate-800 px-3 py-3">
-        <div className="flex items-center justify-between px-2 mb-2">
-          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Recent Sessions
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              createSession('New Autonomous Mission');
-              setActiveArtifactId(null);
-              setActiveView('workspace');
-              setMobileNavOpen(false);
-            }}
-            aria-label="Start new session"
-            className="p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-        </div>
+        {/* Scrollable Navigation + Recent Sessions */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-2.5 py-1 space-y-4">
+          <nav aria-label="Main navigation" className="space-y-4">
+            {/* Core Studios */}
+            <div className="space-y-0.5">
+              {!collapsed && (
+                <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                  Studio
+                </div>
+              )}
+              {studioNavItems.map((item) => renderNavRow(item, collapsed))}
+            </div>
 
-        <div className="flex-1 overflow-y-auto space-y-0.5">
-          {workspace.sessions.map((sess) => {
-            const isSelected = activeView === 'workspace' && sess.id === activeSession?.id;
-            return (
-              <div
-                key={sess.id}
-                className={`group flex items-center justify-between gap-1 rounded-lg px-2.5 py-1.5 transition-colors ${
-                  isSelected
-                    ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
+            {/* Operations & Memory */}
+            <div className="space-y-0.5">
+              {!collapsed && (
+                <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                  Agent
+                </div>
+              )}
+              {systemNavItems.map((item) => renderNavRow(item, collapsed))}
+
+              {!collapsed ? (
+                <div>
+                  <button
+                    type="button"
+                    aria-expanded={appsDrawerOpen}
+                    onClick={() => setAppsDrawerOpen((open) => !open)}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 text-[13px] rounded-lg transition-colors cursor-pointer ${
+                      APP_MODULE_VIEWS.includes(activeView)
+                        ? 'text-zinc-950 dark:text-white font-medium'
+                        : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/[0.05] hover:text-zinc-900 dark:hover:text-zinc-100 font-normal'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Layers className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span className="truncate">Apps</span>
+                    </span>
+                    {appsDrawerOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+                    )}
+                  </button>
+                  {appsDrawerOpen && (
+                    <div className="mt-0.5 pl-3 space-y-0.5">
+                      {moduleNavItems.map((item) => renderNavRow(item, false, true))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="pt-1 border-t border-zinc-200/70 dark:border-zinc-800/70 space-y-0.5">
+                  {moduleNavItems.map((item) => renderNavRow(item, true))}
+                </div>
+              )}
+            </div>
+          </nav>
+
+          {/* Recent Sessions (only shown when expanded) */}
+          {!collapsed && (
+            <div className="pt-2 border-t border-zinc-200/70 dark:border-zinc-800/70">
+              <div className="flex items-center justify-between px-3 mb-1.5">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                  Recent
+                </span>
                 <button
                   type="button"
                   onClick={() => {
-                    setActiveSessionId(sess.id);
+                    createSession('New Autonomous Mission');
+                    setActiveArtifactId(null);
                     setActiveView('workspace');
                     setMobileNavOpen(false);
                   }}
-                  className="flex-1 min-w-0 text-left text-xs font-medium truncate cursor-pointer py-0.5"
+                  aria-label="Start new session"
+                  className="p-1 text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/60 dark:hover:bg-white/[0.06] rounded transition-colors cursor-pointer"
                 >
-                  {sess.title}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => deleteSession(sess.id)}
-                  aria-label={`Delete session ${sess.title}`}
-                  className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded transition-opacity cursor-pointer shrink-0"
-                >
-                  <Trash2 className="w-3 h-3" aria-hidden="true" />
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </div>
-            );
-          })}
+              <div className="space-y-0.5">
+                {workspace.sessions.slice(0, 6).map((sess) => {
+                  const isSelected = activeView === 'workspace' && sess.id === activeSession?.id;
+                  return (
+                    <div
+                      key={sess.id}
+                      className={`group flex items-center justify-between gap-1 rounded-lg px-3 py-1.5 transition-colors ${
+                        isSelected
+                          ? 'bg-zinc-200/70 dark:bg-white/[0.07] text-zinc-950 dark:text-white'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/[0.04] hover:text-zinc-900 dark:hover:text-zinc-200'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveSessionId(sess.id);
+                          setActiveArtifactId(null);
+                          setActiveView('workspace');
+                          setMobileNavOpen(false);
+                        }}
+                        className="flex-1 min-w-0 text-left text-xs truncate cursor-pointer"
+                      >
+                        {sess.title}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteSession(sess.id)}
+                        aria-label={`Delete session ${sess.title}`}
+                        className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-0.5 text-zinc-400 hover:text-red-600 dark:hover:text-red-400 rounded transition-opacity cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
-      </div>
 
-      {/* Footer: Cloud Sync & Theme Switch */}
-      <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2 shrink-0">
-        {authDomainIssue ? (
-          <div className="p-2.5 rounded-lg border border-amber-300 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 text-[11px] text-amber-900 dark:text-amber-200 space-y-1.5">
-            <div className="flex items-start justify-between gap-2">
-              <span className="font-semibold leading-snug">
-                Authorize <code className="font-mono">{authDomainIssue.hostname}</code> for Google Sign-In
-              </span>
-              <button
-                type="button"
-                onClick={clearSyncNotice}
-                aria-label="Dismiss domain notice"
-                className="p-0.5 opacity-70 hover:opacity-100 cursor-pointer shrink-0"
-              >
-                <X className="w-3 h-3" aria-hidden="true" />
-              </button>
-            </div>
-            <p className="leading-snug text-amber-800 dark:text-amber-300">
-              In Firebase Console → Authentication → Settings → Authorized domains, add{' '}
-              <code className="font-mono">{authDomainIssue.hostname}</code>.
-            </p>
-            <div className="flex items-center gap-2 pt-0.5">
-              {authDomainIssue.consoleUrl && (
-                <a
-                  href={authDomainIssue.consoleUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-semibold text-[#1D4ED8] dark:text-[#93C5FD] hover:underline"
-                >
-                  Open Firebase Settings
-                </a>
-              )}
-              {authDomainIssue.hostname && (
+        {/* Quiet AI-Studio-style Compact Footer */}
+        <div className="p-2.5 border-t border-zinc-200/80 dark:border-zinc-800/80 space-y-2 shrink-0">
+          {authDomainIssue ? (
+            !collapsed && (
+              <div className="p-2 rounded-lg border border-amber-300 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 text-[11px] text-amber-900 dark:text-amber-200 space-y-1">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-semibold leading-snug">
+                    Authorize <code className="font-mono">{authDomainIssue.hostname}</code>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={clearSyncNotice}
+                    aria-label="Dismiss domain notice"
+                    className="p-0.5 opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+                  >
+                    <X className="w-3 h-3" aria-hidden="true" />
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  {authDomainIssue.consoleUrl && (
+                    <a
+                      href={authDomainIssue.consoleUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline"
+                    >
+                      Firebase Console
+                    </a>
+                  )}
+                  {authDomainIssue.hostname && (
+                    <button
+                      type="button"
+                      onClick={() => void navigator.clipboard.writeText(authDomainIssue.hostname!)}
+                      className="underline cursor-pointer"
+                    >
+                      Copy domain
+                    </button>
+                  )}
+                </div>
+              </div>
+            )
+          ) : (
+            syncNotice &&
+            !collapsed && (
+              <div className="flex items-start justify-between gap-2 px-2 py-1 text-[11px] text-amber-700 dark:text-amber-300 leading-snug">
+                <span>{syncNotice}</span>
                 <button
                   type="button"
-                  onClick={() => void navigator.clipboard.writeText(authDomainIssue.hostname!)}
-                  className="font-medium text-amber-900 dark:text-amber-200 underline cursor-pointer"
+                  onClick={clearSyncNotice}
+                  aria-label="Dismiss notice"
+                  className="p-0.5 opacity-70 hover:opacity-100 cursor-pointer shrink-0"
                 >
-                  Copy domain
+                  <X className="w-3 h-3" aria-hidden="true" />
                 </button>
-              )}
-            </div>
-          </div>
-        ) : (
-          syncNotice && (
-            <div className="flex items-start justify-between gap-2 px-2 py-1 text-[11px] text-amber-700 dark:text-amber-300 leading-snug">
-              <span>{syncNotice}</span>
-              <button
-                type="button"
-                onClick={clearSyncNotice}
-                aria-label="Dismiss notice"
-                className="p-0.5 opacity-70 hover:opacity-100 cursor-pointer shrink-0"
-              >
-                <X className="w-3 h-3" aria-hidden="true" />
-              </button>
-            </div>
-          )
-        )}
-
-        {user ? (
-          <div className="flex items-center justify-between gap-2 px-2 py-1.5">
-            <div className="min-w-0">
-              <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
-                {user.displayName || user.email}
               </div>
-              <div className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-                <Cloud className="w-3 h-3 shrink-0" aria-hidden="true" />
-                <span>{cloudSynced ? 'Cloud Sync active' : 'Syncing…'}</span>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => void handleSignOut()}
-              aria-label="Sign out"
-              className="p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md cursor-pointer shrink-0"
-            >
-              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-          </div>
-        ) : (
-          <GoogleSignInButton
-            compact
-            label="Sign in with Google"
-            onClick={() => void handleSignIn()}
-          />
-        )}
+            )
+          )}
 
-        <button
-          type="button"
-          onClick={() => {
-            setModelHubOpen(true);
-            setMobileNavOpen(false);
-          }}
-          className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
-            llmConfig.engine === 'local_llm'
-              ? localLlmStatus === 'offline' || localLlmStatus === 'no_models'
-                ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800'
-                : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/80'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          <span className="truncate">
-            {llmConfig.engine === 'local_llm' && localLlmStatus === 'no_models'
-              ? `${llmConfig.provider === 'ollama' ? 'Ollama' : 'Local'} · Pull a model`
-              : formatActiveModelBadge(llmConfig)}
-            {llmConfig.engine === 'local_llm' && localLlmStatus === 'offline' ? ' · Offline' : ''}
-          </span>
-          <Cpu className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-        </button>
-
-        {!isPwaInstalled && (
+          {/* Quiet Model Status Row */}
           <button
             type="button"
             onClick={() => {
-              setWindowsDesktopOpen(true);
+              setModelHubOpen(true);
               setMobileNavOpen(false);
             }}
-            className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-medium text-[#1D4ED8] dark:text-[#93C5FD] bg-[#1D4ED8]/5 hover:bg-[#1D4ED8]/10 dark:bg-[#3B82F6]/10 dark:hover:bg-[#3B82F6]/20 rounded-lg transition-colors cursor-pointer"
+            title="Configure Cloud or Local LLM engine"
+            className={`w-full flex items-center ${
+              collapsed ? 'justify-center px-2 py-1.5' : 'justify-between gap-2 px-2.5 py-1.5'
+            } text-xs rounded-lg text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/60 dark:hover:bg-white/[0.06] transition-colors cursor-pointer`}
           >
-            <span>Get Windows Desktop App</span>
-            <Laptop className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="flex items-center gap-2 min-w-0">
+              <Cpu className="w-3.5 h-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" aria-hidden="true" />
+              {!collapsed && <span className="truncate font-medium">{modelChip.label}</span>}
+            </span>
+            {!collapsed && modelChip.tone === 'warn' && (
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" aria-hidden="true" />
+            )}
+            {!collapsed && modelChip.tone === 'ready' && (
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
+            )}
           </button>
-        )}
 
-        <button
-          type="button"
-          onClick={() => setDarkMode((d) => !d)}
-          className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-        >
-          <span>{darkMode ? 'Light Appearance' : 'Dark Appearance'}</span>
-          {darkMode ? (
-            <Sun className="w-3.5 h-3.5" aria-hidden="true" />
+          {/* Compact Utility Icon Bar (Theme, Desktop App, Docs/Legal Menu) */}
+          <div
+            ref={resourcesRef}
+            className={`relative flex items-center ${
+              collapsed ? 'flex-col gap-1' : 'justify-between px-1'
+            }`}
+          >
+            <div className={`flex items-center ${collapsed ? 'flex-col gap-1' : 'gap-0.5'}`}>
+              <button
+                type="button"
+                onClick={() => setDarkMode((d) => !d)}
+                aria-label={darkMode ? 'Switch to light appearance' : 'Switch to dark appearance'}
+                title={darkMode ? 'Light Appearance' : 'Dark Appearance'}
+                className="p-2 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/60 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+              >
+                {darkMode ? (
+                  <Sun className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Moon className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
+
+              {!isPwaInstalled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWindowsDesktopOpen(true);
+                    setMobileNavOpen(false);
+                  }}
+                  aria-label="Get Windows Desktop App"
+                  title="Get Windows Desktop App & Local Bridge"
+                  className="p-2 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/60 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+                >
+                  <Laptop className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            {!collapsed && (
+              <button
+                type="button"
+                onClick={() => setResourcesOpen((o) => !o)}
+                aria-label="Docs, pricing, and legal"
+                aria-expanded={resourcesOpen}
+                title="Docs & Legal"
+                className="p-2 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/60 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+              >
+                <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+
+            {resourcesOpen && (
+              <div
+                role="menu"
+                aria-label="Resources and legal"
+                className="absolute bottom-full left-0 mb-2 z-50 w-44 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#1C1C21] shadow-lg p-1.5 text-xs"
+              >
+                <a
+                  href="/overview"
+                  className="block px-2.5 py-1.5 rounded-lg text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
+                >
+                  Overview
+                </a>
+                <a
+                  href="/docs"
+                  className="block px-2.5 py-1.5 rounded-lg text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
+                >
+                  Documentation
+                </a>
+                <a
+                  href="/pricing"
+                  className="block px-2.5 py-1.5 rounded-lg text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
+                >
+                  Pricing
+                </a>
+                <div className="my-1 border-t border-zinc-100 dark:border-zinc-800" />
+                <a
+                  href="/privacy"
+                  className="block px-2.5 py-1.5 rounded-lg text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
+                >
+                  Privacy Policy
+                </a>
+                <a
+                  href="/terms"
+                  className="block px-2.5 py-1.5 rounded-lg text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
+                >
+                  Terms of Service
+                </a>
+              </div>
+            )}
+          </div>
+
+          {/* Account Footer Row */}
+          {user ? (
+            <div
+              className={`flex items-center ${
+                collapsed ? 'justify-center' : 'justify-between gap-2 px-2 py-1'
+              } rounded-lg`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-6 h-6 rounded-full bg-zinc-900 dark:bg-zinc-700 text-white text-[11px] font-semibold flex items-center justify-center shrink-0">
+                  {(user.displayName || user.email || 'K').charAt(0).toUpperCase()}
+                </div>
+                {!collapsed && (
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                      {user.displayName || user.email}
+                    </div>
+                    <div className="flex items-center gap-1 text-[10px] text-zinc-500 dark:text-zinc-400">
+                      <Cloud className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                      <span>{cloudSynced ? 'Synced' : 'Syncing…'}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+              {!collapsed && (
+                <button
+                  type="button"
+                  onClick={() => void handleSignOut()}
+                  aria-label="Sign out"
+                  className="p-1.5 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-200/60 dark:hover:bg-white/[0.06] rounded-md cursor-pointer shrink-0"
+                >
+                  <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          ) : collapsed ? (
+            <button
+              type="button"
+              onClick={() => void handleSignIn()}
+              title="Sign in with Google"
+              aria-label="Sign in with Google"
+              className="w-full flex items-center justify-center p-2 rounded-lg text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/60 dark:hover:bg-white/[0.06] cursor-pointer"
+            >
+              <Cloud className="w-4 h-4" aria-hidden="true" />
+            </button>
           ) : (
-            <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+            <GoogleSignInButton
+              compact
+              label="Sign in with Google"
+              onClick={() => void handleSignIn()}
+            />
           )}
-        </button>
-
-        <nav
-          aria-label="Resources and legal"
-          className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2 pt-1.5 border-t border-slate-100 dark:border-slate-800/70 text-[11px]"
-        >
-          <a
-            href="/overview"
-            className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:underline underline-offset-2"
-          >
-            Overview
-          </a>
-          <a
-            href="/docs"
-            className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:underline underline-offset-2"
-          >
-            Docs
-          </a>
-          <a
-            href="/pricing"
-            className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:underline underline-offset-2"
-          >
-            Pricing
-          </a>
-          <a
-            href="/privacy"
-            className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:underline underline-offset-2"
-          >
-            Privacy
-          </a>
-          <a
-            href="/terms"
-            className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:underline underline-offset-2"
-          >
-            Terms
-          </a>
-        </nav>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
-    <div className="h-screen overflow-hidden flex bg-[#F8F9FA] dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100">
+    <div className="h-screen overflow-hidden flex bg-[#FAFAFA] dark:bg-[#111114] text-zinc-900 dark:text-zinc-100">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 h-full">{SidebarContent}</aside>
+      <aside
+        className={`hidden lg:block shrink-0 h-full transition-[width] duration-150 ${
+          sidebarCollapsed ? 'w-[60px]' : 'w-60'
+        }`}
+      >
+        {renderSidebar(false)}
+      </aside>
 
       {/* Mobile Navigation Drawer */}
       {mobileNavOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
-          <div className="w-72 max-w-[85vw] h-full">{SidebarContent}</div>
+          <div className="w-64 max-w-[85vw] h-full">{renderSidebar(true)}</div>
           <button
             type="button"
             aria-label="Close navigation backdrop"
             onClick={() => setMobileNavOpen(false)}
-            className="flex-1 bg-black/40 cursor-pointer"
+            className="flex-1 bg-black/50 cursor-pointer"
           />
         </div>
       )}
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
-        {/* Clean Contextual Top Bar */}
-        <header className="h-14 shrink-0 flex items-center justify-between gap-4 px-4 sm:px-6 bg-white dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800">
+        {/* Clean Minimal Studio Header */}
+        <header className="h-14 shrink-0 flex items-center justify-between gap-4 px-4 sm:px-6 bg-[#FAFAFA] dark:bg-[#111114] border-b border-zinc-200/70 dark:border-zinc-800/70">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open navigation menu"
-              className="lg:hidden p-2 -ml-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+              className="lg:hidden p-2 -ml-1 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/60 dark:hover:bg-white/[0.06] rounded-lg cursor-pointer"
             >
               <Menu className="w-4 h-4" aria-hidden="true" />
             </button>
 
             <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm min-w-0">
-              <span className="font-display font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                {workspace.soul.agentName}
-              </span>
-              <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
-                /
-              </span>
-              <span className="font-display font-semibold text-slate-900 dark:text-slate-100 truncate">
+              <span className="font-display font-medium text-zinc-900 dark:text-zinc-100 truncate">
                 {breadcrumbLabel[activeView]}
               </span>
             </nav>
@@ -855,22 +970,10 @@ function KovaAppShell() {
               isLocalLlm={llmConfig.engine === 'local_llm'}
             />
 
-            {!user && (
-              <button
-                type="button"
-                onClick={() => void handleSignIn()}
-                title="Local demo workspace active — sign in with Google to enable cloud sync"
-                className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-slate-600 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" aria-hidden="true" />
-                <span>Demo Mode</span>
-              </button>
-            )}
-
             <button
               type="button"
               onClick={handlePrimaryHeaderAction}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {activeView === 'soul' ? (
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />

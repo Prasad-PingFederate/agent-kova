@@ -29,8 +29,8 @@ export function MarkdownContent({ content, className = '' }: MarkdownContentProp
             );
           },
           table: ({ children }) => (
-            <div className="w-full max-w-full overflow-x-auto my-3 rounded-lg border border-slate-200/70 dark:border-slate-800">
-              <table className="min-w-full">{children}</table>
+            <div className="w-full max-w-full overflow-x-auto my-3 rounded-lg border border-zinc-200/80 dark:border-zinc-800">
+              <table className="min-w-full !my-0">{children}</table>
             </div>
           ),
         }}

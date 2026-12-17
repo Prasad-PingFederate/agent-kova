@@ -1,6 +1,6 @@
 // server/app.ts
 import "dotenv/config";
-import crypto4 from "crypto";
+import crypto5 from "crypto";
 import express from "express";
 import { ThinkingLevel as ThinkingLevel10 } from "@google/genai";
 
@@ -11333,6 +11333,1606 @@ async function runMultiUserGrowthCronBatch(options) {
   };
 }
 
+// server/ciAutopilotRunner.ts
+import crypto3 from "node:crypto";
+import { execFile as execFile2 } from "node:child_process";
+import { promisify as promisify2 } from "node:util";
+import { GoogleGenAI as GoogleGenAI3 } from "@google/genai";
+
+// src/lib/ciAutopilotEngine.ts
+var CI_BLUEPRINT_LIMITS = {
+  REPO_SLUG_MAX: 140,
+  DISPLAY_NAME_MAX: 100,
+  BRANCH_MAX: 100,
+  WORKFLOW_FILE_MAX: 120,
+  WORKFLOW_NAME_MAX: 120,
+  SCHEDULE_LABEL_MAX: 80,
+  MODEL_NAME_MAX: 100,
+  EMAIL_MAX: 160,
+  WEBHOOK_URL_MAX: 320,
+  COMMIT_SHA_MAX: 64,
+  SUMMARY_MAX: 1200,
+  PR_URL_MAX: 320
+};
+var CI_ENGINE_META = {
+  auto: {
+    label: "Auto-Route (Best Available)",
+    shortLabel: "Auto-Route",
+    defaultModel: "auto-best-available",
+    envHint: "Detects Claude, Antigravity, Local LLM, or Cloud API keys automatically",
+    suggestedModels: ["auto-best-available"]
+  },
+  claude: {
+    label: "Claude (API / System CLI)",
+    shortLabel: "Claude",
+    defaultModel: "claude-sonnet-4-20250514",
+    envHint: "ANTHROPIC_API_KEY or system claude CLI",
+    suggestedModels: ["claude-sonnet-4-20250514", "claude-opus-4-20250514", "claude-3-7-sonnet-latest"]
+  },
+  antigravity: {
+    label: "Antigravity (Gemini 4)",
+    shortLabel: "Antigravity",
+    defaultModel: "gemini-4-carbon",
+    envHint: "GEMINI_API_KEY (Antigravity Interactions API)",
+    suggestedModels: ["gemini-4-carbon", "gemini-4-neon", "gemini-4-argon"]
+  },
+  local_llm: {
+    label: "Local LLM (Ollama / LM Studio)",
+    shortLabel: "Local LLM",
+    defaultModel: "qwen2.5-coder:14b",
+    envHint: "LOCAL_LLM_BASE_URL or Local Model Hub",
+    suggestedModels: ["qwen2.5-coder:14b", "qwen2.5-coder:32b", "deepseek-coder-v2:16b", "llama3.3:70b"]
+  },
+  openai: {
+    label: "OpenAI API",
+    shortLabel: "OpenAI",
+    defaultModel: "gpt-4.1",
+    envHint: "OPENAI_API_KEY",
+    suggestedModels: ["gpt-4.1", "o4-mini", "gpt-4o"]
+  },
+  openrouter: {
+    label: "OpenRouter API",
+    shortLabel: "OpenRouter",
+    defaultModel: "anthropic/claude-sonnet-4",
+    envHint: "OPENROUTER_API_KEY",
+    suggestedModels: ["anthropic/claude-sonnet-4", "deepseek/deepseek-r1", "openai/gpt-4.1"]
+  },
+  groq: {
+    label: "Groq Fast Inference API",
+    shortLabel: "Groq",
+    defaultModel: "llama-3.3-70b-versatile",
+    envHint: "GROQ_API_KEY",
+    suggestedModels: ["llama-3.3-70b-versatile", "qwen-qwq-32b"]
+  }
+};
+function pickBestAvailableCiEngine(availability) {
+  if (availability.claudeApi || availability.claudeCli) {
+    return {
+      engine: "claude",
+      reason: availability.claudeCli ? "Detected Claude Code CLI in system/sandbox environment." : "Detected Anthropic Claude API key on server."
+    };
+  }
+  if (availability.antigravity) {
+    return {
+      engine: "antigravity",
+      reason: "Detected Gemini API key for Antigravity remote Linux sandbox."
+    };
+  }
+  if (availability.localLlm) {
+    return {
+      engine: "local_llm",
+      reason: "Detected Local LLM (Ollama / LM Studio / vLLM) endpoint."
+    };
+  }
+  if (availability.openai) {
+    return { engine: "openai", reason: "Detected OpenAI API key on server." };
+  }
+  if (availability.openrouter) {
+    return { engine: "openrouter", reason: "Detected OpenRouter API key on server." };
+  }
+  if (availability.groq) {
+    return { engine: "groq", reason: "Detected Groq API key on server." };
+  }
+  return null;
+}
+function parseGitHubRepoSlug(raw) {
+  const trimmed = raw.trim().replace(/\/+$/, "").replace(/\.git$/i, "");
+  if (!trimmed) {
+    return { ok: false, error: "Repository slug is required (e.g., your-org/your-repo)." };
+  }
+  let candidate = trimmed;
+  if (/^https?:\/\//i.test(candidate)) {
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.hostname.toLowerCase() !== "github.com" && parsed.hostname.toLowerCase() !== "www.github.com") {
+        return { ok: false, error: "Only github.com repositories are supported." };
+      }
+      candidate = parsed.pathname.replace(/^\/+|\/+$/g, "").replace(/\.git$/i, "");
+    } catch {
+      return { ok: false, error: "Invalid GitHub repository URL." };
+    }
+  }
+  const parts = candidate.split("/").filter(Boolean);
+  if (parts.length !== 2) {
+    return { ok: false, error: "Use owner/repo format (for example, your-org/web-app)." };
+  }
+  const [owner, repo] = parts;
+  const partPattern = /^[a-zA-Z0-9._-]{1,64}$/;
+  if (!partPattern.test(owner) || !partPattern.test(repo) || owner.includes("..") || repo.includes("..")) {
+    return { ok: false, error: "Repository owner and name may only contain letters, digits, dots, hyphens, and underscores." };
+  }
+  return { ok: true, owner, repo, slug: `${owner}/${repo}` };
+}
+function validateWorkflowFilename(raw) {
+  const trimmed = raw.trim().replace(/^\.github\/workflows\//i, "");
+  if (!trimmed) {
+    return { ok: false, error: "Workflow filename is required (e.g., e2e-regression.yml)." };
+  }
+  if (!/^[a-zA-Z0-9._-]{1,100}\.(yml|yaml)$/i.test(trimmed) || trimmed.includes("..")) {
+    return { ok: false, error: "Workflow filename must end with .yml or .yaml and contain no path traversal." };
+  }
+  return { ok: true, filename: trimmed };
+}
+function validateBranchName(raw) {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: "Target branch is required (e.g., main or develop)." };
+  }
+  if (trimmed.length > CI_BLUEPRINT_LIMITS.BRANCH_MAX || !/^[a-zA-Z0-9._/-]+$/.test(trimmed) || trimmed.includes("..") || trimmed.startsWith("/") || trimmed.endsWith("/") || trimmed.startsWith("-")) {
+    return { ok: false, error: "Branch name contains unsupported git reference characters." };
+  }
+  return { ok: true, branch: trimmed };
+}
+function shouldIgnoreAutoFixLoop(input) {
+  const branch = (input.branch ?? "").trim().toLowerCase();
+  const actor = (input.actor ?? "").trim().toLowerCase();
+  const commit = (input.commitMessage ?? "").trim().toLowerCase();
+  const attempts = Number(input.attemptsUsed ?? 0);
+  const maxAttempts = Math.max(1, Math.min(3, Number(input.maxAttempts ?? 2)));
+  if (branch.startsWith("ci-autofix/") || branch.startsWith("kova-autofix/") || branch.startsWith("autofix/")) {
+    return { ignore: true, reason: `Branch "${input.branch}" is an automated fix branch; loop prevention halted recursive healing.` };
+  }
+  if (commit.includes("[ci-autofix]") || commit.includes("[kova-autofix]") || commit.includes("[skip ci]") || commit.includes("[ci skip]")) {
+    return { ignore: true, reason: "Commit carries an auto-fix or skip-ci marker." };
+  }
+  if (actor.endsWith("[bot]") && (actor.includes("ci-autopilot") || actor.includes("kova"))) {
+    return { ignore: true, reason: `Actor "${input.actor}" is the CI Autopilot automation bot.` };
+  }
+  if (attempts >= maxAttempts) {
+    return { ignore: true, reason: `Auto-fix attempt cap reached (${attempts}/${maxAttempts}); escalating to human review.` };
+  }
+  return { ignore: false };
+}
+function classifySingleFailure(text) {
+  const sample = text.toLowerCase();
+  if (/econnreset|etimedout|epipe|socket hang up|502 bad gateway|503 service unavailable|504 gateway timeout|net::err_connection|navigation timeout|timeout \d+ms exceeded.*waiting for (navigation|response|load)|rate limit|too many requests|429/i.test(
+    sample
+  )) {
+    return { category: "flaky_timeout", confidence: 0.88 };
+  }
+  if (/missing required env|environment variable|unauthorized|401 unauthorized|403 forbidden|invalid_token|expired token|out of memory|enospc|docker daemon|cannot connect to database|connection refused.*(5432|3306|6379|27017)|npm err! e401|credentials/i.test(
+    sample
+  )) {
+    return { category: "env_infra", confidence: 0.9 };
+  }
+  if (/locator\(|getbyrole|getbytestid|getbytext|strict mode violation|waiting for locator|element is not visible|element not interactable|staleelementreference|nosuchelementexception|cy\.get\(|timed out retrying.*expected to find element/i.test(
+    sample
+  )) {
+    return { category: "ui_selector", confidence: 0.91 };
+  }
+  if (/expected status \d{3}|received status \d{3}|status code.*expected|schema validation|json parse|unexpected token|contract mismatch|400 bad request|404 not found|422 unprocessable|500 internal server error|graphql error/i.test(
+    sample
+  )) {
+    return { category: "api_contract", confidence: 0.86 };
+  }
+  return { category: "logic_bug", confidence: 0.78 };
+}
+function makeFailureId(index, filePath, testName) {
+  const slug = `${filePath}_${testName}`.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 32);
+  return `fail_${index + 1}_${slug || "case"}`;
+}
+function parseCiFailureLogs(rawLog) {
+  const text = (rawLog ?? "").replace(/\r\n/g, "\n");
+  if (!text.trim()) return [];
+  const failures = [];
+  const seenKeys = /* @__PURE__ */ new Set();
+  const pushUnique = (item) => {
+    const key = `${item.filePath}::${item.testName}::${item.errorMessage.slice(0, 80)}`.toLowerCase();
+    if (seenKeys.has(key) || failures.length >= 25) return;
+    seenKeys.add(key);
+    const { category, confidence } = classifySingleFailure(
+      `${item.testName}
+${item.errorMessage}
+${item.stackExcerpt}`
+    );
+    failures.push({
+      id: makeFailureId(failures.length, item.filePath, item.testName),
+      ...item,
+      category,
+      confidence
+    });
+  };
+  const pwRegex = /^\s*\d+\)\s+\[[^\]]+\]\s+[›>]\s+([^\s:]+):(\d+)(?::\d+)?\s+[›>]\s+([^\n]+)((?:\n(?!\s*\d+\)\s+\[|\s*\d+\s+failed\b|\s*Slow test|\s*FAIL\s+)[^\n]*){0,24})/gm;
+  let match;
+  while ((match = pwRegex.exec(text)) !== null) {
+    const filePath = match[1].trim();
+    const lineNumber = Number(match[2]);
+    const testName = match[3].trim();
+    const body = match[4].trim();
+    const errorLine = body.split("\n").map((l) => l.trim()).find((l) => /^(Error|TimeoutError|AssertionError|Expected|Received|locator\()/i.test(l)) || body.split("\n").map((l) => l.trim()).find(Boolean) || "Playwright test assertion failed";
+    pushUnique({
+      framework: "playwright",
+      filePath,
+      lineNumber: Number.isFinite(lineNumber) ? lineNumber : void 0,
+      testName,
+      errorMessage: errorLine.slice(0, 320),
+      stackExcerpt: body.slice(0, 700)
+    });
+  }
+  const junitRegex = /<testcase\b[^>]*classname=["']([^"']+)["'][^>]*name=["']([^"']+)["'][^>]*>[\s\S]*?<(?:failure|error)\b[^>]*message=["']([^"']*)["'][^>]*>([\s\S]*?)<\/(?:failure|error)>/gi;
+  while ((match = junitRegex.exec(text)) !== null) {
+    const filePath = match[1].trim().replace(/\./g, "/");
+    const testName = match[2].trim();
+    const msg = match[3].trim() || "JUnit/Selenium test failed";
+    const trace = match[4].trim();
+    pushUnique({
+      framework: "junit_selenium",
+      filePath,
+      testName,
+      errorMessage: msg.slice(0, 320),
+      stackExcerpt: trace.slice(0, 700)
+    });
+  }
+  const jestFileMatch = text.match(/^\s*FAIL\s+([^\s\n]+(?:\.[tj]sx?))/gm);
+  const defaultJestFile = jestFileMatch?.[0]?.replace(/^\s*FAIL\s+/, "").trim() || "test-suite";
+  const jestCaseRegex = /^\s*[●×✕]\s+([^\n]+)((?:\n(?!\s*[●×✕]\s+|\s*Test Suites:|\s*Tests:|\s*FAIL\s+)[^\n]*){0,20})/gm;
+  while ((match = jestCaseRegex.exec(text)) !== null) {
+    const testName = match[1].trim();
+    const body = match[2].trim();
+    const fileInTrace = body.match(/\(([^():\s]+\.[tj]sx?):(\d+):\d+\)/);
+    const errorLine = body.split("\n").map((l) => l.trim()).find((l) => /^(AssertionError|Error|TypeError|Expected|Received|expect\()/i.test(l)) || body.split("\n").map((l) => l.trim()).find(Boolean) || "Unit/integration test failed";
+    pushUnique({
+      framework: "jest_vitest",
+      filePath: fileInTrace?.[1] || defaultJestFile,
+      lineNumber: fileInTrace ? Number(fileInTrace[2]) : void 0,
+      testName,
+      errorMessage: errorLine.slice(0, 320),
+      stackExcerpt: body.slice(0, 700)
+    });
+  }
+  const pytestRegex = /^\s*FAILED\s+([^\s:]+\.py)::([^\s-]+)(?:\s*-\s*(.+))?$/gm;
+  while ((match = pytestRegex.exec(text)) !== null) {
+    const filePath = match[1].trim();
+    const testName = match[2].trim();
+    const msg = (match[3] ?? "Pytest assertion failed").trim();
+    pushUnique({
+      framework: "pytest",
+      filePath,
+      testName,
+      errorMessage: msg.slice(0, 320),
+      stackExcerpt: match[0].trim()
+    });
+  }
+  const ghAnnotRegex = /^\s*(?:\d{4}-\d{2}-\d{2}T[\d:.]+Z\s+)?::error(?:\s+([^:]+))?::(.+)$/gm;
+  while ((match = ghAnnotRegex.exec(text)) !== null) {
+    const meta = match[1] ?? "";
+    const msg = match[2].trim();
+    const fileMatch = meta.match(/file=([^,\s]+)/);
+    const lineMatch = meta.match(/line=(\d+)/);
+    pushUnique({
+      framework: "github_annotation",
+      filePath: fileMatch?.[1] || "workflow-job",
+      lineNumber: lineMatch ? Number(lineMatch[1]) : void 0,
+      testName: fileMatch ? `Annotation in ${fileMatch[1]}` : "GitHub Actions Step Failure",
+      errorMessage: msg.slice(0, 320),
+      stackExcerpt: match[0].trim()
+    });
+  }
+  if (failures.length === 0) {
+    const lines = text.split("\n");
+    const errIdx = lines.findIndex(
+      (l) => /(AssertionError|TimeoutError|TypeError|ReferenceError|Process completed with exit code [1-9]|FAIL\s+)/i.test(
+        l
+      )
+    );
+    if (errIdx >= 0) {
+      const snippet = lines.slice(Math.max(0, errIdx - 2), errIdx + 10).join("\n").trim();
+      pushUnique({
+        framework: "generic",
+        filePath: "ci-log",
+        testName: "Workflow job execution failure",
+        errorMessage: lines[errIdx].trim().slice(0, 320),
+        stackExcerpt: snippet.slice(0, 700)
+      });
+    }
+  }
+  return failures;
+}
+function classifyCiFailures(failures, options) {
+  const flakyRetriesUsed = Number(options?.flakyRetriesUsed ?? 0);
+  const maxFlakyRetries = Math.max(0, Math.min(2, Number(options?.maxFlakyRetries ?? 1)));
+  if (failures.length === 0) {
+    return {
+      primaryCategory: "env_infra",
+      recommendedAction: "escalate_human",
+      rationale: "No structured test case errors were extracted from the job logs; inspect the raw runner output.",
+      flakyCount: 0,
+      codeOrTestBugCount: 0,
+      infraCount: 0
+    };
+  }
+  const flakyCount = failures.filter((f) => f.category === "flaky_timeout").length;
+  const infraCount = failures.filter((f) => f.category === "env_infra").length;
+  const codeOrTestBugCount = failures.length - flakyCount - infraCount;
+  if (flakyCount === failures.length && flakyRetriesUsed < maxFlakyRetries) {
+    return {
+      primaryCategory: "flaky_timeout",
+      recommendedAction: "retry_flaky",
+      rationale: `All ${flakyCount} failure(s) match transient network/timeout flake patterns. Re-running failed GitHub jobs first (${flakyRetriesUsed + 1}/${maxFlakyRetries}) before invoking AI code repair.`,
+      flakyCount,
+      codeOrTestBugCount,
+      infraCount
+    };
+  }
+  if (infraCount === failures.length) {
+    return {
+      primaryCategory: "env_infra",
+      recommendedAction: "escalate_human",
+      rationale: `Detected ${infraCount} environment/credentials/infrastructure failure(s). Code patches cannot fix missing secrets or down staging dependencies; alerting you immediately.`,
+      flakyCount,
+      codeOrTestBugCount,
+      infraCount
+    };
+  }
+  const counts = {
+    ui_selector: 0,
+    api_contract: 0,
+    logic_bug: 0,
+    flaky_timeout: 0,
+    env_infra: 0
+  };
+  for (const f of failures) counts[f.category] += 1;
+  const ordered = ["ui_selector", "api_contract", "logic_bug", "flaky_timeout", "env_infra"];
+  const primaryCategory = ordered.reduce((best, cur) => counts[cur] > counts[best] ? cur : best, "logic_bug");
+  return {
+    primaryCategory,
+    recommendedAction: "ai_fix",
+    rationale: flakyCount > 0 && codeOrTestBugCount > 0 ? `Found ${codeOrTestBugCount} deterministic test/code regression(s) alongside ${flakyCount} timeout flake(s). Dispatching structured failure bundle to AI repair agent for a verified Draft PR.` : `Found ${codeOrTestBugCount || failures.length} deterministic failure(s) (${primaryCategory.replace("_", " ")}). Dispatching to AI repair agent to patch and open a Draft PR.`,
+    flakyCount,
+    codeOrTestBugCount,
+    infraCount
+  };
+}
+function formatDurationCompact(seconds) {
+  const safe = Math.max(0, Math.round(seconds));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor(safe % 3600 / 60);
+  const secs = safe % 60;
+  if (hrs > 0) return `${hrs}h ${mins}m`;
+  if (mins > 0) return `${mins}m ${secs}s`;
+  return `${secs}s`;
+}
+function buildStatusEmailSummary(run, milestone) {
+  const milestoneTitle = {
+    triggered: "Workflow Run Triggered",
+    failures_captured: "Failures Captured & Triaged",
+    retrying_flaky: "Flaky Jobs Auto-Retried",
+    fixing: "AI Self-Healing Started",
+    pr_opened: "Auto-Fix Draft PR Opened",
+    passed: "Pipeline Passed Green",
+    escalated: "Human Review Needed (Escalated)"
+  };
+  const subject = `[CI Autopilot] ${run.repoSlug} #${run.runNumber} \u2014 ${milestoneTitle[milestone]}`;
+  const failureLines = run.failures.length > 0 ? run.failures.slice(0, 6).map(
+    (f, idx) => `  ${idx + 1}. [${f.category}] ${f.filePath}${f.lineNumber ? `:${f.lineNumber}` : ""} \u2014 ${f.testName}
+     ${f.errorMessage}`
+  ).join("\n") : "  None captured.";
+  const fixLines = run.fixAttempt ? [
+    `AI Repair Engine: ${CI_ENGINE_META[run.fixAttempt.engine].shortLabel} (${run.fixAttempt.modelUsed})`,
+    `Root Cause: ${run.fixAttempt.rootCauseSummary}`,
+    `Fix Branch: ${run.fixAttempt.branchName}`,
+    run.fixAttempt.prUrl ? `Draft PR: ${run.fixAttempt.prUrl}` : "Draft PR: Pending repository write token",
+    `Verification: ${run.fixAttempt.verificationNotes}`
+  ].join("\n") : "AI Repair: Not yet executed.";
+  const body = [
+    `CI Autopilot Status Update`,
+    `==========================`,
+    `Milestone: ${milestoneTitle[milestone]}`,
+    `Repository: ${run.repoSlug} (${run.branch} @ ${run.commitSha.slice(0, 8)})`,
+    `Workflow: ${run.workflowName} (#${run.runNumber})`,
+    `Duration: ${formatDurationCompact(run.durationSec)}`,
+    `Current Status: ${run.status}`,
+    "",
+    `Captured Failures (${run.failures.length}):`,
+    failureLines,
+    "",
+    fixLines,
+    "",
+    run.htmlUrl ? `GitHub Actions Run: ${run.htmlUrl}` : "",
+    `Sent automatically by CI Autopilot while running in the cloud (no laptop required).`
+  ].filter((line) => line !== void 0).join("\n");
+  return { subject, body };
+}
+function buildSlackWebhookPayload(run, milestone) {
+  const { subject } = buildStatusEmailSummary(run, milestone);
+  const prLine = run.fixAttempt?.prUrl ? `
+*Draft PR:* <${run.fixAttempt.prUrl}|${run.fixAttempt.branchName}>` : "";
+  const summaryLine = run.fixAttempt?.rootCauseSummary ? `
+*Root Cause:* ${run.fixAttempt.rootCauseSummary}` : "";
+  return {
+    text: `${subject} \u2014 ${run.failures.length} failure(s), duration ${formatDurationCompact(run.durationSec)}`,
+    blocks: [
+      {
+        type: "section",
+        text: {
+          type: "mrkdwn",
+          text: `*${subject}*
+*Branch:* \`${run.branch}\` \xB7 *Duration:* ${formatDurationCompact(run.durationSec)} \xB7 *Failures:* ${run.failures.length}${summaryLine}${prLine}`
+        }
+      }
+    ]
+  };
+}
+function buildSimulatedFixAttempt(run, engine, modelName) {
+  const now = /* @__PURE__ */ new Date();
+  const t = (offsetSec) => new Date(now.getTime() + offsetSec * 1e3).toISOString();
+  const branchName = `ci-autofix/run-${run.runNumber}`;
+  const prNumber = 240 + run.runNumber % 50;
+  return {
+    id: `fix_${run.runNumber}_${now.getTime().toString(36)}`,
+    engine,
+    modelUsed: modelName || CI_ENGINE_META[engine].defaultModel,
+    interactionId: engine === "antigravity" ? `ag_${now.getTime().toString(36)}` : void 0,
+    category: "ui_selector",
+    rootCauseSummary: 'Commit a4f9c21e renamed the checkout CTA test ID to "submit-order-cta" without updating the Playwright selector in order-confirm.spec.ts, and taxCalculator.ts rounded line-item tax via Math.floor instead of half-up cent rounding.',
+    verificationStatus: "passed",
+    verificationNotes: "Re-ran e2e/checkout/order-confirm.spec.ts and src/services/pricing/taxCalculator.test.ts: 2/2 passed (0 failures). Catalog availability timeout verified green on retry.",
+    branchName,
+    prUrl: `https://github.com/${run.repoSlug}/pull/${prNumber}`,
+    prNumber,
+    patchedFiles: [
+      {
+        path: "e2e/checkout/order-confirm.spec.ts",
+        summary: "Updated Playwright order confirm locator to resilient accessible role selector after CTA refactor.",
+        diffPreview: `@@ -81,7 +81,7 @@ test('submits order with invoice', async ({ page }) => {
+   await page.getByLabel('Tax ID').fill('TAX-904218');
+-  await page.locator('[data-testid="confirm-order-btn"]').click();
++  await page.getByRole('button', { name: /Confirm Order/i }).click();
+   await expect(page.getByText('Order Confirmed')).toBeVisible();
+ });`
+      },
+      {
+        path: "src/services/pricing/taxCalculator.ts",
+        summary: "Fixed half-up cent rounding in splitTaxAmount() so multi-item tax totals match the invoice contract.",
+        diffPreview: `@@ -24,7 +24,7 @@ export function splitTaxAmount(taxableCents: number, ratePct: number) {
+   const totalTax = Math.round((taxableCents * ratePct) / 100);
+-  const primaryTax = Math.floor(totalTax / 2) / 100;
++  const primaryTax = Math.round(totalTax / 2) / 100;
+   const secondaryTax = Number(((totalTax - Math.round(totalTax / 2)) / 100).toFixed(2));
+   return { taxTotal: Number((primaryTax + secondaryTax).toFixed(2)) };
+ }`
+      }
+    ],
+    proofSteps: [
+      {
+        id: "step_1",
+        kind: "thought",
+        title: "Triaged 3 captured failures from 1h 48m CI run",
+        detail: "Separated transient 503 catalog timeout (flaky) from deterministic selector failure in order-confirm.spec.ts and rounding bug in taxCalculator.ts.",
+        timestamp: t(1),
+        status: "completed"
+      },
+      {
+        id: "step_2",
+        kind: "tool",
+        title: "Inspected recent commit diff a4f9c21e & failing test files",
+        detail: "Matched recent CTA rename in CheckoutFooter.tsx against failing Playwright locator and audited splitTaxAmount() arithmetic.",
+        timestamp: t(4),
+        status: "completed"
+      },
+      {
+        id: "step_3",
+        kind: "patch",
+        title: `Generated minimal patch via ${CI_ENGINE_META[engine].shortLabel} (${modelName || CI_ENGINE_META[engine].defaultModel})`,
+        detail: "Patched 2 files (e2e/checkout/order-confirm.spec.ts, src/services/pricing/taxCalculator.ts) with zero unrelated edits.",
+        timestamp: t(9),
+        status: "completed"
+      },
+      {
+        id: "step_4",
+        kind: "verify",
+        title: "Verified targeted tests & created Draft Pull Request",
+        detail: `Pushed branch ${branchName} and opened Draft PR #${prNumber} against ${run.branch}.`,
+        timestamp: t(15),
+        status: "completed"
+      },
+      {
+        id: "step_5",
+        kind: "notify",
+        title: "Dispatched status update with PR link & root-cause summary",
+        detail: "Prepared Email & Webhook notification summarizing what failed, what changed, and how to review & merge.",
+        timestamp: t(17),
+        status: "completed"
+      }
+    ],
+    createdAt: now.toISOString()
+  };
+}
+
+// server/ciAutopilotRunner.ts
+var execFileAsync2 = promisify2(execFile2);
+var cachedSystemTooling = null;
+var cachedSystemToolingAt = 0;
+async function isBinaryOnPath(binary) {
+  if (!/^[a-z0-9_-]{1,32}$/i.test(binary)) return false;
+  try {
+    await execFileAsync2("which", [binary], { timeout: 1500 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function detectSystemAgentTooling() {
+  const now = Date.now();
+  if (cachedSystemTooling && now - cachedSystemToolingAt < 6e4) {
+    return cachedSystemTooling;
+  }
+  const [claudeCliAvailable, geminiCliAvailable, antigravityCliAvailable, gitCliAvailable] = await Promise.all([
+    isBinaryOnPath("claude"),
+    isBinaryOnPath("gemini"),
+    isBinaryOnPath("antigravity"),
+    isBinaryOnPath("git")
+  ]);
+  cachedSystemTooling = {
+    claudeCliAvailable,
+    geminiCliAvailable,
+    antigravityCliAvailable,
+    gitCliAvailable,
+    checkedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  cachedSystemToolingAt = now;
+  return cachedSystemTooling;
+}
+var MAX_BUFFERED_RUNS = 40;
+var recentServerRuns = [];
+function getBufferedCiRuns() {
+  return [...recentServerRuns];
+}
+function upsertBufferedCiRun(run) {
+  const idx = recentServerRuns.findIndex((r) => r.id === run.id || run.githubRunId && r.githubRunId === run.githubRunId);
+  if (idx >= 0) {
+    recentServerRuns[idx] = run;
+  } else {
+    recentServerRuns.unshift(run);
+    if (recentServerRuns.length > MAX_BUFFERED_RUNS) {
+      recentServerRuns.length = MAX_BUFFERED_RUNS;
+    }
+  }
+}
+async function getCiAutopilotServerStatus() {
+  const mail = getSalesMailStatus();
+  const systemTooling = await detectSystemAgentTooling();
+  const hasGemini = Boolean(getGeminiOrGoogleApiKey());
+  const hasAnthropic = Boolean(process.env.ANTHROPIC_API_KEY?.trim());
+  const hasOpenAi = Boolean(process.env.OPENAI_API_KEY?.trim());
+  const hasOpenRouter = Boolean(process.env.OPENROUTER_API_KEY?.trim());
+  const hasGroq = Boolean(process.env.GROQ_API_KEY?.trim());
+  const hasLocalServer = Boolean(process.env.LOCAL_LLM_BASE_URL?.trim());
+  const best = pickBestAvailableCiEngine({
+    claudeApi: hasAnthropic,
+    claudeCli: systemTooling.claudeCliAvailable,
+    antigravity: hasGemini,
+    localLlm: hasLocalServer,
+    openai: hasOpenAi,
+    openrouter: hasOpenRouter,
+    groq: hasGroq
+  });
+  return {
+    githubConfigured: Boolean(process.env.GITHUB_TOKEN?.trim()),
+    webhookSecretConfigured: Boolean(process.env.CI_WEBHOOK_SECRET?.trim()),
+    mailConfigured: mail.configured,
+    mailProviderLabel: mail.providerLabel,
+    defaultNotifyEmail: process.env.CI_DEFAULT_NOTIFY_EMAIL?.trim() || null,
+    alertWebhookConfigured: Boolean(process.env.CI_ALERT_WEBHOOK_URL?.trim()),
+    systemTooling,
+    recommendedEngine: best?.engine ?? null,
+    recommendedEngineReason: best?.reason ?? "No server API key or system CLI detected yet. Connect Ollama/LM Studio in Local Model Hub or add ANTHROPIC_API_KEY / GEMINI_API_KEY in Settings > Secrets.",
+    localLlmServerConfigured: hasLocalServer,
+    localLlmDefaultModel: process.env.LOCAL_LLM_MODEL?.trim() || "qwen2.5-coder:14b",
+    bufferedWebhookRunsCount: recentServerRuns.length,
+    engines: {
+      auto: {
+        configured: Boolean(best),
+        label: CI_ENGINE_META.auto.label,
+        envHint: CI_ENGINE_META.auto.envHint,
+        defaultModel: best ? CI_ENGINE_META[best.engine].defaultModel : "auto-best-available"
+      },
+      claude: {
+        configured: hasAnthropic || systemTooling.claudeCliAvailable,
+        label: CI_ENGINE_META.claude.label,
+        envHint: systemTooling.claudeCliAvailable ? "System claude CLI detected" : CI_ENGINE_META.claude.envHint,
+        defaultModel: CI_ENGINE_META.claude.defaultModel
+      },
+      antigravity: {
+        configured: hasGemini,
+        label: CI_ENGINE_META.antigravity.label,
+        envHint: CI_ENGINE_META.antigravity.envHint,
+        defaultModel: CI_ENGINE_META.antigravity.defaultModel
+      },
+      local_llm: {
+        configured: hasLocalServer,
+        label: CI_ENGINE_META.local_llm.label,
+        envHint: CI_ENGINE_META.local_llm.envHint,
+        defaultModel: process.env.LOCAL_LLM_MODEL?.trim() || CI_ENGINE_META.local_llm.defaultModel
+      },
+      openai: {
+        configured: hasOpenAi,
+        label: CI_ENGINE_META.openai.label,
+        envHint: CI_ENGINE_META.openai.envHint,
+        defaultModel: CI_ENGINE_META.openai.defaultModel
+      },
+      openrouter: {
+        configured: hasOpenRouter,
+        label: CI_ENGINE_META.openrouter.label,
+        envHint: CI_ENGINE_META.openrouter.envHint,
+        defaultModel: CI_ENGINE_META.openrouter.defaultModel
+      },
+      groq: {
+        configured: hasGroq,
+        label: CI_ENGINE_META.groq.label,
+        envHint: CI_ENGINE_META.groq.envHint,
+        defaultModel: CI_ENGINE_META.groq.defaultModel
+      }
+    }
+  };
+}
+function verifyCiWebhookSignature(rawPayload, signatureHeader, secret) {
+  const cleanSecret = secret.trim();
+  const sig = (signatureHeader ?? "").trim();
+  if (!cleanSecret || !sig) return false;
+  const expected = `sha256=${crypto3.createHmac("sha256", cleanSecret).update(rawPayload, "utf8").digest("hex")}`;
+  const expectedBuf = Buffer.from(expected, "utf8");
+  const providedBuf = Buffer.from(sig, "utf8");
+  if (expectedBuf.length !== providedBuf.length) return false;
+  return crypto3.timingSafeEqual(expectedBuf, providedBuf);
+}
+function requireGitHubToken() {
+  const token = process.env.GITHUB_TOKEN?.trim();
+  if (!token) {
+    throw new Error(
+      "GITHUB_TOKEN is not configured on the server. Add a GitHub token with Actions, Contents, and Pull Requests scopes in Settings > Secrets."
+    );
+  }
+  return token;
+}
+async function githubApiFetch(path5, options = {}) {
+  const token = requireGitHubToken();
+  const url = `https://api.github.com${path5.startsWith("/") ? path5 : `/${path5}`}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2e4);
+  try {
+    const res = await fetch(url, {
+      method: options.method ?? "GET",
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "AgentKova-CI-Autopilot/1.0",
+        ...options.body ? { "Content-Type": "application/json" } : {}
+      },
+      body: options.body ? JSON.stringify(options.body) : void 0,
+      signal: controller.signal
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      throw new Error(`GitHub API ${res.status}: ${text.slice(0, 320)}`);
+    }
+    if (options.expectText) {
+      return { status: res.status, data: text };
+    }
+    const parsed = text.trim() ? JSON.parse(text) : {};
+    return { status: res.status, data: parsed };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function testGitHubRepository(repoSlugRaw) {
+  const parsed = parseGitHubRepoSlug(repoSlugRaw);
+  if (!parsed.ok) throw new Error(parsed.error);
+  const repoRes = await githubApiFetch(
+    `/repos/${parsed.owner}/${parsed.repo}`
+  );
+  const wfRes = await githubApiFetch(`/repos/${parsed.owner}/${parsed.repo}/actions/workflows?per_page=30`);
+  return {
+    ok: true,
+    repoSlug: parsed.slug,
+    defaultBranch: repoRes.data.default_branch || "main",
+    privateRepo: Boolean(repoRes.data.private),
+    workflows: (wfRes.data.workflows ?? []).map((w) => ({
+      id: w.id,
+      name: w.name,
+      path: w.path,
+      state: w.state
+    }))
+  };
+}
+async function triggerGitHubWorkflow(input) {
+  const parsed = parseGitHubRepoSlug(input.repoSlug);
+  if (!parsed.ok) throw new Error(parsed.error);
+  const wf = validateWorkflowFilename(input.workflowFile);
+  if (!wf.ok) throw new Error(wf.error);
+  const br = validateBranchName(input.branch);
+  if (!br.ok) throw new Error(br.error);
+  const safeInputs = {};
+  if (input.inputs && typeof input.inputs === "object") {
+    for (const [k, v] of Object.entries(input.inputs).slice(0, 10)) {
+      if (/^[a-zA-Z0-9_-]{1,40}$/.test(k) && typeof v === "string") {
+        safeInputs[k] = v.slice(0, 200);
+      }
+    }
+  }
+  await githubApiFetch(
+    `/repos/${parsed.owner}/${parsed.repo}/actions/workflows/${encodeURIComponent(wf.filename)}/dispatches`,
+    {
+      method: "POST",
+      body: {
+        ref: br.branch,
+        ...Object.keys(safeInputs).length > 0 ? { inputs: safeInputs } : {}
+      }
+    }
+  );
+  return {
+    ok: true,
+    repoSlug: parsed.slug,
+    workflowFile: wf.filename,
+    branch: br.branch,
+    triggeredAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+async function rerunFailedGitHubJobs(input) {
+  const parsed = parseGitHubRepoSlug(input.repoSlug);
+  if (!parsed.ok) throw new Error(parsed.error);
+  if (!Number.isInteger(input.githubRunId) || input.githubRunId <= 0) {
+    throw new Error("Provide a valid positive GitHub workflow run ID.");
+  }
+  await githubApiFetch(
+    `/repos/${parsed.owner}/${parsed.repo}/actions/runs/${input.githubRunId}/rerun-failed-jobs`,
+    { method: "POST" }
+  );
+  return { ok: true, githubRunId: input.githubRunId };
+}
+async function syncGitHubWorkflowRuns(input) {
+  const parsed = parseGitHubRepoSlug(input.repoSlug);
+  if (!parsed.ok) throw new Error(parsed.error);
+  const listPath = input.workflowFile?.trim() ? `/repos/${parsed.owner}/${parsed.repo}/actions/workflows/${encodeURIComponent(
+    input.workflowFile.trim().replace(/^\.github\/workflows\//i, "")
+  )}/runs?per_page=8` : `/repos/${parsed.owner}/${parsed.repo}/actions/runs?per_page=8`;
+  const runsRes = await githubApiFetch(listPath);
+  const rawRuns = runsRes.data.workflow_runs ?? [];
+  const results = [];
+  for (const r of rawRuns.slice(0, 6)) {
+    const startedMs = r.run_started_at ? Date.parse(r.run_started_at) : Date.now();
+    const endedMs = r.updated_at ? Date.parse(r.updated_at) : Date.now();
+    const durationSec = Math.max(0, Math.round((endedMs - startedMs) / 1e3));
+    let status = "in_progress";
+    if (r.status === "queued") status = "queued";
+    else if (r.status === "completed") {
+      status = r.conclusion === "success" ? "passed" : "analyzing";
+    }
+    const jobs = [];
+    let failures = [];
+    if (r.status === "completed" && r.conclusion === "failure" && results.length < 2) {
+      try {
+        const jobsRes = await githubApiFetch(`/repos/${parsed.owner}/${parsed.repo}/actions/runs/${r.id}/jobs?per_page=20`);
+        for (const j of jobsRes.data.jobs ?? []) {
+          const jStart = j.started_at ? Date.parse(j.started_at) : startedMs;
+          const jEnd = j.completed_at ? Date.parse(j.completed_at) : endedMs;
+          const failedSteps = (j.steps ?? []).filter((s) => s.conclusion === "failure").map((s) => s.name);
+          jobs.push({
+            id: String(j.id),
+            name: j.name,
+            status: j.status,
+            conclusion: j.conclusion,
+            durationSec: Math.max(0, Math.round((jEnd - jStart) / 1e3)),
+            failedSteps
+          });
+          if (j.conclusion === "failure" && failures.length < 10) {
+            try {
+              const logRes = await githubApiFetch(
+                `/repos/${parsed.owner}/${parsed.repo}/actions/jobs/${j.id}/logs`,
+                { expectText: true }
+              );
+              const parsedLogFailures = parseCiFailureLogs(logRes.data.slice(-45e3));
+              failures = [...failures, ...parsedLogFailures].slice(0, 15);
+            } catch {
+            }
+          }
+        }
+      } catch {
+      }
+    }
+    results.push({
+      id: `gh_run_${r.id}`,
+      repoId: input.repoId,
+      repoSlug: parsed.slug,
+      githubRunId: r.id,
+      runNumber: r.run_number,
+      workflowName: r.name || "GitHub Actions Workflow",
+      workflowFile: (r.path || input.workflowFile || "workflow.yml").replace(/^\.github\/workflows\//i, ""),
+      branch: r.head_branch || "main",
+      commitSha: r.head_sha || "unknown",
+      commitMessage: (r.head_commit?.message || "").split("\n")[0].slice(0, 180),
+      triggerSource: r.event === "schedule" ? "schedule" : r.event === "workflow_dispatch" ? "manual" : "webhook",
+      status,
+      durationSec,
+      startedAt: r.run_started_at || (/* @__PURE__ */ new Date()).toISOString(),
+      completedAt: r.status === "completed" ? r.updated_at : void 0,
+      htmlUrl: r.html_url,
+      flakyRetriesUsed: 0,
+      autoFixAttemptsUsed: 0,
+      jobs,
+      failures,
+      notifications: []
+    });
+  }
+  return results;
+}
+async function dispatchCiStatusNotification(input) {
+  const entries = [];
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const { subject, body } = buildStatusEmailSummary(input.run, input.milestone);
+  const emailTarget = sanitizeEmailAddress(
+    input.notifyEmail || process.env.CI_DEFAULT_NOTIFY_EMAIL || ""
+  );
+  if (emailTarget) {
+    const mailStatus = getSalesMailStatus();
+    if (mailStatus.configured) {
+      try {
+        await sendSalesServerEmail({
+          to: emailTarget,
+          subject,
+          body,
+          senderName: "Agent Kova CI Autopilot"
+        });
+        entries.push({
+          id: `notif_email_${Date.now().toString(36)}`,
+          milestone: input.milestone,
+          channel: "email",
+          target: emailTarget,
+          status: "sent",
+          summary: `${subject} delivered via ${mailStatus.providerLabel}.`,
+          timestamp: now
+        });
+      } catch (err) {
+        entries.push({
+          id: `notif_email_err_${Date.now().toString(36)}`,
+          milestone: input.milestone,
+          channel: "email",
+          target: emailTarget,
+          status: "failed",
+          summary: err instanceof Error ? err.message : "Email delivery failed.",
+          timestamp: now
+        });
+      }
+    } else {
+      entries.push({
+        id: `notif_email_skip_${Date.now().toString(36)}`,
+        milestone: input.milestone,
+        channel: "email",
+        target: emailTarget,
+        status: "skipped",
+        summary: "Mail provider not configured on server (add BREVO_API_KEY, RESEND_API_KEY, or SMTP_* in Settings > Secrets).",
+        timestamp: now
+      });
+    }
+  }
+  const webhookRaw = (input.slackWebhookUrl || process.env.CI_ALERT_WEBHOOK_URL || "").trim();
+  if (webhookRaw) {
+    try {
+      const safeUrl = await validateAndResolveExternalUrl(webhookRaw);
+      const payload = buildSlackWebhookPayload(input.run, input.milestone);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1e4);
+      try {
+        const res = await fetch(safeUrl.toString(), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          redirect: "error",
+          signal: controller.signal
+        });
+        entries.push({
+          id: `notif_wh_${Date.now().toString(36)}`,
+          milestone: input.milestone,
+          channel: "webhook",
+          target: safeUrl.hostname,
+          status: res.ok ? "sent" : "failed",
+          summary: res.ok ? `Posted ${input.milestone} update to ${safeUrl.hostname}.` : `Webhook returned HTTP ${res.status}.`,
+          timestamp: now
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (err) {
+      entries.push({
+        id: `notif_wh_err_${Date.now().toString(36)}`,
+        milestone: input.milestone,
+        channel: "webhook",
+        target: "webhook",
+        status: "failed",
+        summary: err instanceof Error ? err.message : "Blocked or unreachable webhook URL.",
+        timestamp: now
+      });
+    }
+  }
+  if (entries.length === 0) {
+    entries.push({
+      id: `notif_dash_${Date.now().toString(36)}`,
+      milestone: input.milestone,
+      channel: "dashboard",
+      target: "Kova Dashboard",
+      status: "sent",
+      summary: subject,
+      timestamp: now
+    });
+  }
+  return entries;
+}
+function extractRepairPlanJson(rawText) {
+  const jsonMatch = rawText.match(/```json\s*([\s\S]*?)\s*```/i) || rawText.match(/(\{[\s\S]*\})/);
+  if (jsonMatch) {
+    try {
+      const cleaned = jsonMatch[1].replace(/,\s*([}\]])/g, "$1");
+      const parsed = JSON.parse(cleaned);
+      const files = Array.isArray(parsed.patchedFiles) ? parsed.patchedFiles.filter((f) => typeof f?.path === "string" && f.path.trim()).slice(0, 8).map((f) => ({
+        path: String(f.path).trim().replace(/^\/+/, ""),
+        summary: String(f.summary || "Updated file to fix failing test case.").slice(0, 300),
+        diffPreview: String(f.diffPreview || "").slice(0, 4e3),
+        content: typeof f.content === "string" ? f.content.slice(0, 12e4) : void 0
+      })) : [];
+      return {
+        rootCauseSummary: typeof parsed.rootCauseSummary === "string" && parsed.rootCauseSummary.trim() ? parsed.rootCauseSummary.trim().slice(0, 800) : rawText.trim().slice(0, 500),
+        verificationNotes: typeof parsed.verificationNotes === "string" && parsed.verificationNotes.trim() ? parsed.verificationNotes.trim().slice(0, 600) : "Patch generated; verify on Draft PR CI run.",
+        patchedFiles: files
+      };
+    } catch {
+    }
+  }
+  return {
+    rootCauseSummary: rawText.trim().slice(0, 800) || "AI engine completed root-cause diagnosis.",
+    verificationNotes: "Review diagnostic summary and apply suggested patch in repository.",
+    patchedFiles: []
+  };
+}
+function buildRepairPrompt(run) {
+  const failureBlock = run.failures.slice(0, 10).map(
+    (f, i) => `Failure ${i + 1} [${f.framework} / ${f.category}]:
+File: ${f.filePath}${f.lineNumber ? `:${f.lineNumber}` : ""}
+Test: ${f.testName}
+Error: ${f.errorMessage}
+Stack/Log:
+${f.stackExcerpt}`
+  ).join("\n\n---\n\n");
+  return [
+    `You are an autonomous senior QA & Software Engineer fixing CI failures for repository "${run.repoSlug}" on branch "${run.branch}" (commit ${run.commitSha.slice(0, 10)}).`,
+    `Workflow: ${run.workflowName} (#${run.runNumber}), Commit message: "${run.commitMessage}"`,
+    "",
+    "Captured Failing Test Cases:",
+    failureBlock || "No structured test failures extracted.",
+    "",
+    "Instructions:",
+    "1. Identify the exact root cause for each deterministic failure (ignore purely transient 503 timeouts if already retried).",
+    "2. Propose minimal, production-safe file patches (never weaken assertions to hide real bugs).",
+    "3. Return a valid JSON block wrapped in ```json ... ``` with exact keys:",
+    "{",
+    '  "rootCauseSummary": "Concise 2-3 sentence root cause explanation",',
+    '  "verificationNotes": "Exact test command(s) run or recommended to verify the fix",',
+    '  "patchedFiles": [',
+    '    { "path": "relative/file/path.ts", "summary": "What changed", "diffPreview": "@@ ... @@\\n-old\\n+new", "content": "Optional full updated file content when complete file is known" }',
+    "  ]",
+    "}"
+  ].join("\n");
+}
+async function runAntigravityRepair(run, modelName) {
+  const apiKey = getGeminiOrGoogleApiKey();
+  if (!apiKey) {
+    throw new Error(
+      "GEMINI_API_KEY is not configured on the server. Add a paid Gemini API key in Settings > Secrets to run Antigravity."
+    );
+  }
+  const ai = new GoogleGenAI3({ apiKey });
+  const allowedModels = /* @__PURE__ */ new Set([
+    "gemini-4-carbon",
+    "gemini-4-neon",
+    "gemini-4-argon",
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash"
+  ]);
+  const safeModel = allowedModels.has(modelName) ? modelName : "gemini-4-carbon";
+  const prompt = buildRepairPrompt(run);
+  const githubToken = process.env.GITHUB_TOKEN?.trim();
+  const parsedRepo = parseGitHubRepoSlug(run.repoSlug);
+  const credentialId = "kova-ci-github";
+  let hasGithubCredential = false;
+  if (githubToken && parsedRepo.ok) {
+    try {
+      await ai.credentials.create({
+        id: credentialId,
+        type: "bearer_token",
+        token: githubToken
+      });
+      hasGithubCredential = true;
+    } catch {
+      try {
+        await ai.credentials.update(credentialId, {
+          type: "bearer_token",
+          token: githubToken
+        });
+        hasGithubCredential = true;
+      } catch {
+        hasGithubCredential = false;
+      }
+    }
+  }
+  const environmentConfig = parsedRepo.ok && hasGithubCredential ? {
+    type: "remote",
+    sources: [
+      {
+        type: "repository",
+        source: `https://github.com/${parsedRepo.slug}`,
+        target: "/workspace/repo"
+      }
+    ],
+    network: {
+      allowlist: [
+        { domain: "github.com", credential: credentialId },
+        { domain: "api.github.com", credential: credentialId },
+        { domain: "registry.npmjs.org" },
+        { domain: "pypi.org" }
+      ]
+    }
+  } : { type: "remote" };
+  const interaction = await ai.interactions.create(
+    {
+      agent: "antigravity-preview-09-2026",
+      input: prompt,
+      environment: environmentConfig,
+      agent_config: {
+        type: "antigravity",
+        model: safeModel,
+        max_total_tokens: "250000"
+      }
+    },
+    { timeout: 3e5 }
+  );
+  let fullOutput = "";
+  const proofSteps = [];
+  const rawSteps = Array.isArray(interaction.steps) ? interaction.steps : [];
+  rawSteps.forEach((step, idx) => {
+    const stepType = String(step.type || "");
+    const ts = (/* @__PURE__ */ new Date()).toISOString();
+    if (stepType === "thought") {
+      const summaryArr = Array.isArray(step.summary) ? step.summary : [];
+      const text = summaryArr.map((c) => typeof c?.text === "string" ? c.text : "").join("").trim();
+      if (text) {
+        proofSteps.push({
+          id: `ag_thought_${idx}`,
+          kind: "thought",
+          title: "Antigravity reasoning",
+          detail: text.slice(0, 420),
+          timestamp: ts,
+          status: "completed"
+        });
+      }
+    } else if (stepType === "code_execution_call") {
+      proofSteps.push({
+        id: `ag_cmd_${idx}`,
+        kind: "command",
+        title: "Executed command in remote Linux sandbox",
+        detail: String(step.code || step.arguments || "Running diagnostics & tests").slice(0, 320),
+        timestamp: ts,
+        status: "completed"
+      });
+    } else if (stepType === "code_execution_result") {
+      const resVal = typeof step.result === "string" ? step.result : JSON.stringify(step.result ?? "");
+      proofSteps.push({
+        id: `ag_res_${idx}`,
+        kind: "verify",
+        title: "Sandbox command output",
+        detail: resVal.slice(0, 320),
+        timestamp: ts,
+        status: "completed"
+      });
+    } else if (stepType === "model_output") {
+      const contentArr = Array.isArray(step.content) ? step.content : [];
+      for (const c of contentArr) {
+        if (c?.type === "text" && typeof c.text === "string") {
+          fullOutput += c.text;
+        }
+      }
+    }
+  });
+  if (!fullOutput && typeof interaction.output_text === "string") {
+    fullOutput = interaction.output_text;
+  }
+  const plan = extractRepairPlanJson(fullOutput);
+  if (proofSteps.length === 0) {
+    proofSteps.push({
+      id: "ag_done",
+      kind: "patch",
+      title: `Antigravity (${safeModel}) completed analysis`,
+      detail: plan.rootCauseSummary.slice(0, 300),
+      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      status: "completed"
+    });
+  }
+  return {
+    plan,
+    proofSteps,
+    interactionId: String(interaction.id || `ag_${Date.now().toString(36)}`),
+    modelUsed: safeModel
+  };
+}
+async function runServerLocalLlmRepair(run, modelName) {
+  const baseUrl = (process.env.LOCAL_LLM_BASE_URL ?? "").trim().replace(/\/+$/, "");
+  if (!baseUrl) {
+    throw new Error(
+      "LOCAL_LLM_BASE_URL is not set on this cloud server. Either connect Ollama/LM Studio in Kova Local Model Hub (runs directly from your browser) or set LOCAL_LLM_BASE_URL in .env for 24/7 self-hosted runner inference."
+    );
+  }
+  const model = (modelName || process.env.LOCAL_LLM_MODEL || "qwen2.5-coder:14b").trim();
+  const endpoint = baseUrl.endsWith("/chat/completions") ? baseUrl : baseUrl.endsWith("/v1") ? `${baseUrl}/chat/completions` : `${baseUrl}/v1/chat/completions`;
+  const headers = { "Content-Type": "application/json" };
+  const apiKey = process.env.LOCAL_LLM_API_KEY?.trim();
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 9e4);
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model,
+        messages: [
+          {
+            role: "system",
+            content: "You are a senior QA and software engineer. Return concise root-cause analysis and minimal patches in strict JSON wrapped in ```json ... ```."
+          },
+          { role: "user", content: buildRepairPrompt(run) }
+        ]
+      }),
+      signal: controller.signal
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      throw new Error(`Local LLM endpoint returned HTTP ${res.status}: ${text.slice(0, 300)}`);
+    }
+    const parsed = JSON.parse(text);
+    const reply = parsed.choices?.[0]?.message?.content || text;
+    const plan = extractRepairPlanJson(reply);
+    return {
+      plan,
+      modelUsed: model,
+      proofSteps: [
+        {
+          id: "local_1",
+          kind: "thought",
+          title: `Queried self-hosted Local LLM (${model})`,
+          detail: `Sent ${run.failures.length} parsed CI failure(s) to configured local/self-hosted model.`,
+          timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+          status: "completed"
+        },
+        {
+          id: "local_2",
+          kind: "patch",
+          title: `Generated ${plan.patchedFiles.length} file patch(es)`,
+          detail: plan.rootCauseSummary.slice(0, 300),
+          timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+          status: "completed"
+        }
+      ]
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function openDraftPrWithPatches(input) {
+  const writableFiles = input.patchedFiles.filter((f) => typeof f.content === "string" && f.content.trim().length > 0);
+  if (writableFiles.length === 0 || input.deliveryMode === "diagnose_only") {
+    return {};
+  }
+  const parsed = parseGitHubRepoSlug(input.repoSlug);
+  if (!parsed.ok) throw new Error(parsed.error);
+  const refRes = await githubApiFetch(
+    `/repos/${parsed.owner}/${parsed.repo}/git/ref/heads/${encodeURIComponent(input.baseBranch)}`
+  );
+  const baseSha = refRes.data.object?.sha;
+  if (!baseSha) throw new Error(`Could not resolve base branch "${input.baseBranch}" SHA.`);
+  try {
+    await githubApiFetch(`/repos/${parsed.owner}/${parsed.repo}/git/refs`, {
+      method: "POST",
+      body: { ref: `refs/heads/${input.branchName}`, sha: baseSha }
+    });
+  } catch {
+  }
+  for (const file of writableFiles) {
+    const cleanRelPath = file.path.replace(/^\/+/, "").trim();
+    if (!cleanRelPath || cleanRelPath.includes("..") || cleanRelPath.includes("\\") || cleanRelPath.includes("\0") || /^\.github\/workflows\//i.test(cleanRelPath)) {
+      continue;
+    }
+    const encodedPath = cleanRelPath.split("/").filter(Boolean).map((seg) => encodeURIComponent(seg)).join("/");
+    let existingSha;
+    try {
+      const existing = await githubApiFetch(
+        `/repos/${parsed.owner}/${parsed.repo}/contents/${encodedPath}?ref=${encodeURIComponent(input.branchName)}`
+      );
+      existingSha = existing.data.sha;
+    } catch {
+      existingSha = void 0;
+    }
+    await githubApiFetch(`/repos/${parsed.owner}/${parsed.repo}/contents/${encodedPath}`, {
+      method: "PUT",
+      body: {
+        message: `fix(ci): auto-heal run #${input.runNumber} (${cleanRelPath}) [kova-autofix]`,
+        content: Buffer.from(file.content, "utf8").toString("base64"),
+        branch: input.branchName,
+        ...existingSha ? { sha: existingSha } : {}
+      }
+    });
+  }
+  if (input.deliveryMode !== "draft_pr") {
+    return {};
+  }
+  const prRes = await githubApiFetch(
+    `/repos/${parsed.owner}/${parsed.repo}/pulls`,
+    {
+      method: "POST",
+      body: {
+        title: `fix(ci): Auto-heal run #${input.runNumber}`,
+        head: input.branchName,
+        base: input.baseBranch,
+        draft: true,
+        body: [
+          `## Agent Kova CI Autopilot Fix`,
+          "",
+          `### Root Cause`,
+          input.rootCauseSummary,
+          "",
+          `### Verification`,
+          input.verificationNotes,
+          "",
+          `### Patched Files`,
+          ...writableFiles.map((f) => `- \`${f.path}\`: ${f.summary}`)
+        ].join("\n")
+      }
+    }
+  );
+  return { prUrl: prRes.data.html_url, prNumber: prRes.data.number };
+}
+async function runCiSelfHealing(input) {
+  const deliveryMode = input.deliveryMode ?? "draft_pr";
+  let resolvedEngine;
+  let autoRouteNote = null;
+  if (input.engine === "auto") {
+    const status = await getCiAutopilotServerStatus();
+    if (input.simulationMode || input.run.isSimulated) {
+      resolvedEngine = status.recommendedEngine ?? "antigravity";
+      autoRouteNote = status.recommendedEngine ? `Auto-routed to ${CI_ENGINE_META[resolvedEngine].shortLabel}: ${status.recommendedEngineReason}` : "Auto-routed to Antigravity for simulation preview.";
+    } else {
+      if (!status.recommendedEngine) {
+        throw new Error(
+          "No server AI engine (Claude, Antigravity, Local LLM, OpenAI, OpenRouter, or Groq) is configured yet. Connect Ollama/LM Studio in Kova Local Model Hub or add an API key in Settings > Secrets."
+        );
+      }
+      resolvedEngine = status.recommendedEngine;
+      autoRouteNote = `Auto-routed to ${CI_ENGINE_META[resolvedEngine].shortLabel}: ${status.recommendedEngineReason}`;
+    }
+  } else {
+    resolvedEngine = input.engine;
+  }
+  const modelName = input.modelName?.trim() && input.modelName.trim() !== "auto-best-available" ? input.modelName.trim() : CI_ENGINE_META[resolvedEngine].defaultModel;
+  if (input.simulationMode || input.run.isSimulated) {
+    const fixAttempt2 = buildSimulatedFixAttempt(input.run, resolvedEngine, modelName);
+    if (autoRouteNote) {
+      fixAttempt2.proofSteps.unshift({
+        id: "step_autoroute",
+        kind: "thought",
+        title: `Auto-selected ${CI_ENGINE_META[resolvedEngine].shortLabel} from detected environment`,
+        detail: autoRouteNote,
+        timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+        status: "completed"
+      });
+    }
+    const updatedRun2 = {
+      ...input.run,
+      status: deliveryMode === "diagnose_only" ? "escalated" : "pr_opened",
+      autoFixAttemptsUsed: input.run.autoFixAttemptsUsed + 1,
+      fixAttempt: deliveryMode === "diagnose_only" ? { ...fixAttempt2, verificationStatus: "diagnosed_only", prUrl: void 0, prNumber: void 0 } : fixAttempt2
+    };
+    const notifications2 = await dispatchCiStatusNotification({
+      run: updatedRun2,
+      milestone: deliveryMode === "diagnose_only" ? "escalated" : "pr_opened",
+      notifyEmail: input.notifyEmail,
+      slackWebhookUrl: input.slackWebhookUrl
+    });
+    const finalRun2 = {
+      ...updatedRun2,
+      notifications: [...input.run.notifications, ...notifications2]
+    };
+    upsertBufferedCiRun(finalRun2);
+    return { run: finalRun2, fixAttempt: finalRun2.fixAttempt, notifications: notifications2 };
+  }
+  const branchName = `kova-autofix/run-${input.run.runNumber}`;
+  let plan;
+  let proofSteps = [];
+  let interactionId;
+  let modelUsed = modelName;
+  if (autoRouteNote) {
+    proofSteps.push({
+      id: `autoroute_${Date.now().toString(36)}`,
+      kind: "thought",
+      title: `Auto-routed repair task to ${CI_ENGINE_META[resolvedEngine].shortLabel}`,
+      detail: autoRouteNote,
+      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      status: "completed"
+    });
+  }
+  if (resolvedEngine === "antigravity") {
+    const out = await runAntigravityRepair(input.run, modelName);
+    plan = out.plan;
+    proofSteps = [...proofSteps, ...out.proofSteps];
+    interactionId = out.interactionId;
+    modelUsed = out.modelUsed;
+  } else if (resolvedEngine === "local_llm") {
+    const out = await runServerLocalLlmRepair(input.run, modelName);
+    plan = out.plan;
+    proofSteps = [...proofSteps, ...out.proofSteps];
+    modelUsed = out.modelUsed;
+  } else if (resolvedEngine === "claude" && !process.env.ANTHROPIC_API_KEY?.trim() && (await detectSystemAgentTooling()).claudeCliAvailable) {
+    const { stdout } = await execFileAsync2("claude", ["-p", buildRepairPrompt(input.run)], {
+      timeout: 18e4,
+      maxBuffer: 2 * 1024 * 1024
+    });
+    modelUsed = "claude-code-cli";
+    plan = extractRepairPlanJson(stdout);
+    proofSteps.push({
+      id: `claude_cli_${Date.now().toString(36)}`,
+      kind: "command",
+      title: "Dispatched failure bundle to system Claude Code CLI",
+      detail: plan.rootCauseSummary.slice(0, 320),
+      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      status: "completed"
+    });
+  } else {
+    const secretMap = {
+      claude: "ANTHROPIC_API_KEY",
+      openai: "OPENAI_API_KEY",
+      openrouter: "OPENROUTER_API_KEY",
+      groq: "GROQ_API_KEY"
+    };
+    const llmOut = await invokeExternalCloudLlm({
+      secretEnvVar: secretMap[resolvedEngine],
+      model: modelName,
+      systemPrompt: "You are an autonomous CI & QA self-healing engineer. Analyze failing tests carefully and return minimal, production-safe patches in strict JSON wrapped in ```json ... ```.",
+      prompt: buildRepairPrompt(input.run)
+    });
+    modelUsed = llmOut.modelUsed;
+    plan = extractRepairPlanJson(llmOut.reply);
+    proofSteps.push(
+      {
+        id: `llm_1_${Date.now().toString(36)}`,
+        kind: "thought",
+        title: `Analyzed ${input.run.failures.length} failure(s) with ${CI_ENGINE_META[resolvedEngine].shortLabel} (${modelUsed})`,
+        detail: `Completed cloud inference in ${Math.round(llmOut.durationMs / 100) / 10}s.`,
+        timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+        status: "completed"
+      },
+      {
+        id: `llm_2_${Date.now().toString(36)}`,
+        kind: "patch",
+        title: `Generated ${plan.patchedFiles.length} patch proposal(s)`,
+        detail: plan.rootCauseSummary.slice(0, 320),
+        timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+        status: "completed"
+      }
+    );
+  }
+  let prUrl;
+  let prNumber;
+  if (process.env.GITHUB_TOKEN?.trim() && deliveryMode !== "diagnose_only") {
+    try {
+      const pr = await openDraftPrWithPatches({
+        repoSlug: input.run.repoSlug,
+        baseBranch: input.run.branch,
+        runNumber: input.run.runNumber,
+        branchName,
+        patchedFiles: plan.patchedFiles,
+        rootCauseSummary: plan.rootCauseSummary,
+        verificationNotes: plan.verificationNotes,
+        deliveryMode
+      });
+      prUrl = pr.prUrl;
+      prNumber = pr.prNumber;
+      if (prUrl) {
+        proofSteps.push({
+          id: `pr_${Date.now().toString(36)}`,
+          kind: "verify",
+          title: `Opened Draft PR #${prNumber} on ${branchName}`,
+          detail: prUrl,
+          timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+          status: "completed"
+        });
+      }
+    } catch (err) {
+      proofSteps.push({
+        id: `pr_warn_${Date.now().toString(36)}`,
+        kind: "verify",
+        title: "Patch generated (Draft PR creation skipped)",
+        detail: err instanceof Error ? err.message : "Unable to push branch to GitHub.",
+        timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+        status: "failed"
+      });
+    }
+  }
+  const triage = classifyCiFailures(input.run.failures);
+  const fixAttempt = {
+    id: `fix_${input.run.runNumber}_${Date.now().toString(36)}`,
+    engine: resolvedEngine,
+    modelUsed,
+    interactionId,
+    category: triage.primaryCategory,
+    rootCauseSummary: plan.rootCauseSummary,
+    verificationStatus: prUrl ? "pending_ci" : "diagnosed_only",
+    verificationNotes: plan.verificationNotes,
+    branchName,
+    prUrl,
+    prNumber,
+    patchedFiles: plan.patchedFiles,
+    proofSteps,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  const milestone = prUrl ? "pr_opened" : "escalated";
+  const updatedRun = {
+    ...input.run,
+    status: prUrl ? "pr_opened" : "escalated",
+    autoFixAttemptsUsed: input.run.autoFixAttemptsUsed + 1,
+    fixAttempt
+  };
+  const notifications = await dispatchCiStatusNotification({
+    run: updatedRun,
+    milestone,
+    notifyEmail: input.notifyEmail,
+    slackWebhookUrl: input.slackWebhookUrl
+  });
+  const finalRun = {
+    ...updatedRun,
+    notifications: [...input.run.notifications, ...notifications]
+  };
+  upsertBufferedCiRun(finalRun);
+  return { run: finalRun, fixAttempt, notifications };
+}
+async function handleInboundCiWebhook(payload) {
+  const parsedRepo = parseGitHubRepoSlug(payload.repoSlug || "");
+  if (!parsedRepo.ok) {
+    throw new Error(parsedRepo.error);
+  }
+  const loopCheck = shouldIgnoreAutoFixLoop({
+    branch: payload.branch,
+    commitMessage: payload.commitMessage
+  });
+  if (loopCheck.ignore) {
+    return {
+      accepted: true,
+      ignoredLoop: true,
+      actionTaken: loopCheck.reason || "Ignored by loop prevention."
+    };
+  }
+  const failures = parseCiFailureLogs(String(payload.logExcerpt ?? "").slice(0, 6e4));
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const runNumber = Number(payload.runNumber) || Math.floor(Date.now() / 1e3) % 1e4;
+  const githubRunId = Number(payload.githubRunId) || void 0;
+  const baseRun = {
+    id: githubRunId ? `gh_run_${githubRunId}` : `wh_run_${Date.now().toString(36)}`,
+    repoId: `repo_${parsedRepo.repo.toLowerCase()}`,
+    repoSlug: parsedRepo.slug,
+    githubRunId,
+    runNumber,
+    workflowName: String(payload.workflowName || "GitHub Actions Suite").slice(0, 120),
+    workflowFile: String(payload.workflowFile || "ci.yml").slice(0, 120),
+    branch: String(payload.branch || "main").slice(0, 100),
+    commitSha: String(payload.commitSha || "unknown").slice(0, 64),
+    commitMessage: String(payload.commitMessage || "").slice(0, 200),
+    triggerSource: "webhook",
+    status: payload.conclusion === "success" ? "passed" : "analyzing",
+    durationSec: 0,
+    startedAt: now,
+    completedAt: now,
+    htmlUrl: typeof payload.htmlUrl === "string" && payload.htmlUrl.startsWith("https://github.com/") ? payload.htmlUrl.slice(0, 300) : void 0,
+    flakyRetriesUsed: 0,
+    autoFixAttemptsUsed: 0,
+    jobs: [],
+    failures,
+    notifications: []
+  };
+  if (payload.conclusion === "success") {
+    const notes = await dispatchCiStatusNotification({
+      run: baseRun,
+      milestone: "passed",
+      notifyEmail: payload.notifyEmail,
+      slackWebhookUrl: payload.slackWebhookUrl
+    });
+    const passedRun = { ...baseRun, notifications: notes };
+    upsertBufferedCiRun(passedRun);
+    return { accepted: true, actionTaken: "Recorded green run and dispatched status update.", run: passedRun };
+  }
+  const triage = classifyCiFailures(failures, { flakyRetriesUsed: 0, maxFlakyRetries: 1 });
+  if (triage.recommendedAction === "retry_flaky" && githubRunId && process.env.GITHUB_TOKEN?.trim()) {
+    try {
+      await rerunFailedGitHubJobs({ repoSlug: parsedRepo.slug, githubRunId });
+      const retryingRun = {
+        ...baseRun,
+        status: "retrying_flaky",
+        flakyRetriesUsed: 1
+      };
+      const notes = await dispatchCiStatusNotification({
+        run: retryingRun,
+        milestone: "retrying_flaky",
+        notifyEmail: payload.notifyEmail,
+        slackWebhookUrl: payload.slackWebhookUrl
+      });
+      const finalRun = { ...retryingRun, notifications: notes };
+      upsertBufferedCiRun(finalRun);
+      return {
+        accepted: true,
+        actionTaken: "Classified as flaky timeout and triggered GitHub rerun-failed-jobs automatically.",
+        run: finalRun
+      };
+    } catch {
+    }
+  }
+  const captureNotes = await dispatchCiStatusNotification({
+    run: baseRun,
+    milestone: triage.recommendedAction === "escalate_human" ? "escalated" : "failures_captured",
+    notifyEmail: payload.notifyEmail,
+    slackWebhookUrl: payload.slackWebhookUrl
+  });
+  const capturedRun = {
+    ...baseRun,
+    status: triage.recommendedAction === "escalate_human" ? "escalated" : "analyzing",
+    notifications: captureNotes
+  };
+  upsertBufferedCiRun(capturedRun);
+  if (payload.autoHeal && triage.recommendedAction === "ai_fix") {
+    const engine = payload.engine || "claude";
+    try {
+      const healed = await runCiSelfHealing({
+        run: capturedRun,
+        engine,
+        modelName: payload.modelName,
+        deliveryMode: payload.deliveryMode ?? "draft_pr",
+        notifyEmail: payload.notifyEmail,
+        slackWebhookUrl: payload.slackWebhookUrl
+      });
+      return {
+        accepted: true,
+        actionTaken: `Auto-healed via ${engine} and notified user.`,
+        run: healed.run
+      };
+    } catch (err) {
+      return {
+        accepted: true,
+        actionTaken: `Captured ${failures.length} failure(s); auto-heal deferred: ${err instanceof Error ? err.message : "Engine not configured"}`,
+        run: capturedRun
+      };
+    }
+  }
+  return {
+    accepted: true,
+    actionTaken: `Captured ${failures.length} failure(s) (${triage.primaryCategory}); status update dispatched.`,
+    run: capturedRun
+  };
+}
+
 // server/salesResearchRunner.ts
 import { ThinkingLevel as ThinkingLevel6 } from "@google/genai";
 
@@ -11973,10 +13573,10 @@ async function runCompleteSellerResearch(input) {
 }
 
 // server/salesVoiceGateway.ts
-import crypto3 from "crypto";
+import crypto4 from "crypto";
 import {
   Behavior,
-  GoogleGenAI as GoogleGenAI4,
+  GoogleGenAI as GoogleGenAI5,
   InteractionStatus,
   Modality,
   ThinkingLevel as ThinkingLevel8,
@@ -12200,7 +13800,7 @@ Best regards,`,
 }
 
 // server/creativeStudio.ts
-import { GoogleGenAI as GoogleGenAI3, ThinkingLevel as ThinkingLevel7 } from "@google/genai";
+import { GoogleGenAI as GoogleGenAI4, ThinkingLevel as ThinkingLevel7 } from "@google/genai";
 
 // src/lib/creativeHelpers.ts
 function sanitizeSvgMarkup(raw) {
@@ -12244,7 +13844,7 @@ function getTtsClient() {
     );
   }
   if (!cachedTtsAi) {
-    cachedTtsAi = new GoogleGenAI3({
+    cachedTtsAi = new GoogleGenAI4({
       apiKey,
       apiVersion: "v1beta",
       httpOptions: {
@@ -12470,7 +14070,7 @@ function getLiveGeminiClient() {
   }
   if (!cachedLiveAi || cachedLiveApiKey !== apiKey) {
     cachedLiveApiKey = apiKey;
-    cachedLiveAi = new GoogleGenAI4({
+    cachedLiveAi = new GoogleGenAI5({
       apiKey,
       apiVersion: "v1beta",
       httpOptions: {
@@ -12563,7 +14163,7 @@ function encodeSignedRoomId(record) {
     e: record.expiresAtMs
   };
   const payload = Buffer.from(JSON.stringify(compact), "utf8").toString("base64url");
-  const sig = crypto3.createHmac("sha256", getRoomSigningSecret()).update(payload).digest().subarray(0, 16).toString("base64url");
+  const sig = crypto4.createHmac("sha256", getRoomSigningSecret()).update(payload).digest().subarray(0, 16).toString("base64url");
   return `r1.${payload}.${sig}`;
 }
 function decodeSignedRoomId(rawRoomId) {
@@ -12575,14 +14175,14 @@ function decodeSignedRoomId(rawRoomId) {
   if (!payload || !sig || !/^[A-Za-z0-9_-]+$/.test(payload) || !/^[A-Za-z0-9_-]+$/.test(sig)) {
     return null;
   }
-  const expectedSig = crypto3.createHmac("sha256", getRoomSigningSecret()).update(payload).digest().subarray(0, 16);
+  const expectedSig = crypto4.createHmac("sha256", getRoomSigningSecret()).update(payload).digest().subarray(0, 16);
   let providedSig;
   try {
     providedSig = Buffer.from(sig, "base64url");
   } catch {
     return null;
   }
-  if (providedSig.length !== expectedSig.length || !crypto3.timingSafeEqual(providedSig, expectedSig)) {
+  if (providedSig.length !== expectedSig.length || !crypto4.timingSafeEqual(providedSig, expectedSig)) {
     return null;
   }
   try {
@@ -14906,7 +16506,14 @@ function createApiApp() {
   const app2 = express();
   app2.disable("x-powered-by");
   app2.use(applySecurityHeadersMiddleware);
-  app2.use(express.json({ limit: "18mb" }));
+  app2.use(
+    express.json({
+      limit: "18mb",
+      verify: (req, _res, buf) => {
+        req.rawBody = buf.toString("utf8");
+      }
+    })
+  );
   const generalApiLimiter = createRateLimitMiddleware({
     windowMs: 6e4,
     maxRequests: 180,
@@ -14925,7 +16532,10 @@ function createApiApp() {
       "/api/sales/mail/send",
       "/api/sales/mail/sync-replies",
       "/api/sales/voice/pstn-dial",
-      "/api/code/verify"
+      "/api/code/verify",
+      "/api/ci-autopilot/trigger",
+      "/api/ci-autopilot/heal",
+      "/api/ci-autopilot/notify"
     ],
     sensitiveOpsLimiter
   );
@@ -16015,7 +17625,7 @@ ${transcript}`
     if (provided) {
       const a = Buffer.from(provided, "utf8");
       const b = Buffer.from(secret, "utf8");
-      if (a.length === b.length && crypto4.timingSafeEqual(a, b)) {
+      if (a.length === b.length && crypto5.timingSafeEqual(a, b)) {
         authorized = true;
       }
     }
@@ -16109,7 +17719,7 @@ ${transcript}`
     if (cronSecret && bearer) {
       const a = Buffer.from(bearer, "utf8");
       const b = Buffer.from(cronSecret, "utf8");
-      if (a.length === b.length && crypto4.timingSafeEqual(a, b)) {
+      if (a.length === b.length && crypto5.timingSafeEqual(a, b)) {
         authorizedByCronSecret = true;
       }
     }
@@ -16209,7 +17819,7 @@ ${transcript}`
     if (cronSecret && bearer) {
       const a = Buffer.from(bearer, "utf8");
       const b = Buffer.from(cronSecret, "utf8");
-      if (a.length === b.length && crypto4.timingSafeEqual(a, b)) {
+      if (a.length === b.length && crypto5.timingSafeEqual(a, b)) {
         authorizedByCronSecret = true;
       }
     }
@@ -16643,7 +18253,7 @@ ${item.parsed.markdown.slice(0, 3500)}`);
     if (cronSecret && bearer) {
       const a = Buffer.from(bearer, "utf8");
       const b = Buffer.from(cronSecret, "utf8");
-      if (a.length === b.length && crypto4.timingSafeEqual(a, b)) {
+      if (a.length === b.length && crypto5.timingSafeEqual(a, b)) {
         authorizedByCronSecret = true;
       }
     }
@@ -17213,7 +18823,7 @@ data: ${JSON.stringify(event)}
     const providedSecret = authHeader.startsWith("Bearer ") ? authHeader.slice("Bearer ".length).trim() : "";
     const expectedBuf = Buffer.from(expectedSecret, "utf8");
     const providedBuf = Buffer.from(providedSecret, "utf8");
-    if (expectedBuf.length !== providedBuf.length || !crypto4.timingSafeEqual(expectedBuf, providedBuf)) {
+    if (expectedBuf.length !== providedBuf.length || !crypto5.timingSafeEqual(expectedBuf, providedBuf)) {
       res.status(401).json({ error: "Unauthorized cron trigger token." });
       return;
     }
@@ -17269,6 +18879,186 @@ data: ${JSON.stringify(event)}
     } catch (err) {
       const formatted = formatAgentApiError(err);
       res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+  app2.get("/api/ci-autopilot/status", async (_req, res) => {
+    res.json(await getCiAutopilotServerStatus());
+  });
+  app2.get("/api/ci-autopilot/runs", (_req, res) => {
+    res.json({ runs: getBufferedCiRuns() });
+  });
+  app2.post("/api/ci-autopilot/test-github", async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const result = await testGitHubRepository(String(body.repoSlug ?? ""));
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : "GitHub connection test failed." });
+    }
+  });
+  app2.post("/api/ci-autopilot/trigger", async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const triggered = await triggerGitHubWorkflow({
+        repoSlug: String(body.repoSlug ?? ""),
+        workflowFile: String(body.workflowFile ?? ""),
+        branch: String(body.branch ?? ""),
+        inputs: body.inputs
+      });
+      const syntheticRun = {
+        id: `gh_trig_${Date.now().toString(36)}`,
+        repoId: "repo_live",
+        repoSlug: triggered.repoSlug,
+        runNumber: Math.floor(Date.now() / 1e3) % 1e4,
+        workflowName: triggered.workflowFile,
+        workflowFile: triggered.workflowFile,
+        branch: triggered.branch,
+        commitSha: "queued",
+        commitMessage: "Triggered via CI Autopilot",
+        triggerSource: "manual",
+        status: "queued",
+        durationSec: 0,
+        startedAt: triggered.triggeredAt,
+        flakyRetriesUsed: 0,
+        autoFixAttemptsUsed: 0,
+        jobs: [],
+        failures: [],
+        notifications: []
+      };
+      const notifications = await dispatchCiStatusNotification({
+        run: syntheticRun,
+        milestone: "triggered",
+        notifyEmail: body.notifyEmail,
+        slackWebhookUrl: body.slackWebhookUrl
+      });
+      res.json({ ...triggered, run: { ...syntheticRun, notifications }, notifications });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : "Failed to trigger GitHub workflow." });
+    }
+  });
+  app2.post("/api/ci-autopilot/sync", async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const runs2 = await syncGitHubWorkflowRuns({
+        repoId: String(body.repoId || "repo_primary"),
+        repoSlug: String(body.repoSlug ?? ""),
+        workflowFile: body.workflowFile
+      });
+      res.json({ runs: runs2, syncedAt: (/* @__PURE__ */ new Date()).toISOString() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : "Failed to sync GitHub Actions runs." });
+    }
+  });
+  app2.post("/api/ci-autopilot/rerun-failed", async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      if (!body.run) {
+        res.status(400).json({ error: "Workflow run object is required." });
+        return;
+      }
+      if (!body.run.isSimulated && body.run.githubRunId) {
+        await rerunFailedGitHubJobs({
+          repoSlug: body.run.repoSlug,
+          githubRunId: body.run.githubRunId
+        });
+      }
+      const updatedRun = {
+        ...body.run,
+        status: "retrying_flaky",
+        flakyRetriesUsed: (body.run.flakyRetriesUsed ?? 0) + 1
+      };
+      const notifications = await dispatchCiStatusNotification({
+        run: updatedRun,
+        milestone: "retrying_flaky",
+        notifyEmail: body.notifyEmail,
+        slackWebhookUrl: body.slackWebhookUrl
+      });
+      res.json({
+        ok: true,
+        run: {
+          ...updatedRun,
+          notifications: [...body.run.notifications ?? [], ...notifications]
+        },
+        notifications
+      });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : "Failed to re-run failed jobs." });
+    }
+  });
+  app2.post("/api/ci-autopilot/heal", async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      if (!body.run) {
+        res.status(400).json({ error: "Provide a tracked workflow run to diagnose and heal." });
+        return;
+      }
+      const allowedEngines = [
+        "auto",
+        "claude",
+        "antigravity",
+        "local_llm",
+        "openai",
+        "openrouter",
+        "groq"
+      ];
+      const engine = body.engine && allowedEngines.includes(body.engine) ? body.engine : "auto";
+      const result = await runCiSelfHealing({
+        run: body.run,
+        engine,
+        modelName: body.modelName,
+        deliveryMode: body.deliveryMode,
+        notifyEmail: body.notifyEmail,
+        slackWebhookUrl: body.slackWebhookUrl,
+        simulationMode: Boolean(body.simulationMode)
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : "CI self-healing failed." });
+    }
+  });
+  app2.post("/api/ci-autopilot/notify", async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      if (!body.run || !body.milestone) {
+        res.status(400).json({ error: "Run and milestone are required." });
+        return;
+      }
+      const notifications = await dispatchCiStatusNotification({
+        run: body.run,
+        milestone: body.milestone,
+        notifyEmail: body.notifyEmail,
+        slackWebhookUrl: body.slackWebhookUrl
+      });
+      res.json({ ok: true, notifications });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : "Status notification failed." });
+    }
+  });
+  app2.post("/api/ci-autopilot/webhook/github", async (req, res) => {
+    const secret = (process.env.CI_WEBHOOK_SECRET ?? "").trim();
+    if (!secret) {
+      res.status(503).json({
+        error: "CI_WEBHOOK_SECRET is not configured on the server. Add CI_WEBHOOK_SECRET in server environment variables and matching CI_AUTOPILOT_WEBHOOK_SECRET in GitHub Actions."
+      });
+      return;
+    }
+    const rawBody = req.rawBody ?? JSON.stringify(req.body ?? {});
+    const sigHeader = req.header("x-ci-autopilot-signature-256") || req.header("x-kova-signature-256") || req.header("x-hub-signature-256");
+    if (!verifyCiWebhookSignature(rawBody, sigHeader, secret)) {
+      recordSecurityAuditEvent({
+        event: "ci_webhook_invalid_signature",
+        outcome: "blocked",
+        route: "/api/ci-autopilot/webhook/github",
+        actorHint: "hmac-mismatch"
+      });
+      res.status(401).json({ error: "Invalid HMAC-SHA256 webhook signature." });
+      return;
+    }
+    try {
+      const outcome = await handleInboundCiWebhook(req.body ?? {});
+      res.json(outcome);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : "Failed to process CI webhook." });
     }
   });
   app2.get(["/overview", "/docs", "/pricing", "/privacy", "/terms"], (req, res) => {
