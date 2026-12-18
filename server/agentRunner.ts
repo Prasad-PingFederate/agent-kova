@@ -47,7 +47,7 @@ import {
 import {
   computeToolSignature,
   detectRepeatedToolLoop,
-  requiresSupervisedApproval,
+  evaluateActionApproval,
   wrapUntrustedToolOutput,
 } from '../src/lib/agentGuardrails.ts';
 import type {
@@ -860,25 +860,40 @@ export async function runKovaAgent(
       }
       executedSignatures.push(callSig);
 
-      const approvalCheck = requiresSupervisedApproval(
-        req.soul.autonomyMode,
-        callName,
+      const approvalCheck = evaluateActionApproval({
+        autonomyMode: req.soul.autonomyMode,
+        toolName: callName,
         args,
-      );
-      if (approvalCheck.required && !approvedSet.has(callSig) && !approvedSet.has(callName)) {
+        sessionId: req.sessionId,
+        callSignature: callSig,
+        approvedIds: approvedSet,
+        policy: req.approvalPolicy,
+      });
+      if (!approvalCheck.allowed) {
         const pending: PendingApprovalAction = {
           id: callSig,
           toolName: callName,
           actionSummary: approvalCheck.actionSummary,
           reason: approvalCheck.reason,
           args,
+          category: approvalCheck.category,
+          riskLevel: approvalCheck.riskLevel,
+          target: approvalCheck.target,
+          hardBlocked: approvalCheck.hardBlocked,
+          sessionId: req.sessionId,
+          createdAt: new Date().toISOString(),
         };
         pendingApprovals.push(pending);
-        label = `Awaiting approval: ${approvalCheck.actionSummary}`;
+        label = approvalCheck.hardBlocked
+          ? `Blocked by policy: ${approvalCheck.actionSummary}`
+          : `Awaiting approval: ${approvalCheck.actionSummary}`;
         inputSummary = approvalCheck.actionSummary;
         outputSummary = approvalCheck.reason;
+        status = approvalCheck.hardBlocked ? 'error' : 'completed';
         resultPayload = {
-          awaitingApproval: true,
+          awaitingApproval: !approvalCheck.hardBlocked,
+          blockedByPolicy: approvalCheck.hardBlocked,
+          category: approvalCheck.category,
           actionSummary: approvalCheck.actionSummary,
           reason: approvalCheck.reason,
         };

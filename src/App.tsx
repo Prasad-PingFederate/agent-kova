@@ -67,6 +67,7 @@ import {
 } from './lib/llmConfigStore';
 import { selectBestInstalledModel } from './lib/localLlm';
 import { discoverLocalModels, warmUpOllamaModel } from './lib/localLlmClient';
+import { collectPendingNeedsYouItems } from './lib/approvalPolicyStore';
 import { formatCompactModelChip } from './lib/workspaceControls';
 import type { AgentArtifact, LlmRuntimeConfig, WorkspaceView as ActiveView } from './lib/types';
 
@@ -116,6 +117,13 @@ function KovaAppShell() {
     toggleMiniPin,
     deleteMini,
     updateSoul,
+    approvalPolicy,
+    approvalAuditLog,
+    resolvedApprovals,
+    updateApprovalPolicy,
+    resetApprovalPolicy,
+    revokeApprovalRule,
+    resolvePendingApproval,
     applyHarnessEvolution,
     runAgentMission,
     compactSessionHistory,
@@ -360,6 +368,11 @@ function KovaAppShell() {
   const activeSession =
     workspace.sessions.find((s) => s.id === activeSessionId) ?? workspace.sessions[0];
   const activeMessages = activeSession ? workspace.messagesBySession[activeSession.id] ?? [] : [];
+  const needsYouItems = collectPendingNeedsYouItems({
+    sessions: workspace.sessions,
+    messagesBySession: workspace.messagesBySession,
+    resolvedApprovals,
+  });
 
   const handleExportWorkspaceJson = () => {
     const json = buildWorkspaceExportBundle({
@@ -524,7 +537,12 @@ function KovaAppShell() {
         }`}
       >
         <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-        {!collapsed && <span className="truncate">{item.label}</span>}
+        {!collapsed && <span className="truncate flex-1 text-left">{item.label}</span>}
+        {!collapsed && item.id === 'workspace' && needsYouItems.length > 0 && (
+          <span className="px-1.5 py-0.5 rounded-full text-xs font-semibold bg-amber-600 text-white shrink-0">
+            {needsYouItems.length}
+          </span>
+        )}
       </button>
     );
   };
@@ -1051,6 +1069,10 @@ function KovaAppShell() {
               onOpenModelHub={() => setModelHubOpen(true)}
               onSwitchToCloud={handleSwitchToCloud}
               onCompactSession={(focus) => compactSessionHistory(activeSession.id, focus)}
+              needsYouItems={needsYouItems}
+              resolvedApprovals={resolvedApprovals}
+              onSelectSession={(sid) => setActiveSessionId(sid)}
+              onResolveApproval={resolvePendingApproval}
               onSendPrompt={({
                 prompt,
                 thinkingLevel,
@@ -1227,6 +1249,11 @@ function KovaAppShell() {
             <SoulConfigView
               soul={workspace.soul}
               llmConfig={llmConfig}
+              approvalPolicy={approvalPolicy}
+              approvalAuditLog={approvalAuditLog}
+              onUpdateApprovalPolicy={updateApprovalPolicy}
+              onRevokeApprovalRule={revokeApprovalRule}
+              onResetApprovalPolicy={resetApprovalPolicy}
               onOpenModelHub={() => setModelHubOpen(true)}
               onOpenWindowsDesktop={() => setWindowsDesktopOpen(true)}
               onSaveSoul={updateSoul}

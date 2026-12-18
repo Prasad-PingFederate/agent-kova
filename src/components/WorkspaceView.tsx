@@ -27,16 +27,20 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import type { NeedsYouApprovalItem } from '../lib/approvalPolicyStore';
 import type {
   AgentArtifact,
   AgentMessage,
   AgentSession,
   AgentSkill,
+  ApprovalGrantScope,
+  ApprovalResolutionStatus,
   ChatAttachment,
   ExecutionMode,
   HarnessEvolutionProposal,
   LlmRuntimeConfig,
   MemoryItem,
+  PendingApprovalAction,
   ThinkingDepth,
   WebSearchMode,
 } from '../lib/types';
@@ -52,6 +56,7 @@ import {
   formatCompactModelChip,
   formatMissionControlsLabel,
 } from '../lib/workspaceControls';
+import { MessageApprovalCardList, NeedsYouBanner } from './ApprovalCards';
 import { ArtifactStudio } from './ArtifactStudio';
 import {
   ChatAttachmentTrigger,
@@ -120,6 +125,15 @@ interface WorkspaceViewProps {
   onOpenModelHub: () => void;
   onSwitchToCloud?: () => void;
   onCompactSession: (focus?: string) => Promise<{ ok: boolean; savedTokens: number }>;
+  needsYouItems?: NeedsYouApprovalItem[];
+  resolvedApprovals?: Record<string, ApprovalResolutionStatus>;
+  onSelectSession?: (sessionId: string) => void;
+  onResolveApproval?: (params: {
+    pending: PendingApprovalAction;
+    sessionId: string;
+    scope: ApprovalGrantScope | 'reject';
+    resumePrompt?: string;
+  }) => Promise<unknown> | void;
   onSendPrompt: (params: {
     prompt: string;
     thinkingLevel: ThinkingDepth;
@@ -155,6 +169,10 @@ export function WorkspaceView({
   onOpenModelHub,
   onSwitchToCloud,
   onCompactSession,
+  needsYouItems = [],
+  resolvedApprovals: externalResolvedApprovals,
+  onSelectSession,
+  onResolveApproval,
   onSendPrompt,
 }: WorkspaceViewProps) {
   const [prompt, setPrompt] = useState('');
@@ -174,7 +192,10 @@ export function WorkspaceView({
   const [expandedThoughts, setExpandedThoughts] = useState<Record<string, boolean>>({});
   const [expandedHarness, setExpandedHarness] = useState<Record<string, boolean>>({});
   const [appliedProposals, setAppliedProposals] = useState<Record<string, boolean>>({});
-  const [resolvedApprovals, setResolvedApprovals] = useState<Record<string, 'approved' | 'skipped'>>({});
+  const [resolvedApprovals, setResolvedApprovals] = useState<
+    Record<string, ApprovalResolutionStatus>
+  >({});
+  const effectiveResolvedApprovals = externalResolvedApprovals ?? resolvedApprovals;
   const [studioWide, setStudioWide] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [inlinePulling, setInlinePulling] = useState(false);
@@ -727,6 +748,24 @@ export function WorkspaceView({
           {isEmptySession ? (
             <div className="min-h-full flex flex-col items-center justify-center py-10">
               <div className="w-full max-w-2xl mx-auto space-y-6">
+                {needsYouItems.length > 0 && (
+                  <NeedsYouBanner
+                    items={needsYouItems}
+                    activeSessionId={session.id}
+                    busy={isRunning}
+                    onSelectSession={(sid) => onSelectSession?.(sid)}
+                    onResolve={(item, scope) => {
+                      if (onResolveApproval) {
+                        void onResolveApproval({
+                          pending: item.pending,
+                          sessionId: item.sessionId,
+                          scope,
+                          resumePrompt: item.promptToResume,
+                        });
+                      }
+                    }}
+                  />
+                )}
                 {/* Quiet Model Indicator Badge */}
                 <div className="flex justify-center">
                   <button
@@ -801,6 +840,24 @@ export function WorkspaceView({
             </div>
           ) : (
             <div className="max-w-3xl mx-auto py-4 space-y-6">
+              {needsYouItems.length > 0 && (
+                <NeedsYouBanner
+                  items={needsYouItems}
+                  activeSessionId={session.id}
+                  busy={isRunning}
+                  onSelectSession={(sid) => onSelectSession?.(sid)}
+                  onResolve={(item, scope) => {
+                    if (onResolveApproval) {
+                      void onResolveApproval({
+                        pending: item.pending,
+                        sessionId: item.sessionId,
+                        scope,
+                        resumePrompt: item.promptToResume,
+                      });
+                    }
+                  }}
+                />
+              )}
               {messages.map((msg) => {
                 const isUser = msg.role === 'user';
                 const linkedArtifact = msg.artifactId
@@ -1047,81 +1104,51 @@ export function WorkspaceView({
                           </div>
                         )}
 
-                        {/* Supervised Mode Approval Gate */}
+                        {/* Policy-Driven Action Approval Cards */}
                         {msg.pendingApprovals && msg.pendingApprovals.length > 0 && (
-                          <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/80 space-y-2.5 text-xs">
-                            <div className="font-semibold text-amber-900 dark:text-amber-200">
-                              Approval Required ({msg.pendingApprovals.length})
-                            </div>
-                            <div className="space-y-2">
-                              {msg.pendingApprovals.map((pending) => {
-                                const resolution = resolvedApprovals[pending.id];
-                                return (
-                                  <div
-                                    key={pending.id}
-                                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 first:pt-0 border-t first:border-t-0 border-amber-200/70 dark:border-amber-800/60"
-                                  >
-                                    <div className="min-w-0 space-y-0.5">
-                                      <div className="font-mono font-semibold text-zinc-900 dark:text-zinc-100 truncate">
-                                        {pending.actionSummary}
-                                      </div>
-                                      <p className="text-zinc-600 dark:text-zinc-300 leading-relaxed">
-                                        {pending.reason}
-                                      </p>
-                                    </div>
-                                    <div className="flex items-center gap-1.5 shrink-0">
-                                      {resolution ? (
-                                        <span className="font-mono text-xs font-semibold text-zinc-600 dark:text-zinc-300 capitalize">
-                                          {resolution}
-                                        </span>
-                                      ) : (
-                                        <>
-                                          <button
-                                            type="button"
-                                            disabled={isRunning}
-                                            onClick={() => {
-                                              setResolvedApprovals((prev) => ({
-                                                ...prev,
-                                                [pending.id]: 'approved',
-                                              }));
-                                              const prevUserMsg = [...messages]
-                                                .reverse()
-                                                .find((m) => m.role === 'user');
-                                              if (prevUserMsg) {
-                                                void onSendPrompt({
-                                                  prompt: prevUserMsg.content,
-                                                  thinkingLevel,
-                                                  enableWebSearch: webSearchMode !== 'off',
-                                                  webSearchMode,
-                                                  executionMode,
-                                                  approvedActionIds: [pending.id, pending.toolName],
-                                                });
-                                              }
-                                            }}
-                                            className="px-2.5 py-1 text-xs font-semibold rounded-md bg-amber-600 hover:bg-amber-700 text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                                          >
-                                            Approve &amp; Run
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              setResolvedApprovals((prev) => ({
-                                                ...prev,
-                                                [pending.id]: 'skipped',
-                                              }))
-                                            }
-                                            className="px-2.5 py-1 text-xs font-medium rounded-md border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 cursor-pointer whitespace-nowrap"
-                                          >
-                                            Skip
-                                          </button>
-                                        </>
-                                      )}
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
+                          <MessageApprovalCardList
+                            sessionId={session.id}
+                            pendingApprovals={msg.pendingApprovals}
+                            resolvedApprovals={effectiveResolvedApprovals}
+                            busy={isRunning}
+                            onResolve={(pending, scope) => {
+                              const prevUserMsg = [...messages]
+                                .reverse()
+                                .find((m) => m.role === 'user');
+                              if (onResolveApproval) {
+                                void onResolveApproval({
+                                  pending,
+                                  sessionId: session.id,
+                                  scope,
+                                  resumePrompt: prevUserMsg?.content,
+                                });
+                                return;
+                              }
+                              const status: ApprovalResolutionStatus =
+                                scope === 'once'
+                                  ? 'allowed_once'
+                                  : scope === 'conversation'
+                                    ? 'allowed_conversation'
+                                    : scope === 'always'
+                                      ? 'allowed_always'
+                                      : 'rejected';
+                              setResolvedApprovals((prev) => ({
+                                ...prev,
+                                [`${session.id}::${pending.id}`]: status,
+                                [pending.id]: status,
+                              }));
+                              if (scope !== 'reject' && prevUserMsg) {
+                                void onSendPrompt({
+                                  prompt: prevUserMsg.content,
+                                  thinkingLevel,
+                                  enableWebSearch: webSearchMode !== 'off',
+                                  webSearchMode,
+                                  executionMode,
+                                  approvedActionIds: [pending.id, pending.toolName],
+                                });
+                              }
+                            }}
+                          />
                         )}
 
                         {/* Linked Artifact Action */}

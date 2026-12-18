@@ -16,9 +16,12 @@ import {
 import { auth, getFirebaseIdToken } from '../lib/firebase';
 import { runClientCryptoSelfTest } from '../lib/clientCryptoVault';
 import { formatActiveModelBadge } from '../lib/localLlm';
+import { ApprovalGovernancePanel } from './ApprovalGovernancePanel';
 import { SecretsHubPanel } from './SecretsHubPanel';
 import type {
   AgentSoul,
+  ApprovalAuditEntry,
+  ApprovalPolicyConfig,
   AutonomyMode,
   BudgetConfigState,
   LlmRuntimeConfig,
@@ -55,6 +58,15 @@ interface SecurityPostureDto {
 interface SoulConfigViewProps {
   soul: AgentSoul;
   llmConfig: LlmRuntimeConfig;
+  approvalPolicy?: ApprovalPolicyConfig;
+  approvalAuditLog?: ApprovalAuditEntry[];
+  onUpdateApprovalPolicy?: (updates: Partial<ApprovalPolicyConfig>) => void;
+  onRevokeApprovalRule?: (
+    scope: 'conversation' | 'always',
+    ruleKey: string,
+    sessionId?: string,
+  ) => void;
+  onResetApprovalPolicy?: () => void;
   onOpenModelHub: () => void;
   onOpenWindowsDesktop: () => void;
   onSaveSoul: (updates: Partial<Omit<AgentSoul, 'id' | 'createdAt' | 'updatedAt'>>) => void;
@@ -82,6 +94,11 @@ const AUTONOMY_MODES: Array<{ value: AutonomyMode; label: string; summary: strin
 export function SoulConfigView({
   soul,
   llmConfig,
+  approvalPolicy,
+  approvalAuditLog = [],
+  onUpdateApprovalPolicy,
+  onRevokeApprovalRule,
+  onResetApprovalPolicy,
   onOpenModelHub,
   onOpenWindowsDesktop,
   onSaveSoul,
@@ -526,6 +543,16 @@ export function SoulConfigView({
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-8 space-y-6">
+            {approvalPolicy && onUpdateApprovalPolicy && onRevokeApprovalRule && (
+              <ApprovalGovernancePanel
+                policy={approvalPolicy}
+                auditLog={approvalAuditLog}
+                onUpdatePolicy={onUpdateApprovalPolicy}
+                onRevokeRule={onRevokeApprovalRule}
+                onResetPolicy={onResetApprovalPolicy}
+              />
+            )}
+
             <section
               aria-label="Cryptographic Security and Zero-Trust Shield"
               className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-5"

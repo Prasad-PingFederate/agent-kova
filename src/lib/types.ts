@@ -355,12 +355,55 @@ export interface AgentRunMutations {
   loadedSkillSlugs?: string[];
 }
 
+export type ActionApprovalCategory =
+  | 'external_send'
+  | 'delete_data'
+  | 'share_publish'
+  | 'settings_change'
+  | 'schedule_automation'
+  | 'workspace_mutation'
+  | 'read_only';
+
+export type AskBeforeMode = 'risky_changes' | 'every_change';
+export type ApprovalGrantScope = 'once' | 'conversation' | 'always';
+export type ApprovalResolutionStatus =
+  | 'allowed_once'
+  | 'allowed_conversation'
+  | 'allowed_always'
+  | 'rejected'
+  | 'blocked';
+
+export interface ApprovalPolicyConfig {
+  askBefore: AskBeforeMode;
+  blockedCategories: ActionApprovalCategory[];
+  alwaysAllowedTools: string[];
+  conversationAllowedTools: Record<string, string[]>;
+}
+
+export interface ApprovalAuditEntry {
+  id: string;
+  actionId: string;
+  toolName: string;
+  category: ActionApprovalCategory;
+  actionSummary: string;
+  sessionId: string;
+  decision: ApprovalResolutionStatus;
+  reason: string;
+  timestamp: string;
+}
+
 export interface PendingApprovalAction {
   id: string;
   toolName: string;
   actionSummary: string;
   reason: string;
   args: Record<string, unknown>;
+  category?: ActionApprovalCategory;
+  riskLevel?: 'high' | 'medium' | 'low';
+  target?: string;
+  hardBlocked?: boolean;
+  sessionId?: string;
+  createdAt?: string;
 }
 
 export interface TelemetrySummary {
@@ -388,6 +431,7 @@ export interface AgentRunRequest {
   executionMode?: ExecutionMode;
   contextBrief?: string;
   approvedActionIds?: string[];
+  approvalPolicy?: Partial<ApprovalPolicyConfig>;
   engine?: LlmEngineMode;
   openrouterModel?: string;
 }

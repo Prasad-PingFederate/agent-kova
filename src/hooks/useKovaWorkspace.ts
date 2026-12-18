@@ -23,6 +23,18 @@ import {
   type FormattedAuthError,
 } from '../lib/firebase';
 import {
+  DEFAULT_APPROVAL_POLICY,
+} from '../lib/agentGuardrails';
+import {
+  appendApprovalAuditEntry,
+  loadApprovalAuditLog,
+  loadApprovalPolicy,
+  loadResolvedApprovals,
+  sanitizeApprovalPolicy,
+  saveApprovalPolicy,
+  saveResolvedApprovals,
+} from '../lib/approvalPolicyStore';
+import {
   defaultScheduleLabel,
   generateEntityId,
   slugifySkillName,
@@ -57,24 +69,29 @@ import { runCloudOpenCompaction, runCloudOpenWorkspaceChat } from '../lib/cloudO
 import { runLocalCompaction, runLocalWorkspaceChat } from '../lib/localLlmClient';
 import { createInitialWorkspace, type WorkspaceSnapshot } from '../lib/seedData';
 import type {
-  CompactionResponse,
   AgentArtifact,
   AgentMessage,
   AgentRunResponse,
   AgentSession,
   AgentSkill,
   AgentSoul,
+  ApprovalAuditEntry,
+  ApprovalGrantScope,
+  ApprovalPolicyConfig,
+  ApprovalResolutionStatus,
   AutomationCadence,
   AutomationJob,
   ChatAttachment,
   CodeAgentResponse,
   CodeVerifyResult,
+  CompactionResponse,
   ExecutionMode,
   HarnessEvolutionProposal,
   KovaMini,
   MemoryCategory,
   MemoryItem,
   MiniCategory,
+  PendingApprovalAction,
   ScheduledRunLog,
   SessionSearchIndexItem,
   SkillCategory,
@@ -137,7 +154,48 @@ export function useKovaWorkspace() {
   const [liveActivity, setLiveActivity] = useState<
     ({ sessionId: string } & LiveActivityState) | null
   >(null);
+  const [approvalPolicy, setApprovalPolicy] = useState<ApprovalPolicyConfig>(() =>
+    loadApprovalPolicy(),
+  );
+  const [approvalAuditLog, setApprovalAuditLog] = useState<ApprovalAuditEntry[]>(() =>
+    loadApprovalAuditLog(),
+  );
+  const [resolvedApprovals, setResolvedApprovals] = useState<
+    Record<string, ApprovalResolutionStatus>
+  >(() => loadResolvedApprovals());
   const activeAbortRef = useRef<AbortController | null>(null);
+
+  const updateApprovalPolicy = useCallback((updates: Partial<ApprovalPolicyConfig>) => {
+    setApprovalPolicy((prev) => saveApprovalPolicy({ ...prev, ...updates }));
+  }, []);
+
+  const resetApprovalPolicy = useCallback(() => {
+    setApprovalPolicy(saveApprovalPolicy(DEFAULT_APPROVAL_POLICY()));
+  }, []);
+
+  const revokeApprovalRule = useCallback(
+    (scope: 'conversation' | 'always', ruleKey: string, sessionId?: string) => {
+      setApprovalPolicy((prev) => {
+        if (scope === 'always') {
+          return saveApprovalPolicy({
+            ...prev,
+            alwaysAllowedTools: prev.alwaysAllowedTools.filter((item) => item !== ruleKey),
+          });
+        }
+        if (!sessionId) return prev;
+        const current = prev.conversationAllowedTools[sessionId] ?? [];
+        const remaining = current.filter((item) => item !== ruleKey);
+        const nextMap = { ...prev.conversationAllowedTools };
+        if (remaining.length > 0) {
+          nextMap[sessionId] = remaining;
+        } else {
+          delete nextMap[sessionId];
+        }
+        return saveApprovalPolicy({ ...prev, conversationAllowedTools: nextMap });
+      });
+    },
+    [],
+  );
 
   const stopAgentMission = useCallback(() => {
     activeAbortRef.current?.abort();
@@ -1121,6 +1179,7 @@ export function useKovaWorkspace() {
             executionMode: params.executionMode ?? 'standard',
             contextBrief: params.contextBrief,
             approvedActionIds: params.approvedActionIds,
+            approvalPolicy: sanitizeApprovalPolicy(loadApprovalPolicy()),
           }),
         });
 
@@ -1306,6 +1365,91 @@ export function useKovaWorkspace() {
       }
     },
     [activeSessionId, workspace, user, cloudSynced],
+  );
+
+  const resolvePendingApproval = useCallback(
+    async (params: {
+      pending: PendingApprovalAction;
+      sessionId: string;
+      scope: ApprovalGrantScope | 'reject';
+      resumePrompt?: string;
+    }) => {
+      const { pending, sessionId, scope } = params;
+      if (pending.hardBlocked) return;
+
+      const decisionStatus: ApprovalResolutionStatus =
+        scope === 'once'
+          ? 'allowed_once'
+          : scope === 'conversation'
+            ? 'allowed_conversation'
+            : scope === 'always'
+              ? 'allowed_always'
+              : 'rejected';
+
+      const compositeKey = `${sessionId}::${pending.id}`;
+      setResolvedApprovals((prev) =>
+        saveResolvedApprovals({
+          ...prev,
+          [compositeKey]: decisionStatus,
+          [pending.id]: decisionStatus,
+        }),
+      );
+
+      if (scope === 'conversation' || scope === 'always') {
+        setApprovalPolicy((prev) => {
+          if (scope === 'always') {
+            return saveApprovalPolicy({
+              ...prev,
+              alwaysAllowedTools: Array.from(
+                new Set([...prev.alwaysAllowedTools, pending.toolName]),
+              ).slice(0, 50),
+            });
+          }
+          const existing = prev.conversationAllowedTools[sessionId] ?? [];
+          return saveApprovalPolicy({
+            ...prev,
+            conversationAllowedTools: {
+              ...prev.conversationAllowedTools,
+              [sessionId]: Array.from(new Set([...existing, pending.toolName])).slice(0, 30),
+            },
+          });
+        });
+      }
+
+      setApprovalAuditLog(
+        appendApprovalAuditEntry({
+          id: generateEntityId('appr'),
+          actionId: pending.id,
+          toolName: pending.toolName,
+          category: pending.category ?? 'workspace_mutation',
+          actionSummary: pending.actionSummary,
+          sessionId,
+          decision: decisionStatus,
+          reason: pending.reason,
+          timestamp: new Date().toISOString(),
+        }),
+      );
+
+      if (scope === 'reject') return;
+
+      const sessionMsgs = workspace.messagesBySession[sessionId] ?? [];
+      const fallbackPrompt =
+        params.resumePrompt?.trim() ||
+        [...sessionMsgs].reverse().find((m) => m.role === 'user' && m.content.trim())?.content ||
+        '';
+      if (!fallbackPrompt) return;
+
+      setActiveSessionId(sessionId);
+      await runAgentMission({
+        prompt: fallbackPrompt,
+        sessionId,
+        thinkingLevel: workspace.soul.defaultThinkingLevel,
+        enableWebSearch: workspace.soul.enableWebSearch,
+        webSearchMode: workspace.soul.enableWebSearch ? 'live' : 'off',
+        approvedActionIds: [pending.id, pending.toolName],
+      });
+    },
+    [runAgentMission, workspace.messagesBySession, workspace.soul],
   );
 
   // Claude Code-style /compact for Workspace sessions (works on Local LLM or Gemini Cloud)
@@ -1786,6 +1930,13 @@ export function useKovaWorkspace() {
     toggleMiniPin,
     deleteMini,
     updateSoul,
+    approvalPolicy,
+    approvalAuditLog,
+    resolvedApprovals,
+    updateApprovalPolicy,
+    resetApprovalPolicy,
+    revokeApprovalRule,
+    resolvePendingApproval,
     applyHarnessEvolution,
     runAgentMission,
     compactSessionHistory,

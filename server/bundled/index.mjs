@@ -3202,40 +3202,215 @@ function detectRepeatedToolLoop(previousSignatures, nextSignature, maxRepeats = 
     repeatCount: count + 1
   };
 }
-function requiresSupervisedApproval(autonomyMode, toolName, args = {}) {
-  if (autonomyMode !== "supervised") {
-    return { required: false, reason: "", actionSummary: "" };
-  }
+var ACTION_CATEGORY_LABELS = {
+  external_send: "External Send",
+  delete_data: "Destructive Delete",
+  share_publish: "Share & Publish",
+  settings_change: "Settings & Skills",
+  schedule_automation: "Scheduled Automation",
+  workspace_mutation: "Workspace Write",
+  read_only: "Read Only"
+};
+function DEFAULT_APPROVAL_POLICY() {
+  return {
+    askBefore: "risky_changes",
+    blockedCategories: [],
+    alwaysAllowedTools: [],
+    conversationAllowedTools: {}
+  };
+}
+function classifyToolAction(toolName, args = {}) {
   if (toolName === "external_api_call") {
     const method = String(args.method ?? "GET").trim().toUpperCase();
     const url = String(args.url ?? "").trim().slice(0, 140);
-    if (method !== "GET") {
+    if (method === "GET" || method === "HEAD") {
       return {
-        required: true,
-        reason: `Supervised mode requires confirmation before sending a mutating ${method} request to an external API.`,
-        actionSummary: `${method} ${url || "external endpoint"}`
+        category: "read_only",
+        riskLevel: "low",
+        target: url || "external endpoint",
+        actionSummary: `${method} ${url || "external endpoint"}`,
+        defaultReason: "Read-only external API lookup."
       };
     }
-    return { required: false, reason: "", actionSummary: "" };
+    if (method === "DELETE") {
+      return {
+        category: "delete_data",
+        riskLevel: "high",
+        target: url || "external endpoint",
+        actionSummary: `DELETE ${url || "external endpoint"}`,
+        defaultReason: "Destructive DELETE request against an external API requires confirmation."
+      };
+    }
+    return {
+      category: "external_send",
+      riskLevel: "high",
+      target: url || "external endpoint",
+      actionSummary: `${method} ${url || "external endpoint"}`,
+      defaultReason: `Mutating ${method} request to an external API requires confirmation before sending.`
+    };
   }
   if (toolName === "schedule_create") {
     const name = String(args.name ?? "Scheduled automation").trim().slice(0, 100);
     const cadence = String(args.cadence ?? "daily").trim();
     return {
-      required: true,
-      reason: "Supervised mode requires confirmation before registering a recurring background schedule.",
-      actionSummary: `Create ${cadence} schedule "${name}"`
+      category: "schedule_automation",
+      riskLevel: "medium",
+      target: name,
+      actionSummary: `Create ${cadence} schedule "${name}"`,
+      defaultReason: "Registering a recurring background schedule requires confirmation."
     };
   }
   if (toolName === "skill_create" || toolName === "skill_update") {
     const target = String(args.name ?? args.slug ?? "skill").trim().slice(0, 100);
+    const verb = toolName === "skill_create" ? "Create" : "Update";
     return {
-      required: true,
-      reason: "Supervised mode requires confirmation before adding or modifying Skills Registry instructions.",
-      actionSummary: `${toolName === "skill_create" ? "Create" : "Update"} skill "${target}"`
+      category: "settings_change",
+      riskLevel: "medium",
+      target,
+      actionSummary: `${verb} skill "${target}"`,
+      defaultReason: "Adding or modifying Skills Registry instructions requires confirmation."
     };
   }
-  return { required: false, reason: "", actionSummary: "" };
+  if (toolName === "artifact_write") {
+    const title = String(args.title ?? "Artifact").trim().slice(0, 100);
+    return {
+      category: "workspace_mutation",
+      riskLevel: "low",
+      target: title,
+      actionSummary: `Write artifact "${title}"`,
+      defaultReason: 'Ask before "Every change" requires confirmation before creating artifacts.'
+    };
+  }
+  if (toolName === "memory_store") {
+    const title = String(args.title ?? "Memory entry").trim().slice(0, 100);
+    return {
+      category: "workspace_mutation",
+      riskLevel: "low",
+      target: title,
+      actionSummary: `Save memory "${title}"`,
+      defaultReason: 'Ask before "Every change" requires confirmation before saving to Memory Vault.'
+    };
+  }
+  return {
+    category: "read_only",
+    riskLevel: "low",
+    target: toolName,
+    actionSummary: toolName,
+    defaultReason: "Read-only or local analysis tool."
+  };
+}
+function evaluateActionApproval(params) {
+  const args = params.args ?? {};
+  const info = classifyToolAction(params.toolName, args);
+  const policy = {
+    askBefore: params.policy?.askBefore === "every_change" ? "every_change" : "risky_changes",
+    blockedCategories: Array.isArray(params.policy?.blockedCategories) ? params.policy.blockedCategories : [],
+    alwaysAllowedTools: Array.isArray(params.policy?.alwaysAllowedTools) ? params.policy.alwaysAllowedTools : [],
+    conversationAllowedTools: params.policy?.conversationAllowedTools && typeof params.policy.conversationAllowedTools === "object" ? params.policy.conversationAllowedTools : {}
+  };
+  if (info.category !== "read_only" && policy.blockedCategories.includes(info.category)) {
+    return {
+      allowed: false,
+      requiresApproval: true,
+      hardBlocked: true,
+      category: info.category,
+      riskLevel: info.riskLevel,
+      target: info.target,
+      actionSummary: info.actionSummary,
+      reason: `Closed by Approvals policy: "${ACTION_CATEGORY_LABELS[info.category]}" actions are disabled.`,
+      matchedRule: "blocked_category"
+    };
+  }
+  if (info.category === "read_only") {
+    return {
+      allowed: true,
+      requiresApproval: false,
+      hardBlocked: false,
+      category: info.category,
+      riskLevel: info.riskLevel,
+      target: info.target,
+      actionSummary: info.actionSummary,
+      reason: "",
+      matchedRule: "auto"
+    };
+  }
+  const callSig = params.callSignature ?? computeToolSignature(params.toolName, args);
+  const onceSet = new Set(params.approvedIds ?? []);
+  const matchesGrant = (list) => list.includes(callSig) || list.includes(params.toolName) || list.includes(info.category);
+  if (onceSet.has(callSig) || onceSet.has(params.toolName)) {
+    return {
+      allowed: true,
+      requiresApproval: false,
+      hardBlocked: false,
+      category: info.category,
+      riskLevel: info.riskLevel,
+      target: info.target,
+      actionSummary: info.actionSummary,
+      reason: "",
+      matchedRule: "once_grant"
+    };
+  }
+  const convoList = params.sessionId ? policy.conversationAllowedTools[params.sessionId] ?? [] : [];
+  if (matchesGrant(convoList)) {
+    return {
+      allowed: true,
+      requiresApproval: false,
+      hardBlocked: false,
+      category: info.category,
+      riskLevel: info.riskLevel,
+      target: info.target,
+      actionSummary: info.actionSummary,
+      reason: "",
+      matchedRule: "conversation_allow"
+    };
+  }
+  if (matchesGrant(policy.alwaysAllowedTools)) {
+    return {
+      allowed: true,
+      requiresApproval: false,
+      hardBlocked: false,
+      category: info.category,
+      riskLevel: info.riskLevel,
+      target: info.target,
+      actionSummary: info.actionSummary,
+      reason: "",
+      matchedRule: "always_allow"
+    };
+  }
+  let needsGate = false;
+  if (policy.askBefore === "every_change") {
+    needsGate = true;
+  } else if (params.autonomyMode === "supervised") {
+    needsGate = info.category !== "workspace_mutation";
+  } else if (params.autonomyMode === "balanced") {
+    needsGate = info.category === "external_send" || info.category === "delete_data" || info.category === "share_publish" || info.category === "settings_change";
+  } else {
+    needsGate = info.category === "external_send" || info.category === "delete_data" || info.category === "share_publish";
+  }
+  if (needsGate) {
+    return {
+      allowed: false,
+      requiresApproval: true,
+      hardBlocked: false,
+      category: info.category,
+      riskLevel: info.riskLevel,
+      target: info.target,
+      actionSummary: info.actionSummary,
+      reason: info.defaultReason,
+      matchedRule: "policy_gate"
+    };
+  }
+  return {
+    allowed: true,
+    requiresApproval: false,
+    hardBlocked: false,
+    category: info.category,
+    riskLevel: info.riskLevel,
+    target: info.target,
+    actionSummary: info.actionSummary,
+    reason: "",
+    matchedRule: "auto"
+  };
 }
 function wrapUntrustedToolOutput(sourceLabel, rawContent) {
   const safeSource = sourceLabel.replace(/[\r\n"[\]]+/g, " ").trim().slice(0, 140) || "external";
@@ -3904,25 +4079,38 @@ ${req.contextBrief.trim().slice(0, 4e3)}` : "";
         );
       }
       executedSignatures.push(callSig);
-      const approvalCheck = requiresSupervisedApproval(
-        req.soul.autonomyMode,
-        callName,
-        args
-      );
-      if (approvalCheck.required && !approvedSet.has(callSig) && !approvedSet.has(callName)) {
+      const approvalCheck = evaluateActionApproval({
+        autonomyMode: req.soul.autonomyMode,
+        toolName: callName,
+        args,
+        sessionId: req.sessionId,
+        callSignature: callSig,
+        approvedIds: approvedSet,
+        policy: req.approvalPolicy
+      });
+      if (!approvalCheck.allowed) {
         const pending = {
           id: callSig,
           toolName: callName,
           actionSummary: approvalCheck.actionSummary,
           reason: approvalCheck.reason,
-          args
+          args,
+          category: approvalCheck.category,
+          riskLevel: approvalCheck.riskLevel,
+          target: approvalCheck.target,
+          hardBlocked: approvalCheck.hardBlocked,
+          sessionId: req.sessionId,
+          createdAt: (/* @__PURE__ */ new Date()).toISOString()
         };
         pendingApprovals.push(pending);
-        label = `Awaiting approval: ${approvalCheck.actionSummary}`;
+        label = approvalCheck.hardBlocked ? `Blocked by policy: ${approvalCheck.actionSummary}` : `Awaiting approval: ${approvalCheck.actionSummary}`;
         inputSummary = approvalCheck.actionSummary;
         outputSummary = approvalCheck.reason;
+        status = approvalCheck.hardBlocked ? "error" : "completed";
         resultPayload = {
-          awaitingApproval: true,
+          awaitingApproval: !approvalCheck.hardBlocked,
+          blockedByPolicy: approvalCheck.hardBlocked,
+          category: approvalCheck.category,
           actionSummary: approvalCheck.actionSummary,
           reason: approvalCheck.reason
         };
@@ -18112,6 +18300,55 @@ ${entries}
 `;
 }
 
+// src/lib/approvalPolicyStore.ts
+var VALID_CATEGORIES = /* @__PURE__ */ new Set([
+  "external_send",
+  "delete_data",
+  "share_publish",
+  "settings_change",
+  "schedule_automation",
+  "workspace_mutation",
+  "read_only"
+]);
+function sanitizeApprovalPolicy(raw) {
+  const base = DEFAULT_APPROVAL_POLICY();
+  if (!raw || typeof raw !== "object") return base;
+  const obj = raw;
+  const askBefore = obj.askBefore === "every_change" ? "every_change" : "risky_changes";
+  const blockedCategories = Array.isArray(obj.blockedCategories) ? Array.from(
+    new Set(
+      obj.blockedCategories.filter(
+        (c) => typeof c === "string" && VALID_CATEGORIES.has(c)
+      )
+    )
+  ) : [];
+  const alwaysAllowedTools = Array.isArray(obj.alwaysAllowedTools) ? Array.from(
+    new Set(
+      obj.alwaysAllowedTools.filter((s) => typeof s === "string" && s.trim().length > 0).map((s) => s.trim().slice(0, 180))
+    )
+  ).slice(0, 50) : [];
+  const conversationAllowedTools = {};
+  if (obj.conversationAllowedTools && typeof obj.conversationAllowedTools === "object") {
+    for (const [sid, list] of Object.entries(
+      obj.conversationAllowedTools
+    ).slice(0, 40)) {
+      if (typeof sid !== "string" || !sid.trim() || !Array.isArray(list)) continue;
+      const clean = Array.from(
+        new Set(
+          list.filter((s) => typeof s === "string" && s.trim().length > 0).map((s) => s.trim().slice(0, 180))
+        )
+      ).slice(0, 30);
+      if (clean.length > 0) conversationAllowedTools[sid.trim().slice(0, 128)] = clean;
+    }
+  }
+  return {
+    askBefore,
+    blockedCategories,
+    alwaysAllowedTools,
+    conversationAllowedTools
+  };
+}
+
 // src/lib/contextCompactor.ts
 function estimateTextTokens(text) {
   if (!text) return 0;
@@ -19502,6 +19739,7 @@ function createApiApp() {
         executionMode,
         contextBrief: typeof body.contextBrief === "string" && body.contextBrief.trim() ? body.contextBrief.trim().slice(0, 4e3) : void 0,
         approvedActionIds: Array.isArray(body.approvedActionIds) ? body.approvedActionIds.filter((id) => typeof id === "string").slice(0, 20) : void 0,
+        approvalPolicy: body.approvalPolicy ? sanitizeApprovalPolicy(body.approvalPolicy) : void 0,
         engine: isOpenRouter ? "openrouter" : void 0,
         openrouterModel: typeof body.openrouterModel === "string" && body.openrouterModel.trim() ? body.openrouterModel.trim().slice(0, 140) : void 0
       };
@@ -19622,6 +19860,7 @@ function createApiApp() {
       executionMode,
       contextBrief: typeof body.contextBrief === "string" && body.contextBrief.trim() ? body.contextBrief.trim().slice(0, 4e3) : void 0,
       approvedActionIds: Array.isArray(body.approvedActionIds) ? body.approvedActionIds.filter((id) => typeof id === "string").slice(0, 20) : void 0,
+      approvalPolicy: body.approvalPolicy ? sanitizeApprovalPolicy(body.approvalPolicy) : void 0,
       engine: isOpenRouter ? "openrouter" : void 0,
       openrouterModel: typeof body.openrouterModel === "string" && body.openrouterModel.trim() ? body.openrouterModel.trim().slice(0, 140) : void 0
     };
@@ -21639,7 +21878,8 @@ ${params.userPrompt}`);
         referenceUrls: Array.isArray(body.referenceUrls) ? body.referenceUrls.filter((u) => typeof u === "string").slice(0, 5) : void 0,
         attachments: attachments.length > 0 ? attachments : void 0,
         executionMode,
-        approvedActionIds: Array.isArray(body.approvedActionIds) ? body.approvedActionIds.filter((id) => typeof id === "string").slice(0, 20) : void 0
+        approvedActionIds: Array.isArray(body.approvedActionIds) ? body.approvedActionIds.filter((id) => typeof id === "string").slice(0, 20) : void 0,
+        approvalPolicy: body.approvalPolicy ? sanitizeApprovalPolicy(body.approvalPolicy) : void 0
       };
       const record = createManagedRun(safeRequest);
       void executeManagedRunWorker(record.runId);

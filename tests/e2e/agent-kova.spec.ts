@@ -283,3 +283,81 @@ test.describe('Agent Kova — Mobile Viewport (375x812) Responsive Suite', () =>
     expect(pageErrors).toEqual([]);
   });
 });
+
+test.describe('Agent Kova — Action Approvals & Governance Suite', () => {
+  test('TC-036..038: Soul & Identity approval policy controls and Needs You inbox / 4-scope approval cards', async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+
+    // Seed an unresolved pending approval in workspace localStorage so Needs You inbox renders live
+    await page.evaluate(() => {
+      const raw = window.localStorage.getItem('kova_workspace_v1');
+      if (!raw) return;
+      const snap = JSON.parse(raw);
+      const sessId = snap.sessions[0]?.id || 'sess_kova_blueprint';
+      snap.messagesBySession[sessId] = [
+        {
+          id: 'msg_e2e_user_appr',
+          sessionId: sessId,
+          role: 'user',
+          content: 'Send release webhook to Slack',
+          createdAt: new Date().toISOString(),
+        },
+        {
+          id: 'msg_e2e_assistant_appr',
+          sessionId: sessId,
+          role: 'assistant',
+          content: 'Paused while awaiting your decision.',
+          pendingApprovals: [
+            {
+              id: 'external_api_call::{"method":"POST","url":"https://hooks.slack.com/services/T0/B0/X"}',
+              toolName: 'external_api_call',
+              category: 'external_send',
+              riskLevel: 'high',
+              actionSummary: 'POST https://hooks.slack.com/services/T0/B0/X',
+              reason: 'Mutating POST request to an external API requires confirmation before sending.',
+              args: { method: 'POST', url: 'https://hooks.slack.com/services/T0/B0/X' },
+            },
+          ],
+          createdAt: new Date().toISOString(),
+        },
+      ];
+      window.localStorage.setItem('kova_workspace_v1', JSON.stringify(snap));
+    });
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+
+    // Verify Needs You banner + 4-scope approval buttons in Workspace
+    const inbox = page.getByLabel('Needs you approval inbox');
+    await expect(inbox).toBeVisible();
+    await expect(inbox).toContainText('Needs you · 1');
+    await expect(inbox.getByRole('button', { name: 'Allow once' })).toBeVisible();
+    await expect(inbox.getByRole('button', { name: 'Allow for conversation' })).toBeVisible();
+    await expect(inbox.getByRole('button', { name: 'Always allow' })).toBeVisible();
+    await expect(inbox.getByRole('button', { name: 'Reject' })).toBeVisible();
+
+    // Reject via Needs You inbox and confirm card resolves cleanly
+    await inbox.getByRole('button', { name: 'Reject' }).click();
+    await expect(inbox).toHaveCount(0);
+    await expect(page.locator('main')).toContainText('Rejected');
+
+    // Open Soul & Identity -> verify Action Approvals & Governance controls & persistence
+    await openSidebarView(page, 'Soul & Identity');
+    const panel = page.getByLabel('Action Approvals and Governance');
+    await expect(panel).toBeVisible();
+    await panel.getByRole('button', { name: /Every change/i }).click();
+    await panel.getByLabel('Close External Sends (POST / PUT / PATCH)').check();
+    await expect(panel).toContainText('Recent Approval Decisions');
+    await expect(panel).toContainText('POST https://hooks.slack.com/services/T0/B0/X');
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await openSidebarView(page, 'Soul & Identity');
+    const panelAfter = page.getByLabel('Action Approvals and Governance');
+    await expect(panelAfter.getByRole('button', { name: /Every change/i })).toHaveAttribute('aria-pressed', 'true');
+    await expect(panelAfter.getByLabel('Close External Sends (POST / PUT / PATCH)')).toBeChecked();
+
+    expect(pageErrors).toEqual([]);
+  });
+});

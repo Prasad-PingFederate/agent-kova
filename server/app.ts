@@ -141,6 +141,7 @@ import {
   renderRobotsTxt,
   renderSitemapXml,
 } from './publicPages.ts';
+import { sanitizeApprovalPolicy } from '../src/lib/approvalPolicyStore.ts';
 import { formatAgentApiError, generateEntityId } from '../src/lib/agentEngine.ts';
 import { auditProjectDefects } from '../src/lib/codeAnalyzer.ts';
 import { validatePublicWebsiteUrl } from '../src/lib/salesEngine.ts';
@@ -777,6 +778,7 @@ export function createApiApp(): express.Express {
               .filter((id): id is string => typeof id === 'string')
               .slice(0, 20)
           : undefined,
+        approvalPolicy: body.approvalPolicy ? sanitizeApprovalPolicy(body.approvalPolicy) : undefined,
         engine: isOpenRouter ? 'openrouter' : undefined,
         openrouterModel:
           typeof body.openrouterModel === 'string' && body.openrouterModel.trim()
@@ -968,6 +970,7 @@ export function createApiApp(): express.Express {
             .filter((id): id is string => typeof id === 'string')
             .slice(0, 20)
         : undefined,
+      approvalPolicy: body.approvalPolicy ? sanitizeApprovalPolicy(body.approvalPolicy) : undefined,
       engine: isOpenRouter ? 'openrouter' : undefined,
       openrouterModel:
         typeof body.openrouterModel === 'string' && body.openrouterModel.trim()
@@ -3615,6 +3618,7 @@ export function createApiApp(): express.Express {
         approvedActionIds: Array.isArray(body.approvedActionIds)
           ? body.approvedActionIds.filter((id): id is string => typeof id === 'string').slice(0, 20)
           : undefined,
+        approvalPolicy: body.approvalPolicy ? sanitizeApprovalPolicy(body.approvalPolicy) : undefined,
       };
 
       const record = createManagedRun(safeRequest);
