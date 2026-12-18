@@ -2283,7 +2283,7 @@ export function CodeStudioView({
                   <div
                     ref={lineGutterRef}
                     aria-hidden="true"
-                    className="w-11 shrink-0 py-4 pr-2.5 pl-2 text-right font-mono text-xs leading-relaxed text-zinc-500 bg-[#0B1222] border-r border-zinc-800/80 select-none overflow-hidden tabular-nums"
+                    className="w-11 shrink-0 py-4 pr-2.5 pl-2 text-right font-mono text-xs leading-relaxed text-zinc-500 bg-[#111114] border-r border-zinc-800/80 select-none overflow-hidden tabular-nums"
                   >
                     {activeFileLines.map((_, idx) => (
                       <div key={idx}>{idx + 1}</div>
@@ -2456,7 +2456,7 @@ export function CodeStudioView({
           )}
 
           {centerTab === 'terminal' && (
-            <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-[#0B1120] text-zinc-100 font-mono text-xs">
+            <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-[#111114] text-zinc-100 font-mono text-xs">
               {!verifyResult ? (
                 <div className="py-12 text-center text-zinc-400 space-y-2">
                   <p>Isolated esbuild + Node test sandbox ready (0 LLM tokens).</p>

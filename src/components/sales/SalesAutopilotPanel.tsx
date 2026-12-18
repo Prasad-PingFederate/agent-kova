@@ -1032,7 +1032,7 @@ export function SalesAutopilotPanel({
               Your repository already includes a daily Vercel Cron schedule (<code className="font-mono text-xs bg-zinc-200/70 dark:bg-zinc-800 px-1 py-0.5 rounded">/api/sales/autopilot/cron</code> at <code className="font-mono text-xs bg-zinc-200/70 dark:bg-zinc-800 px-1 py-0.5 rounded">0 4 * * *</code> UTC = 9:30 AM IST). Add these Environment Variables in Vercel → Settings → Environment Variables, then redeploy:
             </p>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2 font-mono text-xs text-zinc-800 dark:text-zinc-200">
-              <div className="p-2.5 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0B1220] space-y-1">
+              <div className="p-2.5 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111114] space-y-1">
                 <div className="font-sans text-xs font-semibold text-zinc-500 dark:text-zinc-400">
                   1. Email Sender (pick ONE — Resend is fastest)
                 </div>
@@ -1042,7 +1042,7 @@ export function SalesAutopilotPanel({
                   (or BREVO_API_KEY, or SMTP_HOST + SMTP_USER + SMTP_PASS)
                 </div>
               </div>
-              <div className="p-2.5 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0B1220] space-y-1">
+              <div className="p-2.5 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111114] space-y-1">
                 <div className="font-sans text-xs font-semibold text-zinc-500 dark:text-zinc-400">
                   2. Daily Schedule Activation
                 </div>

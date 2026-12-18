@@ -12,13 +12,17 @@ async function openSidebarView(page: Page, label: string, expandApps = false) {
 }
 
 test.describe('Agent Kova — Full E2E Feature & UI Audit Suite', () => {
-  test('TC-001..005: Workspace, navigation labels, primary CTA consistency, typography >=12px, and zero page errors', async ({ page }) => {
+  test('TC-001..005: Workspace, navigation labels, primary CTA consistency, real .dark mode neutral inputs, typography >=12px, and zero page errors', async ({ page }) => {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    await page.emulateMedia({ colorScheme: 'dark' });
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+
+    // Activate true Tailwind `.dark` class via the real sidebar theme toggle button
+    const darkToggle = page.getByLabel('Switch to dark appearance').first();
+    await darkToggle.click();
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
 
     const bodyText = await page.locator('body').innerText();
     for (const banned of ['Hermes & Harness', '+ noul', 'OpenClaw', 'Mem0', 'Twenty CRM', 'Firecrawl Markdown', '0-tok check']) {
@@ -56,6 +60,22 @@ test.describe('Agent Kova — Full E2E Feature & UI Audit Suite', () => {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
       expect(overflow, `Desktop overflow on ${label}`).toBeLessThanOrEqual(2);
+
+      // Assert dark-mode inputs/selects have neutral RGB (no navy/blue cast where B - R > 12)
+      const blueTintedInputs = await page.evaluate(() => {
+        const bad: Array<{ tag: string; bg: string }> = [];
+        for (const el of document.querySelectorAll('main input, main select, main textarea')) {
+          const st = getComputedStyle(el);
+          if (st.display === 'none' || st.visibility === 'hidden' || (el as HTMLElement).offsetWidth === 0) continue;
+          const m = st.backgroundColor.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+          if (!m) continue;
+          const [r, g, b] = [Number(m[1]), Number(m[2]), Number(m[3])];
+          if (r === 0 && g === 0 && b === 0) continue;
+          if (b - r > 12) bad.push({ tag: el.tagName, bg: st.backgroundColor });
+        }
+        return bad.slice(0, 5);
+      });
+      expect(blueTintedInputs, `Blue-tinted dark input on ${label}`).toEqual([]);
 
       const smallFonts = await page.evaluate(() => {
         const bad: Array<{ tag: string; text: string; fs: number }> = [];

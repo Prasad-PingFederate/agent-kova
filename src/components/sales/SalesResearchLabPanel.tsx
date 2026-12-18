@@ -1253,7 +1253,7 @@ export function SalesResearchLabPanel({
                                   [company.id]: e.target.value,
                                 }))
                               }
-                              className="w-full px-2.5 py-1.5 text-xs rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#0B1220] text-zinc-900 dark:text-zinc-100"
+                              className="w-full px-2.5 py-1.5 text-xs rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                             />
                           </label>
                           <label className="block space-y-1">
@@ -1269,7 +1269,7 @@ export function SalesResearchLabPanel({
                                   [company.id]: e.target.value,
                                 }))
                               }
-                              className="w-full px-2.5 py-1.5 text-xs rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#0B1220] text-zinc-900 dark:text-zinc-100 leading-relaxed"
+                              className="w-full px-2.5 py-1.5 text-xs rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 leading-relaxed"
                             />
                           </label>
                         </div>
