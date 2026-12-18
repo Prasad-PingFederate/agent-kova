@@ -8,3 +8,5 @@ coverage/
 !.env.example
 .kova-budget.json
 .vercel/
+test-results/
+playwright-report/

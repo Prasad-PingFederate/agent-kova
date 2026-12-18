@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       deploy_via_cli:
@@ -17,7 +20,7 @@ permissions:
 
 jobs:
   ci-verify:
-    name: Build, Typecheck & Unit Tests
+    name: Build, Typecheck & Full Unit/API Tests
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -34,15 +37,48 @@ jobs:
       - name: Typecheck
         run: npm run lint
 
-      - name: Unit tests
-        run: npx tsx --test src/lib/localLlm.test.ts src/lib/cloudOpenModels.test.ts src/lib/secretsCatalog.test.ts src/lib/workspaceControls.test.ts src/lib/windowsDesktopKit.test.ts src/lib/salesEngine.test.ts server/secretsProxy.test.ts server/cloudOpenLlm.test.ts
+      - name: Full Unit & API Integration Tests
+        run: npm test
 
       - name: Build production bundle
         run: npm run build
 
+  e2e-playwright:
+    name: Playwright Browser E2E (Desktop & Mobile)
+    needs: ci-verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+
+      - name: Install Playwright Chromium browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Build production bundle for E2E server
+        run: npm run build
+
+      - name: Run Playwright E2E Tests
+        run: npm run test:e2e
+
+      - name: Upload Playwright Report on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
+
   deploy-cli:
     name: Manual Vercel CLI Deploy
-    needs: ci-verify
+    needs: [ci-verify, e2e-playwright]
     if: github.event_name == 'workflow_dispatch' && inputs.deploy_via_cli == true
     runs-on: ubuntu-latest
     env:
