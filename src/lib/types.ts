@@ -93,9 +93,24 @@ export interface BudgetConfigState {
   usdToInr: number;
   openrouterMaxUsd?: number;
   openrouterSpentUsd?: number;
-  openrouterLocked?: boolean;
   openrouterRequests?: number;
+  openrouterLocked?: boolean;
   updatedAt: string;
+}
+
+export interface OpenRouterModelInfo {
+  id: string;
+  name: string;
+  description?: string;
+  contextLength: number;
+  promptUsdPer1M: number;
+  completionUsdPer1M: number;
+  inputPricePerToken: number;
+  outputPricePerToken: number;
+  isFree: boolean;
+  supportsTools: boolean;
+  supportsReasoning: boolean;
+  featuredRank: number;
 }
 
 export interface DecisionRoutingSummary {
@@ -553,12 +568,10 @@ export interface CodeProjectGitHubLink {
   owner: string;
   repo: string;
   branch: string;
-  baseBranch?: string;
   defaultBranch?: string;
   subdir?: string;
   lastCommitSha?: string;
   lastSyncedAt?: string;
-  importedAt?: string;
   repoUrl?: string;
 }
 
@@ -652,22 +665,9 @@ export interface CodeAgentResponse {
   thinkingTrace?: string;
 }
 
-export type LlmEngineMode = 'cloud_gemini' | 'openrouter' | 'local_llm';
+export type LlmEngineMode = 'cloud_gemini' | 'cloud_open' | 'local_llm' | 'openrouter';
 
-export interface OpenRouterModelInfo {
-  id: string;
-  name: string;
-  description?: string;
-  contextLength: number;
-  promptUsdPer1M: number;
-  completionUsdPer1M: number;
-  inputPricePerToken: number;
-  outputPricePerToken: number;
-  isFree: boolean;
-  supportsTools: boolean;
-  supportsReasoning: boolean;
-  featuredRank: number;
-}
+export type CloudOpenProviderId = 'huggingface' | 'nvidia' | 'openrouter' | 'groq';
 
 export type LocalLlmProviderId =
   | 'ollama'
@@ -691,11 +691,14 @@ export interface DiscoveredLocalModel {
 
 export interface LlmRuntimeConfig {
   engine: LlmEngineMode;
+  cloudProvider?: CloudOpenProviderId;
+  cloudModel?: string;
+  cloudRoutingPreference?: 'default' | 'fastest' | 'cheapest';
+  openrouterModel?: string;
+  openrouterMaxUsd?: number;
   provider: LocalLlmProviderId;
   baseUrl: string;
   model: string;
-  openrouterModel?: string;
-  openrouterMaxUsd?: number;
   contextWindow: number;
   temperature: number;
   autoCompactEnabled: boolean;

@@ -14,8 +14,13 @@ import { auditProjectDefects } from '../lib/codeAnalyzer';
 import { grepProjectFiles } from '../lib/codeDiff';
 import { loadStoredCodeProjects, saveStoredCodeProjects } from '../lib/codeProjectStore';
 import { getFirebaseIdToken } from '../lib/firebase';
-import { getLocalAuthToken, saveLlmRuntimeConfig } from '../lib/llmConfigStore';
+import {
+  getCloudOpenSessionKey,
+  getLocalAuthToken,
+  saveLlmRuntimeConfig,
+} from '../lib/llmConfigStore';
 import { formatActiveModelBadge, LOCAL_LLM_PROVIDERS } from '../lib/localLlm';
+import { runCloudOpenWorkspaceChat } from '../lib/cloudOpenClient';
 import {
   deleteOllamaModel,
   discoverLocalModels,
@@ -776,6 +781,28 @@ export function TerminalView({
               text: res.reply || '(Generation stopped)',
               meta: `${badge} · ${(res.durationMs / 1000).toFixed(1)}s`,
             });
+          } else if (llmConfig.engine === 'cloud_open') {
+            const res = await runCloudOpenWorkspaceChat({
+              config: llmConfig,
+              sessionApiKey: getCloudOpenSessionKey(),
+              soulMarkdown: `You are ${soul.agentName} answering inside a developer terminal. Be accurate and concise.`,
+              prompt: rawArgs,
+              history: [],
+              thinkingLevel: 'LOW',
+              signal: controller.signal,
+              onDelta: (delta) => {
+                updateEntry(id, {
+                  kind: 'stream',
+                  text: delta.text || 'Generating...',
+                  meta: `${delta.model} · ${delta.tokensPerSec} tok/s · ${delta.outputTokens} tok`,
+                });
+              },
+            });
+            updateEntry(id, {
+              kind: res.stoppedByUser ? 'warn' : 'success',
+              text: res.reply || '(Generation stopped)',
+              meta: `${badge} · ${(res.durationMs / 1000).toFixed(1)}s`,
+            });
           } else {
             const res = await fetch('/api/agent/run', {
               method: 'POST',
@@ -885,32 +912,15 @@ export function TerminalView({
           appendEntry({
             kind: 'output',
             text: [
-              `Active engine : ${
-                llmConfig.engine === 'cloud_gemini'
-                  ? 'Gemini 4 Cloud'
-                  : llmConfig.engine === 'openrouter'
-                    ? 'OpenRouter Cloud ($5 cap · :free unlimited)'
-                    : `Local LLM (${llmConfig.provider})`
-              }`,
-              `Selected model: ${
-                llmConfig.engine === 'cloud_gemini'
-                  ? 'gemini-4-hydrogen / gemini-3.5-flash-lite'
-                  : llmConfig.engine === 'openrouter'
-                    ? llmConfig.openrouterModel || 'amazon/ergo-1.0'
-                    : llmConfig.model
-              }`,
-              `Endpoint      : ${
-                llmConfig.engine === 'cloud_gemini'
-                  ? 'Managed Cloud API'
-                  : llmConfig.engine === 'openrouter'
-                    ? 'https://openrouter.ai/api/v1'
-                    : llmConfig.baseUrl
-              }`,
+              `Active engine : ${llmConfig.engine === 'cloud_gemini' ? 'Gemini 4 Cloud' : llmConfig.engine === 'cloud_open' ? `Cloud Open (${llmConfig.cloudProvider ?? 'nvidia'})` : `Local LLM (${llmConfig.provider})`}`,
+              `Selected model: ${llmConfig.engine === 'cloud_gemini' ? 'gemini-3.1-pro / gemini-2.5-flash' : llmConfig.engine === 'cloud_open' ? (llmConfig.cloudModel || 'nvidia/nemotron-3.5-super-vl-120b-a12b') : llmConfig.model}`,
+              `Endpoint      : ${llmConfig.engine === 'cloud_gemini' ? 'Managed Cloud API' : llmConfig.engine === 'cloud_open' ? 'Server Proxy (HF / NVIDIA NIM / OpenRouter)' : llmConfig.baseUrl}`,
               '',
               'Switch anytime:',
               '  model cloud                         Switch to fast Gemini 4 Cloud',
-              '  model openrouter [model_slug]       Switch to OpenRouter (default: amazon/ergo-1.0)',
-              '  model free                          Switch to OpenRouter Free Router (openrouter/free · $0)',
+              '  model hf [nvidia/model-id]          Switch to Hugging Face Router (HF_TOKEN)',
+              '  model nvidia [model-id]             Switch to NVIDIA NIM Free API (NVIDIA_API_KEY)',
+              '  model openrouter [model-id]         Switch to OpenRouter :free NVIDIA models',
               '  model local [model_name]            Switch to local Ollama model',
               '  model ergo [bedrock|vllm|sglang]    Switch to Amazon Ergo 1.0 DIY route',
             ].join('\n'),
@@ -927,21 +937,52 @@ export function TerminalView({
           });
           return;
         }
-        if (sub === 'openrouter' || sub === 'free') {
+        if (sub === 'hf' || sub === 'huggingface') {
           const requestedModel =
-            sub === 'free'
-              ? 'openrouter/free'
-              : args[1]?.trim() || llmConfig.openrouterModel || 'amazon/ergo-1.0';
+            args[1]?.trim() || 'nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16';
           const next: LlmRuntimeConfig = {
             ...llmConfig,
-            engine: 'openrouter',
-            openrouterModel: requestedModel,
+            engine: 'cloud_open',
+            cloudProvider: 'huggingface',
+            cloudModel: requestedModel,
           };
           saveLlmRuntimeConfig(next);
           onUpdateLlmConfig(next);
           appendEntry({
             kind: 'success',
-            text: `Switched Kova to OpenRouter (${requestedModel}). Paid cap: $${(next.openrouterMaxUsd ?? 5).toFixed(2)}; openrouter/free & :free models run at $0.`,
+            text: `Switched Kova to Hugging Face Inference Router (${requestedModel} via HF_TOKEN).`,
+          });
+          return;
+        }
+        if (sub === 'nvidia' || sub === 'nim') {
+          const requestedModel = args[1]?.trim() || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+          const next: LlmRuntimeConfig = {
+            ...llmConfig,
+            engine: 'cloud_open',
+            cloudProvider: 'nvidia',
+            cloudModel: requestedModel,
+          };
+          saveLlmRuntimeConfig(next);
+          onUpdateLlmConfig(next);
+          appendEntry({
+            kind: 'success',
+            text: `Switched Kova to NVIDIA NIM Free API (${requestedModel} via NVIDIA_API_KEY).`,
+          });
+          return;
+        }
+        if (sub === 'openrouter' || sub === 'free') {
+          const requestedModel = args[1]?.trim() || 'nvidia/nemotron-3-super-120b-a12b:free';
+          const next: LlmRuntimeConfig = {
+            ...llmConfig,
+            engine: 'cloud_open',
+            cloudProvider: 'openrouter',
+            cloudModel: requestedModel,
+          };
+          saveLlmRuntimeConfig(next);
+          onUpdateLlmConfig(next);
+          appendEntry({
+            kind: 'success',
+            text: `Switched Kova to OpenRouter Free Tier (${requestedModel} via OPENROUTER_API_KEY).`,
           });
           return;
         }
@@ -1010,7 +1051,7 @@ export function TerminalView({
         }
         appendEntry({
           kind: 'warn',
-          text: 'Usage: model [cloud | local [model_name] | ergo [bedrock|vllm|sglang]]',
+          text: 'Usage: model [cloud | hf [model_id] | nvidia [model_id] | openrouter [model_id] | local [model_name] | ergo [bedrock|vllm|sglang]]',
         });
         return;
       }

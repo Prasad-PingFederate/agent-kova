@@ -376,11 +376,12 @@ export const LOCAL_LLM_PROVIDERS: LocalLlmProviderPreset[] = [
 
 export const DEFAULT_LLM_RUNTIME_CONFIG: LlmRuntimeConfig = {
   engine: 'cloud_gemini',
+  cloudProvider: 'nvidia',
+  cloudModel: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  cloudRoutingPreference: 'default',
   provider: 'ollama',
   baseUrl: 'http://localhost:11434',
   model: 'qwen2.5-coder:14b',
-  openrouterModel: 'amazon/ergo-1.0',
-  openrouterMaxUsd: 5,
   contextWindow: 32768,
   temperature: 0.2,
   autoCompactEnabled: true,
@@ -1132,10 +1133,19 @@ export function formatActiveModelBadge(config: LlmRuntimeConfig): string {
   if (config.engine === 'cloud_gemini') {
     return 'Gemini 4 Cloud';
   }
-  if (config.engine === 'openrouter') {
-    const raw = (config.openrouterModel || 'amazon/ergo-1.0').trim();
-    const shortName = raw.length > 26 ? `${raw.slice(0, 24)}…` : raw;
-    return `OR · ${shortName}`;
+  if (config.engine === 'cloud_open') {
+    const provLabel =
+      config.cloudProvider === 'nvidia'
+        ? 'NIM'
+        : config.cloudProvider === 'openrouter'
+          ? 'OpenRouter'
+          : config.cloudProvider === 'groq'
+            ? 'Groq'
+            : 'HF';
+    const raw = (config.cloudModel || 'NVIDIA Nemotron').trim();
+    const compact = raw.replace(/^nvidia\/(NVIDIA-)?/i, '');
+    const shortModel = compact.length > 22 ? `${compact.slice(0, 20)}…` : compact;
+    return `${provLabel} · ${shortModel}`;
   }
   const preset = getProviderPreset(config.provider);
   const shortModel = config.model.length > 22 ? `${config.model.slice(0, 20)}…` : config.model;

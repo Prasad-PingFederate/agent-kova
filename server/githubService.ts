@@ -112,6 +112,7 @@ export function serializeCookie(
     httpOnly?: boolean;
     secure?: boolean;
     sameSite?: 'Lax' | 'Strict' | 'None';
+    partitioned?: boolean;
     path?: string;
     maxAge?: number;
   } = {},
@@ -129,6 +130,9 @@ export function serializeCookie(
   }
   if (options.secure) {
     parts.push('Secure');
+  }
+  if (options.partitioned && options.secure) {
+    parts.push('Partitioned');
   }
   return parts.join('; ');
 }
@@ -336,10 +340,12 @@ export function buildGitHubOAuthStart(req: Request): {
   url.searchParams.set('scope', 'repo read:user');
   url.searchParams.set('state', state);
 
+  const secure = isSecureRequest(req);
   const stateCookieHeader = serializeCookie(GITHUB_OAUTH_STATE_COOKIE, state, {
     httpOnly: true,
-    sameSite: 'Lax',
-    secure: isSecureRequest(req),
+    sameSite: secure ? 'None' : 'Lax',
+    secure,
+    partitioned: secure,
     maxAge: 600,
     path: '/',
   });
@@ -416,17 +422,20 @@ export async function completeGitHubOAuthCallback(req: Request): Promise<{
     connectedAt: new Date().toISOString(),
   });
 
+  const secure = isSecureRequest(req);
   const sessionCookieHeader = serializeCookie(GITHUB_SESSION_COOKIE, sealedValue, {
     httpOnly: true,
-    sameSite: 'Lax',
-    secure: isSecureRequest(req),
+    sameSite: secure ? 'None' : 'Lax',
+    secure,
+    partitioned: secure,
     maxAge: 7 * 24 * 3600,
     path: '/',
   });
   const clearStateCookieHeader = serializeCookie(GITHUB_OAUTH_STATE_COOKIE, '', {
     httpOnly: true,
-    sameSite: 'Lax',
-    secure: isSecureRequest(req),
+    sameSite: secure ? 'None' : 'Lax',
+    secure,
+    partitioned: secure,
     maxAge: 0,
     path: '/',
   });
@@ -449,10 +458,12 @@ export async function createPatSessionCookie(
     user,
     connectedAt: new Date().toISOString(),
   });
+  const secure = isSecureRequest(req);
   const sessionCookieHeader = serializeCookie(GITHUB_SESSION_COOKIE, sealedValue, {
     httpOnly: true,
-    sameSite: 'Lax',
-    secure: isSecureRequest(req),
+    sameSite: secure ? 'None' : 'Lax',
+    secure,
+    partitioned: secure,
     maxAge: 7 * 24 * 3600,
     path: '/',
   });
@@ -460,10 +471,12 @@ export async function createPatSessionCookie(
 }
 
 export function buildDisconnectGitHubCookie(req: Request): string {
+  const secure = isSecureRequest(req);
   return serializeCookie(GITHUB_SESSION_COOKIE, '', {
     httpOnly: true,
-    sameSite: 'Lax',
-    secure: isSecureRequest(req),
+    sameSite: secure ? 'None' : 'Lax',
+    secure,
+    partitioned: secure,
     maxAge: 0,
     path: '/',
   });

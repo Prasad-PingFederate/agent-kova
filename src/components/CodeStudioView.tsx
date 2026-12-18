@@ -84,11 +84,9 @@ import {
   type LiveActivityState,
 } from '../lib/liveActivity';
 import { LiveThinkingCard } from './LiveThinkingCard';
-import {
-  buildOpenRouterRequestHeaders,
-  getLocalAuthToken,
-} from '../lib/llmConfigStore';
+import { getCloudOpenSessionKey, getLocalAuthToken } from '../lib/llmConfigStore';
 import { formatActiveModelBadge } from '../lib/localLlm';
+import { runCloudOpenCodeAgent, runCloudOpenCompaction } from '../lib/cloudOpenClient';
 import { runLocalCodeAgent, runLocalCompaction } from '../lib/localLlmClient';
 import { buildWindowsFixOllamaCorsCmd } from '../lib/windowsDesktopKit';
 import type { GitHubImportResponse, GitHubPushResult } from '../lib/githubSync';
@@ -303,7 +301,7 @@ export function CodeStudioView({
   const [isAuditing, setIsAuditing] = useState(false);
   const [verifyResult, setVerifyResult] = useState<CodeVerifyResult | null>(null);
 
-  // GitHub Studio Sync modal state (OAuth cookie / session PAT)
+  // GitHub Studio Sync modal state (supports server GITHUB_TOKEN, OAuth, and encrypted HttpOnly PAT cookie)
   const [githubModalOpen, setGithubModalOpen] = useState(false);
   const [githubModalTab, setGithubModalTab] = useState<'push' | 'import'>('push');
 
@@ -526,6 +524,14 @@ export function CodeStudioView({
     for (const d of projectDiffs) map.set(d.path, d);
     return map;
   }, [projectDiffs]);
+
+  const deletedBaselinePaths = useMemo(() => {
+    if (!activeProject) return [];
+    const currentSet = new Set(activeProject.files.map((f) => f.path));
+    return activeProject.baselineFiles
+      .map((f) => f.path)
+      .filter((p) => !currentSet.has(p));
+  }, [activeProject]);
 
   const previewHtml = useMemo(
     () =>
@@ -961,65 +967,69 @@ export function CodeStudioView({
     URL.revokeObjectURL(url);
   };
 
-  const handleGitHubImported = (
+  const handleImportedGitHubProject = (
     imported: GitHubImportResponse,
     mode: 'new_project' | 'replace_current',
   ) => {
     const now = new Date().toISOString();
-    if (mode === 'new_project') {
-      const hasHtml = imported.files.some((f) => f.path.toLowerCase().endsWith('.html'));
-      const created: CodeProject = {
-        id: generateEntityId('proj'),
-        name: imported.projectName.slice(0, 64),
-        description: `Linked GitHub repo ${imported.githubLink.owner}/${imported.githubLink.repo}@${imported.githubLink.branch} (${imported.files.length} files).`,
-        template: hasHtml ? 'webapp' : 'typescript',
+    if (mode === 'replace_current' && activeProject) {
+      updateActiveProject((proj) => ({
+        ...proj,
         files: imported.files,
-        baselineFiles: imported.files.map((f) => ({ ...f })),
+        baselineFiles: imported.files,
         githubLink: imported.githubLink,
-        checkpoints: [],
-        messages: [],
-        createdAt: now,
         updatedAt: now,
-      };
-      setProjects((prev) => [created, ...prev]);
-      setActiveProjectId(created.id);
+      }));
       setActiveFilePath(imported.files[0]?.path ?? '');
       setCenterTab('code');
       setVerifyResult(null);
       setImportNotice(
-        `Pulled ${imported.files.length} file${imported.files.length === 1 ? '' : 's'} from ${imported.githubLink.owner}/${imported.githubLink.repo}${imported.truncated ? ` (top ${imported.files.length} of ${imported.totalMatchingFiles} matching files)` : ''}.`,
+        imported.truncated
+          ? `Pulled ${imported.files.length} of ${imported.totalMatchingFiles} matching files from ${imported.githubLink.owner}/${imported.githubLink.repo}@${imported.githubLink.branch}.`
+          : `Pulled ${imported.files.length} files from ${imported.githubLink.owner}/${imported.githubLink.repo}@${imported.githubLink.branch}.`,
       );
       return;
     }
 
-    updateActiveProject((proj) => ({
-      ...proj,
+    const created: CodeProject = {
+      id: generateEntityId('proj'),
+      name: imported.projectName,
+      description: `Imported from github.com/${imported.githubLink.owner}/${imported.githubLink.repo}`,
+      template: 'custom',
       files: imported.files,
-      baselineFiles: imported.files.map((f) => ({ ...f })),
+      baselineFiles: imported.files,
+      checkpoints: [],
+      messages: [],
       githubLink: imported.githubLink,
+      createdAt: now,
       updatedAt: now,
-    }));
+    };
+    setProjects((prev) => [created, ...prev]);
+    setActiveProjectId(created.id);
     setActiveFilePath(imported.files[0]?.path ?? '');
     setCenterTab('code');
+    setVerifyResult(null);
     setImportNotice(
-      `Synced ${imported.files.length} files from ${imported.githubLink.owner}/${imported.githubLink.repo}@${imported.githubLink.branch}.`,
+      imported.truncated
+        ? `Created "${created.name}" with ${imported.files.length} of ${imported.totalMatchingFiles} files from GitHub.`
+        : `Created "${created.name}" from ${imported.githubLink.owner}/${imported.githubLink.repo}.`,
     );
   };
 
   const handleGitHubPushComplete = (
     result: GitHubPushResult,
-    pushedBranch: string,
+    branch: string,
     owner: string,
     repo: string,
   ) => {
     const now = new Date().toISOString();
     updateActiveProject((proj) => ({
       ...proj,
-      baselineFiles: proj.files.map((f) => ({ ...f })),
+      baselineFiles: proj.files,
       githubLink: {
         owner,
         repo,
-        branch: pushedBranch,
+        branch,
         defaultBranch: proj.githubLink?.defaultBranch || 'main',
         subdir: proj.githubLink?.subdir,
         lastCommitSha: result.commitSha,
@@ -1028,9 +1038,6 @@ export function CodeStudioView({
       },
       updatedAt: now,
     }));
-    setImportNotice(
-      `Pushed ${result.filesCommitted} files to ${owner}/${repo}@${pushedBranch} (${result.commitSha.slice(0, 7)}).`,
-    );
   };
 
   const handleReAuditProject = async () => {
@@ -1168,18 +1175,26 @@ export function CodeStudioView({
         });
         summaryText = localRes.summary;
         modelUsed = localRes.modelUsed;
+      } else if (llmConfig.engine === 'cloud_open') {
+        const openRes = await runCloudOpenCompaction({
+          config: llmConfig,
+          sessionApiKey: getCloudOpenSessionKey(),
+          messages: plainHistory,
+          files: activeProject.files,
+          focus,
+        });
+        summaryText = openRes.summary;
+        modelUsed = openRes.modelUsed;
       } else {
         try {
           const res = await fetch('/api/code/compact', {
             method: 'POST',
-            headers: buildOpenRouterRequestHeaders({ 'Content-Type': 'application/json' }),
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               projectName: activeProject.name,
               messages: plainHistory,
               files: activeProject.files,
               focus,
-              engine: llmConfig.engine === 'openrouter' ? 'openrouter' : undefined,
-              openrouterModel: llmConfig.openrouterModel,
             }),
           });
           if (res.ok) {
@@ -1387,16 +1402,22 @@ export function CodeStudioView({
     const initialPhase =
       llmConfig.engine === 'local_llm'
         ? `Thinking locally on ${llmConfig.model}…`
-        : effectiveMode === 'plan'
-          ? 'Inspecting project files & drafting plan…'
-          : 'Thinking & inspecting project files…';
+        : llmConfig.engine === 'cloud_open'
+          ? `Running on ${llmConfig.cloudModel || 'NVIDIA Nemotron'}…`
+          : effectiveMode === 'plan'
+            ? 'Inspecting project files & drafting plan…'
+            : 'Thinking & inspecting project files…';
 
     setAgentError(null);
     setIsRunningAgent(true);
     setLiveCodeActivity(
       createInitialLiveActivity(
         initialPhase,
-        llmConfig.engine === 'local_llm' ? `${llmConfig.provider}/${llmConfig.model}` : undefined,
+        llmConfig.engine === 'local_llm'
+          ? `${llmConfig.provider}/${llmConfig.model}`
+          : llmConfig.engine === 'cloud_open'
+            ? `${llmConfig.cloudProvider ?? 'huggingface'}:${llmConfig.cloudModel || 'nvidia-nemotron'}`
+            : undefined,
       ),
     );
     setAgentPrompt('');
@@ -1452,10 +1473,28 @@ export function CodeStudioView({
             );
           },
         });
+      } else if (llmConfig.engine === 'cloud_open') {
+        payload = await runCloudOpenCodeAgent({
+          config: llmConfig,
+          sessionApiKey: getCloudOpenSessionKey(),
+          projectName: activeProject.name,
+          prompt: enrichedPrompt,
+          files: preRunFiles,
+          history: priorHistory,
+          attachments: pendingAttachments.length > 0 ? pendingAttachments : undefined,
+          mode: effectiveMode,
+          autoRunTests: true,
+          signal: abortController.signal,
+          onEvent: (evt) => {
+            setLiveCodeActivity((prev) =>
+              applyLiveEvent(prev ?? createInitialLiveActivity(initialPhase), evt),
+            );
+          },
+        });
       } else {
         const res = await fetch('/api/code/agent/stream', {
           method: 'POST',
-          headers: buildOpenRouterRequestHeaders({ 'Content-Type': 'application/json' }),
+          headers: { 'Content-Type': 'application/json' },
           signal: abortController.signal,
           body: JSON.stringify({
             projectName: activeProject.name,
@@ -1468,8 +1507,6 @@ export function CodeStudioView({
             referenceUrls: referenceUrls.length > 0 ? referenceUrls : undefined,
             attachments: pendingAttachments.length > 0 ? pendingAttachments : undefined,
             autoRunTests: true,
-            engine: llmConfig.engine === 'openrouter' ? 'openrouter' : undefined,
-            openrouterModel: llmConfig.openrouterModel,
           }),
         });
 
@@ -2188,15 +2225,24 @@ export function CodeStudioView({
             <button
               type="button"
               onClick={() => {
+                setGithubModalTab('import');
+                setGithubModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              Pull GitHub
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 setGithubModalTab('push');
                 setGithubModalOpen(true);
               }}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
               <GitBranch className="w-3.5 h-3.5" aria-hidden="true" />
-              {activeProject.githubLink
-                ? `${activeProject.githubLink.repo}@${activeProject.githubLink.branch}`
-                : 'GitHub Sync'}
+              Push GitHub
             </button>
             <button
               type="button"
@@ -2798,8 +2844,8 @@ export function CodeStudioView({
                   ? localLlmStatus === 'offline' || localLlmStatus === 'no_models'
                     ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
                     : 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
-                  : llmConfig.engine === 'openrouter'
-                    ? 'border-violet-300 dark:border-violet-800 bg-violet-50 dark:bg-violet-950/40 text-violet-800 dark:text-violet-300'
+                  : llmConfig.engine === 'openrouter' || llmConfig.engine === 'cloud_open'
+                    ? 'border-[#1D4ED8]/40 dark:border-[#3B82F6]/40 bg-[#1D4ED8]/5 dark:bg-[#3B82F6]/10 text-[#1D4ED8] dark:text-[#60A5FA]'
                     : 'border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-[#111114] text-zinc-700 dark:text-zinc-300 hover:border-[#1D4ED8]/50'
               }`}
             >
@@ -3580,11 +3626,9 @@ export function CodeStudioView({
         initialTab={githubModalTab}
         activeProject={activeProject}
         projectDiffs={projectDiffs}
-        deletedBaselinePaths={(activeProject.baselineFiles ?? [])
-          .filter((bf) => !activeProject.files.some((f) => f.path === bf.path))
-          .map((bf) => bf.path)}
+        deletedBaselinePaths={deletedBaselinePaths}
         onClose={() => setGithubModalOpen(false)}
-        onImportedProject={handleGitHubImported}
+        onImportedProject={handleImportedGitHubProject}
         onPushComplete={handleGitHubPushComplete}
       />
     </div>

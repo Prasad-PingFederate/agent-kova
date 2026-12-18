@@ -1,28 +1,48 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRightLeft,
   Check,
   Cloud,
-  Coins,
   Copy,
   Cpu,
   Download,
   ExternalLink,
+  KeyRound,
   Loader2,
   Radar,
   RefreshCw,
+  Search,
   Server,
   ShieldCheck,
+  Sparkles,
   Terminal,
   Wrench,
   X,
 } from 'lucide-react';
 import {
+  getCloudOpenSessionKey,
   getLocalAuthToken,
   saveLlmRuntimeConfig,
+  setCloudOpenSessionKey,
   setLocalAuthToken,
 } from '../lib/llmConfigStore';
+import {
+  CLOUD_OPEN_PROVIDERS,
+  CURATED_NVIDIA_AND_FREE_MODELS,
+  detectCloudProviderFromApiKey,
+  getCloudOpenProviderSpec,
+  getDefaultCloudModel,
+  mapHfModelToNvidiaNimId,
+  mergeAndRankCloudModels,
+  validateCloudModelId,
+  type CuratedCloudModel,
+} from '../lib/cloudOpenModels';
+import {
+  discoverCloudOpenModels,
+  fetchCloudOpenStatus,
+  type CloudOpenStatusResponse,
+} from '../lib/cloudOpenClient';
 import {
   buildConnectionTroubleshootingGuide,
   detectBrowserEnvironment,
@@ -42,9 +62,12 @@ import {
   type OllamaPullProgress,
 } from '../lib/localLlmClient';
 import { buildWindowsFixOllamaCorsCmd } from '../lib/windowsDesktopKit';
-import type { LlmRuntimeConfig, LocalLlmProviderId } from '../lib/types';
+import type {
+  CloudOpenProviderId,
+  LlmRuntimeConfig,
+  LocalLlmProviderId,
+} from '../lib/types';
 import { ErgoSetupPanel } from './ErgoSetupPanel';
-import { OpenRouterHubPanel } from './OpenRouterHubPanel';
 
 interface LocalLlmModalProps {
   open: boolean;
@@ -83,6 +106,41 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
   const [pullProgress, setPullProgress] = useState<OllamaPullProgress | null>(null);
   const pullAbortRef = useRef<AbortController | null>(null);
   const autoScannedOnOpenRef = useRef(false);
+
+  // Cloud Open-Weights (Hugging Face Inference Router / NVIDIA NIM / OpenRouter Free / Groq)
+  const [cloudSessionKey, setCloudSessionKeyState] = useState<string>(() =>
+    getCloudOpenSessionKey(),
+  );
+  const [cloudStatus, setCloudStatus] = useState<CloudOpenStatusResponse | null>(null);
+  const [cloudDiscoveredModels, setCloudDiscoveredModels] = useState<CuratedCloudModel[]>([]);
+  const [cloudLoading, setCloudLoading] = useState(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [cloudLiveCount, setCloudLiveCount] = useState<number | null>(null);
+  const [cloudSearch, setCloudSearch] = useState('');
+  const [nvidiaOnly, setNvidiaOnly] = useState(true);
+  const cloudSessionKeyRef = useRef(cloudSessionKey);
+  cloudSessionKeyRef.current = cloudSessionKey;
+
+  const loadCloudModels = useCallback(
+    async (provider: CloudOpenProviderId, queryText = '', keyOverride?: string) => {
+      setCloudLoading(true);
+      setCloudError(null);
+      try {
+        const res = await discoverCloudOpenModels({
+          provider,
+          search: queryText.trim() || undefined,
+          sessionApiKey: keyOverride ?? cloudSessionKeyRef.current,
+        });
+        setCloudDiscoveredModels(res.models);
+        setCloudLiveCount(res.liveDiscoveredCount);
+      } catch (err) {
+        setCloudError(err instanceof Error ? err.message : 'Unable to fetch live model list.');
+      } finally {
+        setCloudLoading(false);
+      }
+    },
+    [],
+  );
 
   const runProviderScan = async (
     providerId: LocalLlmProviderId,
@@ -138,12 +196,63 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
   useEffect(() => {
     if (open) {
       const token = getLocalAuthToken();
-      setDraft(config);
+      const cloudKey = getCloudOpenSessionKey();
+      const detectedKeyProvider = detectCloudProviderFromApiKey(cloudKey);
+      const initialProvider: CloudOpenProviderId =
+        detectedKeyProvider ?? config.cloudProvider ?? 'nvidia';
+      const initialModel =
+        detectedKeyProvider && detectedKeyProvider !== config.cloudProvider
+          ? detectedKeyProvider === 'nvidia'
+            ? mapHfModelToNvidiaNimId(config.cloudModel ?? '')
+            : getDefaultCloudModel(detectedKeyProvider)
+          : config.cloudModel || getDefaultCloudModel(initialProvider);
+
+      setDraft({
+        ...config,
+        cloudProvider: initialProvider,
+        cloudModel: initialModel,
+        cloudRoutingPreference: config.cloudRoutingPreference ?? 'default',
+      });
       setAuthToken(token);
+      setCloudSessionKeyState(cloudKey);
       setProbeStatus(null);
+      setCloudError(null);
       setPullProgress(null);
       setDownloadedFixer(false);
-      if (config.engine === 'local_llm' && !autoScannedOnOpenRef.current) {
+
+      void fetchCloudOpenStatus()
+        .then((status) => {
+          setCloudStatus(status);
+          // If the active provider has no server key & no session key, automatically switch
+          // to a configured server provider (preferring NVIDIA NIM when NVIDIA_API_KEY is set).
+          if (
+            !cloudKey.trim() &&
+            !status.configuredMap[initialProvider] &&
+            status.configuredMap[status.defaultProvider]
+          ) {
+            const nextProvider = status.defaultProvider;
+            const nextModel =
+              nextProvider === 'nvidia'
+                ? mapHfModelToNvidiaNimId(initialModel)
+                : getDefaultCloudModel(nextProvider);
+            setDraft((prev) => ({
+              ...prev,
+              cloudProvider: nextProvider,
+              cloudModel: nextModel,
+            }));
+            setNvidiaOnly(nextProvider !== 'groq');
+            if (config.engine === 'cloud_open') {
+              void loadCloudModels(nextProvider, '', cloudKey);
+            }
+          }
+        })
+        .catch(() => {
+          // Non-fatal if status check unavailable
+        });
+
+      if (config.engine === 'cloud_open') {
+        void loadCloudModels(initialProvider, '', cloudKey);
+      } else if (config.engine === 'local_llm' && !autoScannedOnOpenRef.current) {
         autoScannedOnOpenRef.current = true;
         void runProviderScan(config.provider, config.baseUrl, token, config.model);
       }
@@ -153,7 +262,7 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
       pullAbortRef.current = null;
       setPullingModel(false);
     }
-  }, [open, config]);
+  }, [open, config, loadCloudModels]);
 
   // Auto re-scan when returning to this browser tab after running Fix-Ollama-For-Kova.cmd
   useEffect(() => {
@@ -166,6 +275,21 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
     window.addEventListener('focus', handleFocus);
     return () => window.removeEventListener('focus', handleFocus);
   }, [open, draft.engine, draft.provider, draft.baseUrl, draft.model, authToken, probeStatus, scanning]);
+
+  const activeCloudProvider: CloudOpenProviderId = draft.cloudProvider ?? 'nvidia';
+  const activeCloudSpec = getCloudOpenProviderSpec(activeCloudProvider);
+
+  const visibleCloudModels = useMemo(() => {
+    return mergeAndRankCloudModels(
+      activeCloudProvider,
+      CURATED_NVIDIA_AND_FREE_MODELS,
+      cloudDiscoveredModels,
+      {
+        search: cloudSearch,
+        nvidiaOnly: activeCloudProvider === 'groq' ? false : nvidiaOnly,
+      },
+    );
+  }, [activeCloudProvider, cloudDiscoveredModels, cloudSearch, nvidiaOnly]);
 
   if (!open) return null;
 
@@ -299,7 +423,43 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
     }
   };
 
+  const handleSelectCloudProvider = (providerId: CloudOpenProviderId) => {
+    const defaultModel = getDefaultCloudModel(providerId);
+    setDraft((prev) => ({
+      ...prev,
+      engine: 'cloud_open',
+      cloudProvider: providerId,
+      cloudModel: defaultModel,
+    }));
+    setNvidiaOnly(providerId !== 'groq');
+    setCloudError(null);
+    void loadCloudModels(providerId, cloudSearch);
+  };
+
   const handleSave = () => {
+    if (draft.engine === 'cloud_open') {
+      const provider = draft.cloudProvider ?? 'nvidia';
+      const checked = validateCloudModelId(
+        draft.cloudModel || getDefaultCloudModel(provider),
+      );
+      if (!checked.ok) {
+        setCloudError(checked.error);
+        return;
+      }
+      setCloudOpenSessionKey(cloudSessionKey);
+      const finalized: LlmRuntimeConfig = {
+        ...draft,
+        engine: 'cloud_open',
+        cloudProvider: provider,
+        cloudModel: checked.model,
+        cloudRoutingPreference: draft.cloudRoutingPreference ?? 'default',
+      };
+      saveLlmRuntimeConfig(finalized);
+      onSaveConfig(finalized);
+      onClose();
+      return;
+    }
+
     if (draft.engine === 'local_llm') {
       const check = validateLocalLlmBaseUrl(draft.baseUrl);
       if (!check.ok) {
@@ -322,24 +482,6 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
       return;
     }
 
-    if (draft.engine === 'openrouter') {
-      const cleanedModel = (draft.openrouterModel || 'amazon/ergo-1.0').trim();
-      const rawCap = draft.openrouterMaxUsd;
-      const capUsd =
-        typeof rawCap === 'number' && Number.isFinite(rawCap)
-          ? Math.max(0, Math.min(1000, rawCap))
-          : 5;
-      const finalized: LlmRuntimeConfig = {
-        ...draft,
-        openrouterModel: cleanedModel || 'amazon/ergo-1.0',
-        openrouterMaxUsd: capUsd,
-      };
-      saveLlmRuntimeConfig(finalized);
-      onSaveConfig(finalized);
-      onClose();
-      return;
-    }
-
     saveLlmRuntimeConfig(draft);
     onSaveConfig(draft);
     onClose();
@@ -355,7 +497,7 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-700 shadow-2xl overflow-hidden">
+      <div className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-700 shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5">
@@ -364,10 +506,10 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
             </div>
             <div>
               <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                Model Engine &amp; Local LLM Hub
+                Model Engine Hub
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Run Kova Code Agent &amp; /compact on Gemini Cloud or locally via Ollama, LM Studio, vLLM, llama.cpp, or Amazon Ergo.
+                Switch between Gemini 4 Cloud, NVIDIA Nemotron / Hugging Face / OpenRouter Free Cloud, or Local LLMs.
               </p>
             </div>
           </div>
@@ -383,7 +525,7 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {/* Primary Engine Mode Switch */}
+          {/* Primary Engine Mode Switch (3 clear options) */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <button
               type="button"
@@ -406,32 +548,65 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
                 )}
               </div>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-                Server-side tool calling, live Google Search, URL docs grounding, and deep reasoning.
+                Managed Gemini tools, Google Search &amp; deep reasoning.
               </p>
             </button>
 
             <button
               type="button"
-              onClick={() => setDraft((prev) => ({ ...prev, engine: 'openrouter' }))}
+              onClick={() => {
+                const currentProv = draft.cloudProvider ?? 'nvidia';
+                const detectedKeyProv = detectCloudProviderFromApiKey(cloudSessionKey);
+                const preferredServerProv =
+                  cloudStatus?.defaultProvider && cloudStatus.configuredMap[cloudStatus.defaultProvider]
+                    ? cloudStatus.defaultProvider
+                    : 'nvidia';
+                const provider: CloudOpenProviderId =
+                  detectedKeyProv ??
+                  (cloudStatus?.configuredMap[currentProv] ? currentProv : preferredServerProv);
+                const nextModel =
+                  provider !== currentProv || !draft.cloudModel
+                    ? provider === 'nvidia' && draft.cloudModel
+                      ? mapHfModelToNvidiaNimId(draft.cloudModel)
+                      : getDefaultCloudModel(provider)
+                    : draft.cloudModel;
+                setDraft((prev) => ({
+                  ...prev,
+                  engine: 'cloud_open',
+                  cloudProvider: provider,
+                  cloudModel: nextModel,
+                }));
+                setNvidiaOnly(provider !== 'groq');
+                if (provider !== currentProv || (cloudDiscoveredModels.length === 0 && !cloudLoading)) {
+                  void loadCloudModels(provider, cloudSearch);
+                }
+              }}
               className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
-                draft.engine === 'openrouter'
-                  ? 'border-violet-600 bg-violet-50/70 dark:border-violet-500 dark:bg-violet-950/30'
+                draft.engine === 'cloud_open'
+                  ? 'border-[#1D4ED8] bg-[#1D4ED8]/5 dark:border-[#3B82F6] dark:bg-[#3B82F6]/10'
                   : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                  <Coins className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" aria-hidden="true" />
-                  OpenRouter (Ergo · Free)
+                  <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
+                  NVIDIA &amp; Open Cloud
                 </span>
-                {draft.engine === 'openrouter' && (
-                  <span className="text-xs font-semibold text-violet-700 dark:text-violet-400">
+                {draft.engine === 'cloud_open' ? (
+                  <span className="text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
                     Active
                   </span>
-                )}
+                ) : cloudStatus?.configuredMap.nvidia ||
+                  cloudStatus?.configuredMap.huggingface ||
+                  cloudStatus?.configuredMap.openrouter ||
+                  cloudStatus?.configuredMap.groq ? (
+                  <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                    Key Ready
+                  </span>
+                ) : null}
               </div>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-                Amazon Ergo 1.0, Claude/GPT, openrouter/free + all :free models · $5 strict hard cap.
+                Nemotron 3.5 / v3, Hugging Face, Amazon Ergo &amp; OpenRouter :free.
               </p>
             </button>
 
@@ -453,7 +628,7 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                   <Server className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                  Local LLM (Your Device)
+                  Local LLM (Your PC)
                 </span>
                 {draft.engine === 'local_llm' && (
                   <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
@@ -462,13 +637,316 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
                 )}
               </div>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-                Direct browser-to-localhost execution · ₹0 cloud spend · Full coding tools + /compact.
+                Direct localhost Ollama / LM Studio / vLLM / Ergo runtime.
               </p>
             </button>
           </div>
 
-          {draft.engine === 'openrouter' && (
-            <OpenRouterHubPanel draft={draft} onChangeDraft={setDraft} />
+          {/* Cloud Open-Weights (Hugging Face & NVIDIA NIM) Section */}
+          {draft.engine === 'cloud_open' && (
+            <div className="space-y-4">
+              {/* Cloud Provider Cards */}
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                    Select Cloud Provider Route
+                  </span>
+                  <a
+                    href={activeCloudSpec.catalogUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline"
+                  >
+                    Browse {activeCloudSpec.shortName} Catalog
+                    <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
+                  </a>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {CLOUD_OPEN_PROVIDERS.map((prov) => {
+                    const selected = activeCloudProvider === prov.id;
+                    const configured = Boolean(cloudStatus?.configuredMap[prov.id]) || Boolean(cloudSessionKey.trim());
+                    return (
+                      <button
+                        key={prov.id}
+                        type="button"
+                        onClick={() => handleSelectCloudProvider(prov.id)}
+                        className={`px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                          selected
+                            ? 'border-[#1D4ED8] bg-[#1D4ED8]/10 text-[#1D4ED8] dark:border-[#3B82F6] dark:bg-[#3B82F6]/15 dark:text-[#60A5FA]'
+                            : 'border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-xs font-semibold truncate">{prov.shortName}</span>
+                          <span
+                            className={`shrink-0 text-xs font-mono px-1.5 py-0.5 rounded ${
+                              cloudStatus?.configuredMap[prov.id]
+                                ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-zinc-200/70 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
+                            }`}
+                          >
+                            {cloudStatus?.configuredMap[prov.id]
+                              ? 'Server ✓'
+                              : configured
+                                ? 'Session'
+                                : prov.id === 'openrouter'
+                                  ? 'Free'
+                                  : prov.id === 'nvidia'
+                                    ? 'NIM'
+                                    : prov.id === 'huggingface'
+                                      ? 'HF'
+                                      : 'Groq'}
+                          </span>
+                        </div>
+                        <div className="text-xs font-mono text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                          {prov.envVar}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-2 rounded-lg bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400 flex-1 min-w-[220px]">
+                    {activeCloudSpec.freeTierHint}
+                  </p>
+                  <a
+                    href={activeCloudSpec.keySetupUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:border-indigo-500 shrink-0"
+                  >
+                    <KeyRound className="w-3 h-3" aria-hidden="true" />
+                    Token Settings
+                    <ExternalLink className="w-2.5 h-2.5 opacity-75" aria-hidden="true" />
+                  </a>
+                </div>
+
+                {cloudStatus && !cloudStatus.configuredMap[activeCloudProvider] && !cloudSessionKey.trim() && (
+                  <div className="mt-2 rounded-lg bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 px-3 py-2 flex items-start gap-2">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                    <p className="text-xs text-amber-900 dark:text-amber-200 leading-snug">
+                      <strong>{activeCloudSpec.envVar}</strong> is not set on this server runtime yet. For live Vercel deployments, add{' '}
+                      <span className="font-mono font-semibold">{activeCloudSpec.envVar}</span> in{' '}
+                      <strong>Vercel → Settings → Environment Variables</strong> (GitHub Actions secrets do not reach the live app), or paste your key in <strong>Session Key</strong> below right now.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Active Model Input + Routing + Optional Memory-Only Fallback Token */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                <div className="sm:col-span-6">
+                  <label
+                    htmlFor="cloud-open-model-id"
+                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1 truncate"
+                  >
+                    Active NVIDIA / Open Model ID
+                  </label>
+                  <input
+                    id="cloud-open-model-id"
+                    type="text"
+                    value={draft.cloudModel ?? ''}
+                    onChange={(e) =>
+                      setDraft((prev) => ({ ...prev, cloudModel: e.target.value }))
+                    }
+                    placeholder={activeCloudSpec.defaultModel}
+                    className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
+
+                {activeCloudProvider === 'huggingface' && (
+                  <div className="sm:col-span-3">
+                    <label
+                      htmlFor="hf-routing-mode"
+                      className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1 truncate"
+                    >
+                      HF Router Mode
+                    </label>
+                    <select
+                      id="hf-routing-mode"
+                      value={draft.cloudRoutingPreference ?? 'default'}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          cloudRoutingPreference: e.target.value as LlmRuntimeConfig['cloudRoutingPreference'],
+                        }))
+                      }
+                      className="w-full px-2.5 py-2 text-xs bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-indigo-500"
+                    >
+                      <option value="default">Auto Provider</option>
+                      <option value="fastest">:fastest</option>
+                      <option value="cheapest">:cheapest</option>
+                    </select>
+                  </div>
+                )}
+
+                <div className={activeCloudProvider === 'huggingface' ? 'sm:col-span-3' : 'sm:col-span-6'}>
+                  <label
+                    htmlFor="cloud-session-key"
+                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1 truncate"
+                  >
+                    Session Key (Optional)
+                  </label>
+                  <input
+                    id="cloud-session-key"
+                    type="password"
+                    value={cloudSessionKey}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      cloudSessionKeyRef.current = val;
+                      setCloudSessionKeyState(val);
+                      const detected = detectCloudProviderFromApiKey(val);
+                      if (detected && detected !== activeCloudProvider) {
+                        const mappedModel =
+                          detected === 'nvidia'
+                            ? mapHfModelToNvidiaNimId(draft.cloudModel ?? '')
+                            : getDefaultCloudModel(detected);
+                        setDraft((prev) => ({
+                          ...prev,
+                          engine: 'cloud_open',
+                          cloudProvider: detected,
+                          cloudModel: mappedModel,
+                        }));
+                        setNvidiaOnly(detected !== 'groq');
+                        setCloudError(null);
+                        void loadCloudModels(detected, cloudSearch, val);
+                      }
+                    }}
+                    placeholder={
+                      cloudStatus?.configuredMap[activeCloudProvider]
+                        ? `Using server ${activeCloudSpec.envVar}`
+                        : `Paste ${activeCloudSpec.envVar} (RAM only)`
+                    }
+                    className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
+              </div>
+
+              {cloudError && (
+                <div
+                  role="alert"
+                  className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg px-3 py-2"
+                >
+                  {cloudError}
+                </div>
+              )}
+
+              {/* Search, NVIDIA Filter & Live Sync */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 min-w-[180px]">
+                    <Search
+                      className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="text"
+                      value={cloudSearch}
+                      onChange={(e) => setCloudSearch(e.target.value)}
+                      placeholder="Search NVIDIA Nemotron 3.5, v3, Llama, Qwen…"
+                      aria-label="Filter NVIDIA and free cloud models"
+                      className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
+
+                  {activeCloudProvider !== 'groq' && (
+                    <button
+                      type="button"
+                      onClick={() => setNvidiaOnly((v) => !v)}
+                      className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                        nvidiaOnly
+                          ? 'border-emerald-600 bg-emerald-600/10 text-emerald-700 dark:text-emerald-300'
+                          : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
+                      }`}
+                    >
+                      NVIDIA Only
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={cloudLoading}
+                    onClick={() => void loadCloudModels(activeCloudProvider, cloudSearch)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-100 disabled:opacity-50 cursor-pointer"
+                  >
+                    {cloudLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    Sync Live NVIDIA Catalog
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+                  <span>
+                    Showing {visibleCloudModels.length} model{visibleCloudModels.length === 1 ? '' : 's'} for{' '}
+                    <strong className="text-zinc-700 dark:text-zinc-200">{activeCloudSpec.shortName}</strong>
+                    {cloudLiveCount !== null && cloudLiveCount > 0 ? ` (${cloudLiveCount} synced live)` : ''}
+                  </span>
+                  <span>Click any model to select</span>
+                </div>
+
+                <div className="max-h-60 overflow-y-auto pr-1 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {visibleCloudModels.map((item) => {
+                    const isSelected = (draft.cloudModel ?? '').trim() === item.id;
+                    return (
+                      <button
+                        key={`${item.provider}-${item.id}`}
+                        type="button"
+                        onClick={() =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            engine: 'cloud_open',
+                            cloudProvider: item.provider,
+                            cloudModel: item.id,
+                          }))
+                        }
+                        className={`text-left p-2.5 rounded-xl border transition-colors cursor-pointer space-y-1 ${
+                          isSelected
+                            ? 'border-[#1D4ED8] bg-[#1D4ED8]/10 dark:border-[#3B82F6] dark:bg-[#3B82F6]/15'
+                            : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span
+                            className={`text-xs font-semibold truncate ${
+                              isSelected
+                                ? 'text-[#1D4ED8] dark:text-[#60A5FA]'
+                                : 'text-zinc-900 dark:text-zinc-100'
+                            }`}
+                          >
+                            {item.name}
+                          </span>
+                          <span
+                            className={`shrink-0 text-xs font-medium px-1.5 py-0.5 rounded ${
+                              item.inferenceReady && item.supportsChat
+                                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
+                            }`}
+                          >
+                            {item.badge}
+                          </span>
+                        </div>
+                        <div className="text-xs font-mono text-[#1D4ED8] dark:text-[#60A5FA] truncate">
+                          {item.id}
+                        </div>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 line-clamp-2">
+                          {item.description}
+                          {!item.supportsChat ? ' (Retrieval/embedding endpoint only)' : ''}
+                        </p>
+                      </button>
+                    );
+                  })}
+                  {visibleCloudModels.length === 0 && (
+                    <div className="col-span-full text-center py-6 text-xs text-zinc-500 dark:text-zinc-400 border border-dashed border-zinc-200 dark:border-zinc-800 rounded-xl">
+                      No models match "{cloudSearch}". Clear search or paste any NVIDIA repo ID above.
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
           )}
 
           {/* Local LLM Configuration Section */}
@@ -1122,7 +1600,11 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
               </span>
               <span className="inline-flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
                 <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                Direct browser-to-PC connection
+                {draft.engine === 'local_llm'
+                  ? 'Direct browser-to-PC connection'
+                  : draft.engine === 'cloud_open'
+                    ? 'Host-pinned server proxy (secrets never exposed)'
+                    : 'Managed Gemini Cloud'}
               </span>
             </div>
 

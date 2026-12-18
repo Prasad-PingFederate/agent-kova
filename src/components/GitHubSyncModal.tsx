@@ -32,6 +32,7 @@ import {
   type GitHubPushResult,
   type GitHubRepoSummary,
 } from '../lib/githubSync';
+import { getFirebaseIdToken } from '../lib/firebase';
 import type { CodeFileDiff, CodeProject, VirtualProjectFile } from '../lib/types';
 
 interface GitHubSyncModalProps {
@@ -118,12 +119,13 @@ export function GitHubSyncModal({
   const refreshAuthAndRepos = async () => {
     setLoadingAuth(true);
     try {
-      const st = await fetchGitHubAuthStatus();
+      const idToken = await getFirebaseIdToken();
+      const st = await fetchGitHubAuthStatus(idToken);
       setAuthStatus(st);
       if (st.connected) {
         setLoadingRepos(true);
         try {
-          const list = await fetchGitHubRepos();
+          const list = await fetchGitHubRepos({ idToken });
           setRepos(list.repos);
         } catch {
           setRepos([]);
@@ -145,7 +147,8 @@ export function GitHubSyncModal({
     if (!check.ok || !check.owner || !check.repo) return;
     setLoadingBranches(true);
     try {
-      const list = await fetchGitHubBranches({ owner: check.owner, repo: check.repo });
+      const idToken = await getFirebaseIdToken();
+      const list = await fetchGitHubBranches({ owner: check.owner, repo: check.repo, idToken });
       setBranches(list);
       const repoMatch = repos.find((r) => r.fullName.toLowerCase() === `${check.owner}/${check.repo}`.toLowerCase());
       if (forTab === 'import' && list.length > 0) {
@@ -214,10 +217,12 @@ export function GitHubSyncModal({
     }
     setImporting(true);
     try {
+      const idToken = await getFirebaseIdToken();
       const imported = await importGitHubRepoIntoStudio({
         ownerRepo: `${repoCheck.owner}/${repoCheck.repo}`,
         branch: brCheck.branch,
         subdir: importSubdir.trim() || undefined,
+        idToken,
       });
       onImportedProject(imported, importTargetMode);
       onClose();
@@ -251,6 +256,7 @@ export function GitHubSyncModal({
 
     setPushBusy(true);
     try {
+      const idToken = await getFirebaseIdToken();
       const result = await pushStudioProjectViaServer({
         ownerRepo: `${repoCheck.owner}/${repoCheck.repo}`,
         branch: brCheck.branch,
@@ -260,6 +266,7 @@ export function GitHubSyncModal({
         subdir: pushSubdir.trim() || undefined,
         files: activeProject.files as VirtualProjectFile[],
         deletedPaths: deletedBaselinePaths,
+        idToken,
       });
       setPushResult(result);
       onPushComplete(result, brCheck.branch, repoCheck.owner, repoCheck.repo);
@@ -386,12 +393,33 @@ export function GitHubSyncModal({
                     Verify &amp; Save Cookie
                   </button>
                 </div>
-                {!authStatus?.oauthAppConfigured && (
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Token is encrypted with AES-256-GCM into an HttpOnly cookie. Set{' '}
-                    <code>GITHUB_CLIENT_ID</code> &amp; <code>GITHUB_CLIENT_SECRET</code> in .env for 1-click OAuth popup.
-                  </p>
-                )}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                  <span>
+                    {authStatus?.serverTokenConfigured && !isConnected
+                      ? 'Server GITHUB_TOKEN found — sign in with your authorized account or paste a PAT.'
+                      : 'Encrypted with AES-256-GCM in an HttpOnly cookie (or set GITHUB_TOKEN in Vercel/server env).'}
+                  </span>
+                  <span className="inline-flex items-center gap-2.5 shrink-0">
+                    <a
+                      href="https://github.com/settings/tokens/new?scopes=repo,read:user&description=Agent%20Kova%20Code%20Studio"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-0.5 font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline"
+                    >
+                      Get Classic PAT
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    </a>
+                    <a
+                      href="https://github.com/settings/personal-access-tokens/new"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-0.5 font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline"
+                    >
+                      Fine-Grained PAT
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    </a>
+                  </span>
+                </div>
               </div>
             )}
           </div>

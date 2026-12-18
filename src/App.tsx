@@ -57,7 +57,14 @@ import { WorkspaceView } from './components/WorkspaceView';
 import { useKovaWorkspace } from './hooks/useKovaWorkspace';
 import { usePWAInstall, useServerHealthStatus } from './hooks/usePWAInstall';
 import { buildWorkspaceExportBundle } from './lib/agentEngine';
-import { getLocalAuthToken, loadLlmRuntimeConfig, saveLlmRuntimeConfig } from './lib/llmConfigStore';
+import { fetchCloudOpenStatus } from './lib/cloudOpenClient';
+import { getDefaultCloudModel, mapHfModelToNvidiaNimId } from './lib/cloudOpenModels';
+import {
+  getCloudOpenSessionKey,
+  getLocalAuthToken,
+  loadLlmRuntimeConfig,
+  saveLlmRuntimeConfig,
+} from './lib/llmConfigStore';
 import { selectBestInstalledModel } from './lib/localLlm';
 import { discoverLocalModels, warmUpOllamaModel } from './lib/localLlmClient';
 import { formatCompactModelChip } from './lib/workspaceControls';
@@ -227,6 +234,38 @@ function KovaAppShell() {
 
   const agentErrorRef = useRef<string | null>(agentError);
   agentErrorRef.current = agentError;
+
+  // Auto-align cached cloud_open provider with configured server key (e.g. NVIDIA_API_KEY in Vercel)
+  useEffect(() => {
+    if (llmConfig.engine !== 'cloud_open') return;
+    if (getCloudOpenSessionKey().trim()) return;
+    const currentProv = llmConfig.cloudProvider ?? 'nvidia';
+    let cancelled = false;
+    void fetchCloudOpenStatus()
+      .then((status) => {
+        if (cancelled) return;
+        if (!status.configuredMap[currentProv] && status.configuredMap[status.defaultProvider]) {
+          const nextProv = status.defaultProvider;
+          const nextModel =
+            nextProv === 'nvidia'
+              ? mapHfModelToNvidiaNimId(llmConfig.cloudModel ?? '')
+              : getDefaultCloudModel(nextProv);
+          const nextConfig: LlmRuntimeConfig = {
+            ...llmConfig,
+            cloudProvider: nextProv,
+            cloudModel: nextModel,
+          };
+          saveLlmRuntimeConfig(nextConfig);
+          setLlmConfig(nextConfig);
+        }
+      })
+      .catch(() => {
+        // Ignore network/offline status errors
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [llmConfig.engine, llmConfig.cloudProvider]);
 
   // Live Local LLM reachability check on mount, config change, and when returning to this tab
   useEffect(() => {

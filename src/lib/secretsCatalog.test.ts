@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   isAllowedSecretEnvName,
+  isHostAllowedForSecretEnv,
   KNOWN_SECRET_PROVIDERS,
   maskSecretOccurrences,
   sanitizeProxyHeaderName,
@@ -11,6 +12,8 @@ test('isAllowedSecretEnvName permits catalog/custom API secrets and blocks syste
   assert.equal(isAllowedSecretEnvName('GEMINI_API_KEY'), true);
   assert.equal(isAllowedSecretEnvName('GOOGLE_API_KEY'), true);
   assert.equal(isAllowedSecretEnvName('OPENAI_API_KEY'), true);
+  assert.equal(isAllowedSecretEnvName('HF_TOKEN'), true);
+  assert.equal(isAllowedSecretEnvName('NVIDIA_API_KEY'), true);
   assert.equal(isAllowedSecretEnvName('KOVA_SECRET_CRM'), true);
   assert.equal(isAllowedSecretEnvName('STRIPE_API_KEY'), true);
 
@@ -37,8 +40,12 @@ test('sanitizeProxyHeaderName rejects hop-by-hop/host headers and preserves vali
   assert.equal(sanitizeProxyHeaderName('Bad Header\r\n'), 'X-API-Key');
 });
 
-test('KNOWN_SECRET_PROVIDERS defines metadata for Google, LLMs, developer, SaaS, and custom APIs', () => {
+test('KNOWN_SECRET_PROVIDERS and host allowlists support HF Router and NVIDIA NIM', () => {
   assert.ok(KNOWN_SECRET_PROVIDERS.length >= 10);
   assert.ok(KNOWN_SECRET_PROVIDERS.some((p) => p.envVar === 'GOOGLE_API_KEY'));
+  assert.ok(KNOWN_SECRET_PROVIDERS.some((p) => p.envVar === 'NVIDIA_API_KEY'));
   assert.ok(KNOWN_SECRET_PROVIDERS.some((p) => p.envVar === 'CUSTOM_API_KEY'));
+  assert.equal(isHostAllowedForSecretEnv('HF_TOKEN', 'router.huggingface.co'), true);
+  assert.equal(isHostAllowedForSecretEnv('HF_TOKEN', 'evil.example.com'), false);
+  assert.equal(isHostAllowedForSecretEnv('NVIDIA_API_KEY', 'integrate.api.nvidia.com'), true);
 });
