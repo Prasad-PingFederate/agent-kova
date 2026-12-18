@@ -824,7 +824,7 @@ export function SalesAutopilotPanel({
         <div
           role="tablist"
           aria-label="Autopilot Mode"
-          className="inline-flex rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-1"
+          className="inline-flex rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-1"
         >
           <button
             type="button"
@@ -834,7 +834,7 @@ export function SalesAutopilotPanel({
             className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
               subView === 'autonomous_loop'
                 ? 'bg-[#1D4ED8] text-white'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
             }`}
           >
             Autonomous Loop (Brevo / Zoho / D2C Replies)
@@ -853,7 +853,7 @@ export function SalesAutopilotPanel({
             Daily Discovery &amp; Outbound Batch
           </button>
         </div>
-        <div className="inline-flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+        <div className="inline-flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
           <span>Closed-loop pipeline</span>
           <DetailHint
             align="right"
@@ -906,7 +906,7 @@ export function SalesAutopilotPanel({
               onClick={() => void fetchStatus()}
               disabled={loadingStatus}
               aria-label="Refresh autopilot readiness"
-              className="p-1.5 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
+              className="p-1.5 text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 border border-zinc-200 dark:border-zinc-700 rounded-lg cursor-pointer"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${loadingStatus ? 'animate-spin' : ''}`}
@@ -918,32 +918,32 @@ export function SalesAutopilotPanel({
 
         {/* Clean Metric Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 px-3.5 py-2.5">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 px-3.5 py-2.5">
+            <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
               Autopilot Runs
             </div>
-            <div className="mt-0.5 text-lg font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+            <div className="mt-0.5 text-lg font-semibold font-mono tabular-nums text-zinc-900 dark:text-zinc-100">
               {aggregateStats.totalRuns}
             </div>
           </div>
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 px-3.5 py-2.5">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 px-3.5 py-2.5">
+            <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
               Sellers Found
             </div>
-            <div className="mt-0.5 text-lg font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+            <div className="mt-0.5 text-lg font-semibold font-mono tabular-nums text-zinc-900 dark:text-zinc-100">
               {aggregateStats.totalSellersFound}
             </div>
           </div>
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 px-3.5 py-2.5">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 px-3.5 py-2.5">
+            <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
               Emails Verified
             </div>
-            <div className="mt-0.5 text-lg font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+            <div className="mt-0.5 text-lg font-semibold font-mono tabular-nums text-zinc-900 dark:text-zinc-100">
               {aggregateStats.totalEmailsVerified}
             </div>
           </div>
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 px-3.5 py-2.5">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 px-3.5 py-2.5">
+            <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
               Emails Sent
             </div>
             <div className="mt-0.5 text-lg font-semibold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
@@ -953,9 +953,9 @@ export function SalesAutopilotPanel({
         </div>
 
         {/* Readiness Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-zinc-100 dark:border-zinc-800 text-xs">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
-            <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
+            <span className="inline-flex items-center gap-1.5 text-zinc-700 dark:text-zinc-300">
               {serverStatus?.mailConfigured || gmailConnected ? (
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
               ) : (
@@ -963,7 +963,7 @@ export function SalesAutopilotPanel({
               )}
               <span>
                 Email Sender:{' '}
-                <strong className="font-semibold text-slate-900 dark:text-slate-100">
+                <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
                   {serverStatus?.mailConfigured
                     ? `${serverStatus.mailProviderLabel}${serverStatus.mailFromAddress ? ` (${serverStatus.mailFromAddress})` : ''}`
                     : gmailConnected
@@ -973,11 +973,11 @@ export function SalesAutopilotPanel({
               </span>
             </span>
 
-            <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
-              <Clock className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 text-zinc-700 dark:text-zinc-300">
+              <Clock className="w-3.5 h-3.5 text-zinc-500" aria-hidden="true" />
               <span>
                 24/7 Vercel Cron:{' '}
-                <strong className="font-semibold text-slate-900 dark:text-slate-100">
+                <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
                   {serverStatus?.cronEnabled
                     ? `Active (${serverStatus.scheduleLabel})`
                     : 'Paused until AUTOPILOT_ENABLED=true'}
@@ -985,14 +985,14 @@ export function SalesAutopilotPanel({
               </span>
             </span>
 
-            <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+            <span className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
               <Sparkles
                 className={`w-3.5 h-3.5 ${isLocalLlmActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-[#1D4ED8] dark:text-[#60A5FA]'}`}
                 aria-hidden="true"
               />
               <span>
                 Research &amp; Pitch AI:{' '}
-                <strong className="font-semibold text-slate-900 dark:text-slate-100">
+                <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
                   {isLocalLlmActive
                     ? `Local (${localEngineDisplay}) + Live Website Crawler`
                     : 'Cloud Search + Live Website Crawler'}
@@ -1000,7 +1000,7 @@ export function SalesAutopilotPanel({
               </span>
             </span>
 
-            <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+            <span className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
               <ShieldCheck className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
               <span>
                 {combinedContacted.domains.length} contacted domains suppressed from duplicates
@@ -1024,26 +1024,26 @@ export function SalesAutopilotPanel({
 
         {/* Collapsible 24/7 Vercel Cron Env Var Checklist */}
         {showCronGuide && (
-          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 p-4 space-y-2.5 text-xs">
-            <div className="font-semibold text-slate-900 dark:text-slate-100">
+          <div className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/60 p-4 space-y-2.5 text-xs">
+            <div className="font-semibold text-zinc-900 dark:text-zinc-100">
               Activate Unattended Daily 9:30 AM IST Seller Outreach on Vercel
             </div>
-            <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-              Your repository already includes a daily Vercel Cron schedule (<code className="font-mono text-[11px] bg-slate-200/70 dark:bg-slate-800 px-1 py-0.5 rounded">/api/sales/autopilot/cron</code> at <code className="font-mono text-[11px] bg-slate-200/70 dark:bg-slate-800 px-1 py-0.5 rounded">0 4 * * *</code> UTC = 9:30 AM IST). Add these Environment Variables in Vercel → Settings → Environment Variables, then redeploy:
+            <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">
+              Your repository already includes a daily Vercel Cron schedule (<code className="font-mono text-xs bg-zinc-200/70 dark:bg-zinc-800 px-1 py-0.5 rounded">/api/sales/autopilot/cron</code> at <code className="font-mono text-xs bg-zinc-200/70 dark:bg-zinc-800 px-1 py-0.5 rounded">0 4 * * *</code> UTC = 9:30 AM IST). Add these Environment Variables in Vercel → Settings → Environment Variables, then redeploy:
             </p>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 font-mono text-[11px] text-slate-800 dark:text-slate-200">
-              <div className="p-2.5 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1220] space-y-1">
-                <div className="font-sans text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 font-mono text-xs text-zinc-800 dark:text-zinc-200">
+              <div className="p-2.5 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0B1220] space-y-1">
+                <div className="font-sans text-xs font-semibold text-zinc-500 dark:text-zinc-400">
                   1. Email Sender (pick ONE — Resend is fastest)
                 </div>
                 <div>RESEND_API_KEY=re_...</div>
                 <div>SMTP_FROM=partnerships@yourdomain.com</div>
-                <div className="text-slate-500 dark:text-slate-400">
+                <div className="text-zinc-500 dark:text-zinc-400">
                   (or BREVO_API_KEY, or SMTP_HOST + SMTP_USER + SMTP_PASS)
                 </div>
               </div>
-              <div className="p-2.5 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1220] space-y-1">
-                <div className="font-sans text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              <div className="p-2.5 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0B1220] space-y-1">
+                <div className="font-sans text-xs font-semibold text-zinc-500 dark:text-zinc-400">
                   2. Daily Schedule Activation
                 </div>
                 <div>AUTOPILOT_ENABLED=true</div>
@@ -1056,15 +1056,15 @@ export function SalesAutopilotPanel({
       </div>
 
       {/* Campaign Settings & Launch Controls */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-4">
+      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               Partnership Campaign Configuration
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
               Next rotating search target:{' '}
-              <span className="text-slate-700 dark:text-slate-300 font-medium">
+              <span className="text-zinc-700 dark:text-zinc-300 font-medium">
                 {categoryOverride.trim() || nextScheduledCategory}
               </span>
             </p>
@@ -1108,7 +1108,7 @@ export function SalesAutopilotPanel({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Your Product / Company Name
             </span>
             <input
@@ -1116,11 +1116,11 @@ export function SalesAutopilotPanel({
               value={config.platformName}
               onChange={(e) => setConfig((prev) => ({ ...prev, platformName: e.target.value }))}
               placeholder="e.g. CloudPulse HR"
-              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Your Website URL
             </span>
             <input
@@ -1128,11 +1128,11 @@ export function SalesAutopilotPanel({
               value={config.platformUrl}
               onChange={(e) => setConfig((prev) => ({ ...prev, platformUrl: e.target.value }))}
               placeholder="https://yourwebsite.com"
-              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Target Geography
             </span>
             <input
@@ -1140,11 +1140,11 @@ export function SalesAutopilotPanel({
               value={config.geography}
               onChange={(e) => setConfig((prev) => ({ ...prev, geography: e.target.value }))}
               placeholder="e.g. United States, UK, Global, India"
-              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Prospects Per Daily Batch
             </span>
             <select
@@ -1152,7 +1152,7 @@ export function SalesAutopilotPanel({
               onChange={(e) =>
                 setConfig((prev) => ({ ...prev, dailyLimit: Number(e.target.value) || 5 }))
               }
-              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
             >
               <option value={3}>3 companies / run (Warm-up)</option>
               <option value={5}>5 companies / run (Recommended)</option>
@@ -1165,7 +1165,7 @@ export function SalesAutopilotPanel({
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Sender Name
             </span>
             <input
@@ -1173,11 +1173,11 @@ export function SalesAutopilotPanel({
               value={config.senderName}
               onChange={(e) => setConfig((prev) => ({ ...prev, senderName: e.target.value }))}
               placeholder="Your Name"
-              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Sender Role / Signature
             </span>
             <input
@@ -1185,11 +1185,11 @@ export function SalesAutopilotPanel({
               value={config.senderRole}
               onChange={(e) => setConfig((prev) => ({ ...prev, senderRole: e.target.value }))}
               placeholder="Founder, Your Company"
-              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               One-Time Search Override (Optional)
             </span>
             <input
@@ -1197,14 +1197,14 @@ export function SalesAutopilotPanel({
               value={categoryOverride}
               onChange={(e) => setCategoryOverride(e.target.value)}
               placeholder="e.g. Series A B2B SaaS startups in Austin"
-              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
             />
           </label>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Your Custom Offer / Outreach Pitch
             </span>
             <textarea
@@ -1213,11 +1213,11 @@ export function SalesAutopilotPanel({
               onChange={(e) =>
                 setConfig((prev) => ({ ...prev, partnershipOffer: e.target.value }))
               }
-              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 leading-relaxed"
+              className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 leading-relaxed"
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Rotating Daily Target Segments (1 per line)
             </span>
             <textarea
@@ -1225,20 +1225,20 @@ export function SalesAutopilotPanel({
               value={categoriesText}
               onChange={(e) => setCategoriesText(e.target.value)}
               onBlur={handleCategoriesBlur}
-              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 leading-relaxed"
+              className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 leading-relaxed"
             />
           </label>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-          <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+          <label className="inline-flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer select-none">
             <input
               type="checkbox"
               checked={config.autoSendOnSchedule}
               onChange={(e) =>
                 setConfig((prev) => ({ ...prev, autoSendOnSchedule: e.target.checked }))
               }
-              className="rounded border-slate-300 dark:border-slate-600 text-[#1D4ED8] focus:ring-[#1D4ED8]"
+              className="rounded border-zinc-300 dark:border-zinc-600 text-[#1D4ED8] focus:ring-[#1D4ED8]"
             />
             <span>Auto-run once per day when I open Sales Agent (browser trigger)</span>
           </label>
@@ -1248,7 +1248,7 @@ export function SalesAutopilotPanel({
               type="button"
               disabled={runningMode !== null}
               onClick={() => void executeAutopilotBatch(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-zinc-800 dark:text-zinc-100 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700 disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap"
             >
               {runningMode === 'preview' ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -1280,20 +1280,20 @@ export function SalesAutopilotPanel({
       </div>
 
       {/* Quick Test Pitch / Live Inbox Simulation */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-3.5">
+      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-5 space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               Test Pitch Simulation (Send to Yourself as a Seller)
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
               Preview or deliver a real partnership outreach email directly to your inbox before emailing external brands.
             </p>
           </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Test Recipient Email
             </span>
             <input
@@ -1301,11 +1301,11 @@ export function SalesAutopilotPanel({
               value={testRecipient}
               onChange={(e) => setTestRecipient(e.target.value)}
               placeholder="you@yourdomain.com"
-              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Simulated Target Company Name
             </span>
             <input
@@ -1313,7 +1313,7 @@ export function SalesAutopilotPanel({
               value={testSellerName}
               onChange={(e) => setTestSellerName(e.target.value)}
               placeholder="e.g. Northstar Labs"
-              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
             />
           </label>
         </div>
@@ -1321,7 +1321,7 @@ export function SalesAutopilotPanel({
           <button
             type="button"
             onClick={() => void handleSendTestPitch(true)}
-            className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer whitespace-nowrap"
+            className="px-3.5 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700 rounded-lg cursor-pointer whitespace-nowrap"
           >
             Simulate Preview
           </button>
@@ -1329,7 +1329,7 @@ export function SalesAutopilotPanel({
             type="button"
             disabled={sendingTestMail}
             onClick={() => void handleSendTestPitch(false)}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap"
           >
             {sendingTestMail ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -1343,20 +1343,20 @@ export function SalesAutopilotPanel({
         </div>
 
         {simulatedPreview && (
-          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 p-4 space-y-2 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+          <div className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/60 p-4 space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-zinc-800">
               <div className="space-y-0.5">
-                <div className="text-slate-600 dark:text-slate-400">
-                  <strong className="text-slate-900 dark:text-slate-100">From:</strong>{' '}
+                <div className="text-zinc-600 dark:text-zinc-400">
+                  <strong className="text-zinc-900 dark:text-zinc-100">From:</strong>{' '}
                   {simulatedPreview.from} &nbsp;→&nbsp;{' '}
-                  <strong className="text-slate-900 dark:text-slate-100">To:</strong>{' '}
+                  <strong className="text-zinc-900 dark:text-zinc-100">To:</strong>{' '}
                   {simulatedPreview.to}
                 </div>
-                <div className="font-semibold text-slate-900 dark:text-slate-100">
+                <div className="font-semibold text-zinc-900 dark:text-zinc-100">
                   Subject: {simulatedPreview.subject}
                 </div>
               </div>
-              <span className="font-mono text-[11px] font-semibold uppercase text-emerald-700 dark:text-emerald-400">
+              <span className="font-mono text-xs font-semibold uppercase text-emerald-700 dark:text-emerald-400">
                 {simulatedPreview.mode === 'live_gmail'
                   ? 'Delivered via Gmail'
                   : simulatedPreview.mode === 'live_server'
@@ -1364,7 +1364,7 @@ export function SalesAutopilotPanel({
                     : 'Local Simulation Preview'}
               </span>
             </div>
-            <pre className="whitespace-pre-wrap font-sans text-slate-700 dark:text-slate-300 leading-relaxed">
+            <pre className="whitespace-pre-wrap font-sans text-zinc-700 dark:text-zinc-300 leading-relaxed">
               {simulatedPreview.body}
             </pre>
           </div>
@@ -1373,17 +1373,17 @@ export function SalesAutopilotPanel({
 
       {/* Latest Batch Results */}
       {latestRun && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-0.5">
-              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                 <span>Latest Batch Results</span>
-                <span className="text-xs font-mono font-normal text-slate-500 dark:text-slate-400">
+                <span className="text-xs font-mono font-normal text-zinc-500 dark:text-zinc-400">
                   {latestRun.dryRun ? 'Preview Mode' : 'Live Send'} ·{' '}
                   {new Date(latestRun.ranAt).toLocaleString()}
                 </span>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 Query: {latestRun.categoryQuery} — {latestRun.discoveredCount} sellers found,{' '}
                 {latestRun.emailsFoundCount} verified emails, {latestRun.sentCount} sent,{' '}
                 {latestRun.draftCount} drafts ready
@@ -1395,7 +1395,7 @@ export function SalesAutopilotPanel({
                 type="button"
                 disabled={sendingAllDrafts}
                 onClick={() => void handleSendAllReadyDrafts()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap"
               >
                 {sendingAllDrafts ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -1407,9 +1407,9 @@ export function SalesAutopilotPanel({
             )}
           </div>
 
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
             {latestRun.results.length === 0 ? (
-              <div className="px-5 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+              <div className="px-5 py-8 text-center text-xs text-zinc-500 dark:text-zinc-400">
                 No new sellers matched this category query. Try another product category or clear your search override.
               </div>
             ) : (
@@ -1421,7 +1421,7 @@ export function SalesAutopilotPanel({
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="min-w-0 space-y-0.5">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                             {row.companyName}
                           </span>
                           <a
@@ -1434,7 +1434,7 @@ export function SalesAutopilotPanel({
                             {row.domain}
                             <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
                           </a>
-                          <span className="text-[11px] font-mono uppercase font-semibold text-slate-500 dark:text-slate-400">
+                          <span className="text-xs font-mono uppercase font-semibold text-zinc-500 dark:text-zinc-400">
                             {row.status === 'sent' && (
                               <span className="text-emerald-600 dark:text-emerald-400">Sent</span>
                             )}
@@ -1442,7 +1442,7 @@ export function SalesAutopilotPanel({
                               <span className="text-[#1D4ED8] dark:text-[#60A5FA]">Draft Ready</span>
                             )}
                             {row.status === 'skipped_duplicate' && (
-                              <span className="text-slate-500">Already Contacted</span>
+                              <span className="text-zinc-500">Already Contacted</span>
                             )}
                             {row.status === 'skipped_no_email' && (
                               <span className="text-amber-600 dark:text-amber-400">No Public Email</span>
@@ -1452,26 +1452,26 @@ export function SalesAutopilotPanel({
                             )}
                           </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-600 dark:text-slate-400">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-zinc-600 dark:text-zinc-400">
                           {row.contactEmail ? (
-                            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-800 dark:text-slate-200">
-                              <Mail className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                            <span className="inline-flex items-center gap-1 font-mono text-xs text-zinc-800 dark:text-zinc-200">
+                              <Mail className="w-3 h-3 text-zinc-400" aria-hidden="true" />
                               {row.contactEmail}
-                              <span className="font-sans text-[10px] text-slate-500">
+                              <span className="font-sans text-xs text-zinc-500">
                                 ({row.emailSource === 'website_crawl' ? 'Website Crawl' : 'Google Search'})
                               </span>
                             </span>
                           ) : (
-                            <span className="text-[11px] text-slate-500">
+                            <span className="text-xs text-zinc-500">
                               No deliverable business email published on website
                             </span>
                           )}
-                          <span className="text-[11px] text-slate-500 truncate max-w-md">
+                          <span className="text-xs text-zinc-500 truncate max-w-md">
                             {row.marketplaceSignal}
                           </span>
                         </div>
                         {row.error && (
-                          <div className="text-[11px] text-red-600 dark:text-red-400">
+                          <div className="text-xs text-red-600 dark:text-red-400">
                             {row.error}
                           </div>
                         )}
@@ -1482,7 +1482,7 @@ export function SalesAutopilotPanel({
                           <button
                             type="button"
                             onClick={() => setExpandedRowId(isExpanded ? null : row.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-md cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-md cursor-pointer"
                           >
                             {isExpanded ? 'Hide Email' : 'View Email'}
                           </button>
@@ -1506,11 +1506,11 @@ export function SalesAutopilotPanel({
                     </div>
 
                     {isExpanded && row.subject && (
-                      <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 p-3.5 text-xs space-y-2">
-                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                      <div className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/60 p-3.5 text-xs space-y-2">
+                        <div className="font-semibold text-zinc-900 dark:text-zinc-100">
                           Subject: {row.subject}
                         </div>
-                        <pre className="whitespace-pre-wrap font-sans text-slate-700 dark:text-slate-300 leading-relaxed">
+                        <pre className="whitespace-pre-wrap font-sans text-zinc-700 dark:text-zinc-300 leading-relaxed">
                           {row.body}
                         </pre>
                       </div>
@@ -1525,23 +1525,23 @@ export function SalesAutopilotPanel({
 
       {/* Compact Run History */}
       {history.length > 1 && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-2.5">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 space-y-2.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
             Recent Autopilot Runs
           </h3>
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+          <div className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">
             {history.slice(1, 8).map((run) => (
               <div
                 key={run.id}
-                className="py-2 flex flex-wrap items-center justify-between gap-2 text-slate-700 dark:text-slate-300"
+                className="py-2 flex flex-wrap items-center justify-between gap-2 text-zinc-700 dark:text-zinc-300"
               >
                 <div className="min-w-0 truncate max-w-md">
-                  <span className="font-mono text-[11px] text-slate-500 mr-2">
+                  <span className="font-mono text-xs text-zinc-500 mr-2">
                     {new Date(run.ranAt).toLocaleDateString()}
                   </span>
                   <span className="font-medium">{run.categoryQuery}</span>
                 </div>
-                <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                <div className="font-mono text-xs text-zinc-500 dark:text-zinc-400 shrink-0">
                   {run.discoveredCount} found · {run.emailsFoundCount} emails ·{' '}
                   <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
                     {run.sentCount} sent

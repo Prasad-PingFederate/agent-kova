@@ -191,22 +191,22 @@ export function SkillsRegistryView({
   }, [skills, searchQuery, categoryFilter]);
 
   return (
-    <div className="h-full overflow-y-auto px-4 sm:px-8 py-6">
-      <div className="max-w-5xl mx-auto space-y-6">
+    <div className="h-full overflow-y-auto px-4 sm:px-6 py-6 bg-[#FAFAFA] dark:bg-[#111114]">
+      <div className="max-w-6xl mx-auto space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
               Skills Registry
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-              Open <span className="font-mono">SKILL.md</span> playbooks disclosed progressively on demand to save prompt tokens.
+            <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-1">
+              Open <span className="font-mono">SKILL.md</span> playbooks disclosed on demand to keep prompts focused.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setStarterHubOpen((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
               Starter Hub
@@ -217,34 +217,34 @@ export function SkillsRegistryView({
                 setImportError(null);
                 setImportModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer"
             >
               <FileUp className="w-3.5 h-3.5" aria-hidden="true" />
               Import SKILL.md
             </button>
-            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums pl-1">
+            <span className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums pl-1">
               {skills.filter((s) => s.enabled).length}/{skills.length} active
             </span>
           </div>
         </div>
 
-        {/* Starter Hermes & Harness² Skills Hub */}
+        {/* Starter Skills Hub */}
         {starterHubOpen && (
-          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+          <div className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Hermes & Harness² Starter Pack
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  Featured Skills Starter Pack
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Install battle-tested agent playbooks with 1 click. Loaded on demand via progressive disclosure.
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Install battle-tested agent playbooks with 1 click. Loaded on demand whenever a task matches.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setStarterHubOpen(false)}
                 aria-label="Close starter hub"
-                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                className="p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -255,13 +255,13 @@ export function SkillsRegistryView({
                 return (
                   <div
                     key={tpl.slug}
-                    className="p-3.5 rounded-lg bg-[#F8F9FA] dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3"
+                    className="p-3.5 rounded-lg bg-[#FAFAFA] dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 flex items-start justify-between gap-3"
                   >
                     <div className="min-w-0 space-y-1">
-                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                         {tpl.name}
                       </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                      <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
                         {tpl.description}
                       </p>
                     </div>
@@ -292,7 +292,7 @@ export function SkillsRegistryView({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
             <Search
-              className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
               aria-hidden="true"
             />
             <input
@@ -301,14 +301,14 @@ export function SkillsRegistryView({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search skills or trigger phrases..."
-              className="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#1D4ED8] dark:focus:border-[#3B82F6]"
+              className="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-lg text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-[#1D4ED8] dark:focus:border-[#3B82F6]"
             />
           </div>
 
           <div
             role="group"
             aria-label="Filter skills by category"
-            className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg overflow-x-auto"
+            className="flex items-center gap-1 p-1 bg-zinc-200/70 dark:bg-zinc-800 rounded-lg overflow-x-auto"
           >
             {SKILL_TABS.map((tab) => (
               <button
@@ -317,8 +317,8 @@ export function SkillsRegistryView({
                 onClick={() => setCategoryFilter(tab.value)}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   categoryFilter === tab.value
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
                 {tab.label}
@@ -329,11 +329,11 @@ export function SkillsRegistryView({
 
         {/* Skills Grid */}
         {filtered.length === 0 ? (
-          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl px-6 py-12 text-center">
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+          <div className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl px-6 py-12 text-center">
+            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
               No matching skills found
             </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+            <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-1">
               Create a custom skill playbook, import a SKILL.md file, or browse the Starter Hub.
             </p>
             <button
@@ -350,12 +350,12 @@ export function SkillsRegistryView({
             {filtered.map((skill) => (
               <section
                 key={skill.id}
-                className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4"
+                className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 flex flex-col justify-between gap-4"
               >
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-3">
-                    <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                      <span className="capitalize font-medium text-slate-700 dark:text-slate-300">
+                    <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                      <span className="capitalize font-medium text-zinc-700 dark:text-zinc-300">
                         {skill.category}
                       </span>
                       <span className="mx-1.5" aria-hidden="true">·</span>
@@ -371,31 +371,31 @@ export function SkillsRegistryView({
                       className={`text-xs font-medium px-2.5 py-1 rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         skill.enabled
                           ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                          : 'border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400'
                       }`}
                     >
                       {skill.enabled ? 'Active' : 'Paused'}
                     </button>
                   </div>
 
-                  <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
                     {skill.name}
                   </h2>
 
-                  <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                  <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
                     {skill.description}
                   </p>
 
                   {skill.triggers.length > 0 && (
-                    <div className="text-xs text-slate-500 dark:text-slate-400 pt-1">
-                      <span className="font-medium text-slate-600 dark:text-slate-300">Triggers: </span>
+                    <div className="text-xs text-zinc-500 dark:text-zinc-400 pt-1">
+                      <span className="font-medium text-zinc-600 dark:text-zinc-300">Triggers: </span>
                       <span className="font-mono">{skill.triggers.join(' · ')}</span>
                     </div>
                   )}
                 </div>
 
-                <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
-                  <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                <div className="flex items-center justify-between pt-3 border-t border-zinc-100 dark:border-zinc-800">
+                  <span className="text-xs text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
                     {skill.instructions.length.toLocaleString('en-US')} chars SOP
                   </span>
                   <div className="flex items-center gap-1">
@@ -403,7 +403,7 @@ export function SkillsRegistryView({
                       type="button"
                       onClick={() => handleExportSkillMd(skill)}
                       aria-label={`Export ${skill.name} as SKILL.md`}
-                      className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-md transition-colors cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" aria-hidden="true" />
                       .md
@@ -412,7 +412,7 @@ export function SkillsRegistryView({
                       type="button"
                       onClick={() => openEditModal(skill)}
                       aria-label={`Edit skill ${skill.name}`}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-md transition-colors cursor-pointer"
                     >
                       <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                       Edit
@@ -421,7 +421,7 @@ export function SkillsRegistryView({
                       type="button"
                       onClick={() => onDeleteSkill(skill.id)}
                       aria-label={`Delete skill ${skill.name}`}
-                      className="p-1.5 text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-md transition-colors cursor-pointer"
+                      className="p-1.5 text-zinc-500 hover:text-red-600 dark:text-zinc-400 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-md transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -441,11 +441,11 @@ export function SkillsRegistryView({
           aria-labelledby="skill-modal-title"
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-xl max-h-[90vh] flex flex-col bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="w-full max-w-xl max-h-[90vh] flex flex-col bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-200 dark:border-zinc-800">
               <h2
                 id="skill-modal-title"
-                className="text-base font-semibold text-slate-900 dark:text-slate-100"
+                className="text-base font-semibold text-zinc-900 dark:text-zinc-100"
               >
                 {editingSkill ? 'Edit Modular Skill' : 'Create Modular Skill'}
               </h2>
@@ -453,7 +453,7 @@ export function SkillsRegistryView({
                 type="button"
                 onClick={closeModal}
                 aria-label="Close skill dialog"
-                className="p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded-lg cursor-pointer"
+                className="p-1.5 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -473,7 +473,7 @@ export function SkillsRegistryView({
                 <div>
                   <label
                     htmlFor="skill-name"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5"
                   >
                     Skill Name
                   </label>
@@ -483,13 +483,13 @@ export function SkillsRegistryView({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g., API Security Auditor"
-                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="skill-category"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5"
                   >
                     Category
                   </label>
@@ -497,7 +497,7 @@ export function SkillsRegistryView({
                     id="skill-category"
                     value={category}
                     onChange={(e) => setCategory(e.target.value as SkillCategory)}
-                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                   >
                     <option value="research">Research</option>
                     <option value="engineering">Engineering</option>
@@ -511,7 +511,7 @@ export function SkillsRegistryView({
               <div>
                 <label
                   htmlFor="skill-description"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5"
                 >
                   Short Description
                 </label>
@@ -521,14 +521,14 @@ export function SkillsRegistryView({
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="One-sentence summary of what this playbook enables."
-                  className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="skill-triggers"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5"
                 >
                   Trigger Phrases (comma-separated)
                 </label>
@@ -538,14 +538,14 @@ export function SkillsRegistryView({
                   value={triggersText}
                   onChange={(e) => setTriggersText(e.target.value)}
                   placeholder="audit, security, threat model, review"
-                  className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="skill-instructions"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5"
                 >
                   Playbook Instructions (SKILL.md)
                 </label>
@@ -555,7 +555,7 @@ export function SkillsRegistryView({
                   value={instructions}
                   onChange={(e) => setInstructions(e.target.value)}
                   placeholder="1. Inspect constraints...&#10;2. Execute tools...&#10;3. Deliver artifact..."
-                  className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                 />
               </div>
 
@@ -563,7 +563,7 @@ export function SkillsRegistryView({
                 <button
                   type="button"
                   onClick={closeModal}
-                  className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                  className="px-4 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -587,11 +587,11 @@ export function SkillsRegistryView({
           aria-labelledby="import-skill-title"
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="w-full max-w-xl bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-200 dark:border-zinc-800">
               <h2
                 id="import-skill-title"
-                className="text-base font-semibold text-slate-900 dark:text-slate-100"
+                className="text-base font-semibold text-zinc-900 dark:text-zinc-100"
               >
                 Import Open SKILL.md
               </h2>
@@ -599,7 +599,7 @@ export function SkillsRegistryView({
                 type="button"
                 onClick={() => setImportModalOpen(false)}
                 aria-label="Close import modal"
-                className="p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded-lg cursor-pointer"
+                className="p-1.5 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -616,14 +616,14 @@ export function SkillsRegistryView({
               )}
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
                   Upload `.md` file or paste SKILL.md below
                 </label>
                 <input
                   type="file"
                   accept=".md,.txt,text/markdown"
                   onChange={handleFileUpload}
-                  className="block w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border file:border-slate-300 dark:file:border-slate-700 file:text-xs file:font-medium file:bg-slate-50 dark:file:bg-slate-800 file:text-slate-700 dark:file:text-slate-200 cursor-pointer"
+                  className="block w-full text-xs text-zinc-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border file:border-zinc-300 dark:file:border-zinc-700 file:text-xs file:font-medium file:bg-zinc-50 dark:file:bg-zinc-800 file:text-zinc-700 dark:file:text-zinc-200 cursor-pointer"
                 />
               </div>
 
@@ -632,14 +632,14 @@ export function SkillsRegistryView({
                 value={importMarkdown}
                 onChange={(e) => setImportMarkdown(e.target.value)}
                 placeholder={`---\nname: "Architecture Reviewer"\ndescription: "Reviews API boundaries and latency budgets."\ncategory: "engineering"\ntriggers: ["architecture", "api", "review"]\n---\n\n1. Inspect boundaries...\n2. Identify risks...`}
-                className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
               />
 
               <div className="flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setImportModalOpen(false)}
-                  className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                  className="px-4 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg cursor-pointer"
                 >
                   Cancel
                 </button>

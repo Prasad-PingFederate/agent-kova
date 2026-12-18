@@ -14,15 +14,20 @@ import {
   FolderOpen,
   FolderSearch,
   Globe,
+  Hash,
   Loader2,
   Mail,
+  Mic,
+  MicOff,
   Monitor,
   MonitorOff,
   MousePointerClick,
   Play,
   PlugZap,
   Search,
+  ShieldAlert,
   Sparkles,
+  Square,
   Terminal,
   Upload,
   Zap,
@@ -55,12 +60,23 @@ import {
 import {
   buildLocalBridgeRunnerScript,
   execLocalBridgeCommand,
+  executeLocalBridgeDesktopSteps,
   generateBridgeToken,
   LOCAL_BRIDGE_DEFAULT_URL,
   probeLocalBridge,
   type LocalBridgeExecResult,
   type LocalBridgeHealth,
 } from '../lib/localBridge';
+import {
+  assessOpenSkyBatchSafety,
+  describeDesktopPrivacyRoute,
+  LocalOpenSkyCommandSession,
+  spokenApprovalAnswer,
+  validateOpenSkySteps,
+  type OpenSkyDesktopStep,
+  type OpenSkyOverlayMark,
+  type OpenSkySafetyAssessment,
+} from '../lib/openskyEngine';
 import { formatInrAmount } from '../lib/budgetMath';
 import type {
   ComputerUseAction,
@@ -330,6 +346,27 @@ export function MonitorView({
   const [browserLoading, setBrowserLoading] = useState(false);
   const [browserError, setBrowserError] = useState<string | null>(null);
   const [browserPage, setBrowserPage] = useState<WebExtractResponse | null>(null);
+
+  // OpenSky Voice, Safety & Desktop Control State
+  const localCmdSessionRef = useRef<LocalOpenSkyCommandSession | null>(null);
+  if (!localCmdSessionRef.current) {
+    localCmdSessionRef.current = new LocalOpenSkyCommandSession();
+  }
+  const speechRecRef = useRef<{ stop?: () => void } | null>(null);
+  const [openSkyCmdInput, setOpenSkyCmdInput] = useState('');
+  const [isListeningVoice, setIsListeningVoice] = useState(false);
+  const [showNumberOverlays, setShowNumberOverlays] = useState(true);
+  const [askBeforeEveryClick, setAskBeforeEveryClick] = useState(false);
+  const [overlayMarks, setOverlayMarks] = useState<OpenSkyOverlayMark[]>([]);
+  const [lastPrivacyRoute, setLastPrivacyRoute] = useState<{ badge: string; detail: string }>(() =>
+    describeDesktopPrivacyRoute({ isLocalCommand: true, bridgeConnected: false }),
+  );
+  const [openSkyReview, setOpenSkyReview] = useState<{
+    steps: OpenSkyDesktopStep[];
+    labels: string[];
+    assessment: OpenSkySafetyAssessment;
+  } | null>(null);
+  const [openSkyBusy, setOpenSkyBusy] = useState(false);
 
   // Local OS Companion Bridge State (127.0.0.1:47821, session token only)
   const [bridgeUrl, setBridgeUrl] = useState(LOCAL_BRIDGE_DEFAULT_URL);
@@ -749,8 +786,268 @@ export function MonitorView({
     }
   };
 
+  const dispatchValidatedOpenSkySteps = async (
+    rawSteps: OpenSkyDesktopStep[],
+    labels: string[],
+    bypassReview = false,
+  ) => {
+    const steps = validateOpenSkySteps(rawSteps);
+    if (!bypassReview) {
+      const assessment = assessOpenSkyBatchSafety(steps, labels, {
+        askBeforeEveryClick,
+      });
+      if (assessment.requiresApproval) {
+        setOpenSkyReview({ steps, labels, assessment });
+        setActionNotice(
+          `Safety review required (${assessment.highestEffect.toUpperCase()}): approve or say "Allow" / "Cancel".`,
+        );
+        return;
+      }
+    }
+
+    // Apply local visual marks (label/box/line) immediately on captured screen frame
+    const visualMarks: OpenSkyOverlayMark[] = [];
+    for (let i = 0; i < steps.length; i += 1) {
+      const s = steps[i];
+      if (s.action === 'label' || s.action === 'move' || s.action === 'box' || s.action === 'line') {
+        visualMarks.push({
+          id: `mark_${Date.now()}_${i}`,
+          kind: s.action === 'box' ? 'box' : s.action === 'label' ? 'label' : 'pointer',
+          x: s.x ?? 500,
+          y: s.y ?? 400,
+          w: s.w,
+          h: s.h,
+          text: s.text || labels[i] || `Step ${i + 1}`,
+          stepNumber: i + 1,
+        });
+      }
+    }
+    if (visualMarks.length > 0) {
+      setOverlayMarks(visualMarks);
+    }
+
+    for (const s of steps) {
+      localCmdSessionRef.current?.completed(s);
+    }
+
+    if (bridgeHealth?.ok) {
+      setOpenSkyBusy(true);
+      try {
+        const execRes = await executeLocalBridgeDesktopSteps(
+          bridgeToken,
+          steps as unknown as Array<Record<string, unknown>>,
+          bridgeUrl,
+        );
+        if (!execRes.ok) {
+          throw new Error(execRes.error || 'OS Bridge stopped executing batch.');
+        }
+        const summary = execRes.results.map((r) => r.detail).join(' · ');
+        setActionNotice(`Desktop action completed on ${bridgeHealth.platform || 'local OS'}: ${summary}`);
+      } finally {
+        setOpenSkyBusy(false);
+      }
+    } else {
+      const previewSummary = steps.map((s) => `${s.action}${s.text ? ` "${s.text}"` : ''}`).join(' → ');
+      const onlyVisual = steps.every((s) => ['label', 'box', 'line', 'wait'].includes(s.action));
+      setActionNotice(
+        onlyVisual
+          ? `Highlighted on frame: ${previewSummary}`
+          : `Planned safe batch (${previewSummary}). Connect Kova Local OS Bridge in "Web Agent & OS Bridge" to run live on desktop.`,
+      );
+    }
+  };
+
+  const handleRunOpenSkyCommand = async (rawText: string) => {
+    const cmd = rawText.trim();
+    if (!cmd) return;
+    setMonitorError(null);
+
+    // If an Ask-First review is open, accept spoken/typed "Allow" or "Cancel" immediately
+    if (openSkyReview) {
+      const spokenDecision = spokenApprovalAnswer(cmd);
+      if (spokenDecision === true) {
+        const pending = openSkyReview;
+        setOpenSkyReview(null);
+        await dispatchValidatedOpenSkySteps(pending.steps, pending.labels, true);
+        return;
+      }
+      if (spokenDecision === false) {
+        setOpenSkyReview(null);
+        setActionNotice('Cancelled pending desktop action.');
+        return;
+      }
+    }
+
+    const localMatch = localCmdSessionRef.current?.match(cmd) ?? null;
+    if (localMatch) {
+      setLastPrivacyRoute(
+        describeDesktopPrivacyRoute({ isLocalCommand: true, bridgeConnected: Boolean(bridgeHealth?.ok) }),
+      );
+      if (localMatch.kind === 'ui_toggle') {
+        if (localMatch.toggle === 'show_numbers') {
+          setShowNumberOverlays(true);
+          setActionNotice('Numbered control overlays enabled. Say "click 1" or "click 2" anytime.');
+        } else if (localMatch.toggle === 'hide_numbers') {
+          setShowNumberOverlays(false);
+          setActionNotice('Numbered control overlays hidden.');
+        } else if (localMatch.toggle === 'stop' || localMatch.toggle === 'cancel') {
+          setOpenSkyReview(null);
+          setIsAnalyzing(false);
+          if (isListeningVoice) {
+            speechRecRef.current?.stop?.();
+            setIsListeningVoice(false);
+          }
+          setActionNotice('Stopped automation and cleared pending actions.');
+        } else if (localMatch.toggle === 'allow' && openSkyReview) {
+          const pending = openSkyReview;
+          setOpenSkyReview(null);
+          await dispatchValidatedOpenSkySteps(pending.steps, pending.labels, true);
+        }
+        return;
+      }
+
+      if (localMatch.kind === 'click_pin') {
+        const pin = targetPins.find((p) => p.stepNumber === localMatch.pinNumber);
+        if (!pin) {
+          setMonitorError(`Pin #${localMatch.pinNumber} was not found on the active screen targets. Run "Analyze Screen Now" first.`);
+          return;
+        }
+        setSelectedStepNum(pin.stepNumber);
+        await dispatchValidatedOpenSkySteps(
+          [
+            {
+              action: localMatch.action,
+              x: pin.xPercent ?? 500,
+              y: pin.yPercent ?? 500,
+              text: pin.targetLabel,
+              effect: 'none',
+            },
+          ],
+          [pin.targetLabel],
+        );
+        return;
+      }
+
+      if (localMatch.kind === 'step') {
+        let stepToRun = { ...localMatch.step };
+        // Enhance "point to <label>" by snapping onto matching screen target pin if present
+        if (stepToRun.action === 'label' && stepToRun.text && targetPins.length > 0) {
+          const q = stepToRun.text.toLowerCase();
+          const hit = targetPins.find((p) => p.targetLabel.toLowerCase().includes(q));
+          if (hit) {
+            stepToRun = {
+              ...stepToRun,
+              x: hit.xPercent ?? 500,
+              y: hit.yPercent ?? 400,
+              text: hit.targetLabel,
+            };
+          }
+        }
+        await dispatchValidatedOpenSkySteps([stepToRun], [stepToRun.text || localMatch.label]);
+        return;
+      }
+    }
+
+    // Fall back to full visual Computer-Use planner when a screen frame is loaded
+    setLastPrivacyRoute(
+      describeDesktopPrivacyRoute({ isLocalCommand: false, bridgeConnected: Boolean(bridgeHealth?.ok) }),
+    );
+    setGoal(cmd);
+    if (!isSharingScreen && !snapshotPayload) {
+      setMonitorError(
+        `"${cmd}" requires visual screen context. Share a screen or upload a screenshot first, or use instant local commands like "open chrome", "scroll down", "press ctrl+l", or "show numbers".`,
+      );
+      return;
+    }
+    await analyzeNow(false);
+  };
+
+  const handleToggleVoiceBar = () => {
+    setMonitorError(null);
+    if (isListeningVoice) {
+      speechRecRef.current?.stop?.();
+      setIsListeningVoice(false);
+      return;
+    }
+    const w = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        maxAlternatives: number;
+        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: ((e: { error?: string }) => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        maxAlternatives: number;
+        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: ((e: { error?: string }) => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+    const RecCtor = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!RecCtor) {
+      setMonitorError('Voice recognition requires Chromium/Edge Web Speech support. Type any command directly in the command bar below.');
+      return;
+    }
+    const rec = new RecCtor();
+    rec.lang = 'en-US';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (event) => {
+      const firstResult = event.results?.[0]?.[0]?.transcript?.trim() || '';
+      if (firstResult) {
+        setOpenSkyCmdInput(firstResult);
+        void handleRunOpenSkyCommand(firstResult);
+      }
+    };
+    rec.onerror = (event) => {
+      setIsListeningVoice(false);
+      if (event?.error && event.error !== 'no-speech' && event.error !== 'aborted') {
+        setMonitorError(`Voice input error: ${event.error}`);
+      }
+    };
+    rec.onend = () => {
+      setIsListeningVoice(false);
+    };
+    speechRecRef.current = rec;
+    setIsListeningVoice(true);
+    rec.start();
+  };
+
+  const handleStopOpenSky = () => {
+    speechRecRef.current?.stop?.();
+    setIsListeningVoice(false);
+    setOpenSkyReview(null);
+    setIsAnalyzing(false);
+    localCmdSessionRef.current?.reset();
+    setActionNotice('Paused & stopped active desktop control.');
+  };
+
   const handleExecuteComputerStep = async (step: ComputerUseAction) => {
     setSelectedStepNum(step.stepNumber);
+    if (step.actionType === 'click' || step.actionType === 'type' || step.actionType === 'scroll' || step.actionType === 'hotkey') {
+      const mappedAction: OpenSkyDesktopStep =
+        step.actionType === 'click'
+          ? { action: 'click', x: step.xPercent ?? 500, y: step.yPercent ?? 500, text: step.targetLabel, effect: 'none' }
+          : step.actionType === 'type'
+            ? { action: 'type', text: step.value || step.targetLabel, effect: 'none' }
+            : step.actionType === 'hotkey'
+              ? { action: 'press', text: step.value || 'enter', effect: 'none' }
+              : { action: 'scroll', dy: 420, effect: 'none' };
+      try {
+        await dispatchValidatedOpenSkySteps([mappedAction], [step.targetLabel]);
+      } catch (err) {
+        setMonitorError(err instanceof Error ? err.message : 'Unable to prepare desktop step.');
+      }
+      return;
+    }
     if (step.actionType === 'navigate' && step.value) {
       setActiveTab('browser');
       await handleInspectWebUrl(step.value);
@@ -999,7 +1296,7 @@ export function MonitorView({
     <div className="h-full overflow-y-auto px-4 sm:px-6 py-5">
       <div className="max-w-6xl mx-auto space-y-5">
         {/* Clean Mode Switcher + Device Snapshot */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 border-b border-slate-200 dark:border-slate-800 pb-3.5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 border-b border-zinc-200 dark:border-zinc-800 pb-3.5">
           <div
             className="flex flex-wrap items-center gap-1"
             role="tablist"
@@ -1013,7 +1310,7 @@ export function MonitorView({
               className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'screen'
                   ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] dark:bg-[#3B82F6]/15 dark:text-[#93C5FD] font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100'
               }`}
             >
               <Monitor className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -1027,7 +1324,7 @@ export function MonitorView({
               className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'browser'
                   ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] dark:bg-[#3B82F6]/15 dark:text-[#93C5FD] font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100'
               }`}
             >
               <Globe className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -1041,7 +1338,7 @@ export function MonitorView({
               className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'folders'
                   ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] dark:bg-[#3B82F6]/15 dark:text-[#93C5FD] font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100'
               }`}
             >
               <FolderSearch className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -1049,7 +1346,7 @@ export function MonitorView({
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-mono text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-mono text-zinc-500 dark:text-zinc-400">
             {deviceStatusItems.map((item, idx) => (
               <span key={idx} className="inline-flex items-center gap-2 whitespace-nowrap">
                 {idx > 0 && <span aria-hidden="true">·</span>}
@@ -1076,6 +1373,146 @@ export function MonitorView({
         {/* SCREEN & COMPUTER-USE VISION TAB */}
         {activeTab === 'screen' && (
           <div className="space-y-5">
+            {/* OpenSky Voice & Instant Desktop Command Bar */}
+            <div className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                    Desktop Voice &amp; Command Bar
+                  </span>
+                  <span
+                    title={lastPrivacyRoute.detail}
+                    className="px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-xs font-mono text-zinc-600 dark:text-zinc-300"
+                  >
+                    {lastPrivacyRoute.badge}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={askBeforeEveryClick}
+                      onChange={(e) => setAskBeforeEveryClick(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-[#1D4ED8]"
+                    />
+                    <span>Ask before every click</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowNumberOverlays((v) => !v)}
+                    aria-pressed={showNumberOverlays}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg cursor-pointer"
+                  >
+                    <Hash className="w-3.5 h-3.5" aria-hidden="true" />
+                    {showNumberOverlays ? 'Numbers On' : 'Show Numbers'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleStopOpenSky}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/60 hover:bg-red-100 dark:hover:bg-red-950/50 rounded-lg cursor-pointer"
+                  >
+                    <Square className="w-3 h-3 fill-current" aria-hidden="true" />
+                    Stop
+                  </button>
+                </div>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleRunOpenSkyCommand(openSkyCmdInput);
+                }}
+                className="flex flex-wrap sm:flex-nowrap items-center gap-2"
+              >
+                <button
+                  type="button"
+                  onClick={handleToggleVoiceBar}
+                  aria-pressed={isListeningVoice}
+                  aria-label={isListeningVoice ? 'Stop voice listener' : 'Speak desktop command'}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer shrink-0 ${
+                    isListeningVoice
+                      ? 'bg-red-600 hover:bg-red-700 text-white'
+                      : 'text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  }`}
+                >
+                  {isListeningVoice ? (
+                    <MicOff className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Mic className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  {isListeningVoice ? 'Listening…' : 'Voice'}
+                </button>
+                <input
+                  type="text"
+                  aria-label="Desktop voice or text command"
+                  value={openSkyCmdInput}
+                  onChange={(e) => setOpenSkyCmdInput(e.target.value)}
+                  placeholder='Say or type: "open chrome", "scroll down", "show numbers", "click 2", "point to Save", or any visual goal…'
+                  className="flex-1 min-w-[200px] px-3 py-2 text-xs bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30 focus:border-[#1D4ED8]"
+                />
+                <button
+                  type="submit"
+                  disabled={!openSkyCmdInput.trim() || openSkyBusy || isAnalyzing}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                  {openSkyBusy ? 'Executing…' : 'Run Command'}
+                </button>
+              </form>
+
+              {/* Ask-First Interactive Review Banner */}
+              {openSkyReview && (
+                <div
+                  role="alertdialog"
+                  aria-label="Desktop action approval review"
+                  className="p-3.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex items-start gap-2 min-w-0">
+                      <ShieldAlert className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                      <div className="space-y-1 min-w-0">
+                        <div className="text-xs font-semibold text-amber-950 dark:text-amber-200">
+                          Review Before Acting · Risk: {openSkyReview.assessment.highestEffect.toUpperCase()}
+                        </div>
+                        <ul className="list-disc list-inside text-xs text-amber-900 dark:text-amber-300 space-y-0.5">
+                          {openSkyReview.assessment.reasons.map((r, idx) => (
+                            <li key={idx}>{r}</li>
+                          ))}
+                        </ul>
+                        <p className="text-xs text-amber-800 dark:text-amber-400">
+                          Say &ldquo;Allow&rdquo; or &ldquo;Cancel&rdquo;, or confirm below.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenSkyReview(null);
+                          setActionNotice('Cancelled pending desktop action.');
+                        }}
+                        className="px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const pending = openSkyReview;
+                          setOpenSkyReview(null);
+                          void dispatchValidatedOpenSkySteps(pending.steps, pending.labels, true);
+                        }}
+                        className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer"
+                      >
+                        Allow &amp; Run
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <input
               ref={fileInputRef}
               type="file"
@@ -1100,13 +1537,13 @@ export function MonitorView({
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               {/* Left Column: Capture Controls, Live Stage & Click Target Overlay */}
-              <div className="lg:col-span-7 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div className="lg:col-span-7 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+                <div className="px-4 py-3.5 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                    <h2 className="font-display text-sm font-bold text-zinc-900 dark:text-zinc-100">
                       Opt-In Screen &amp; Computer-Use Capture
                     </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
                       Share a screen or upload a screenshot to receive interactive UI click targets, OS commands, and Google Workspace actions.
                     </p>
                   </div>
@@ -1114,7 +1551,7 @@ export function MonitorView({
 
                 <div className="p-4 space-y-4">
                   {/* Stage + SVG Target Coordinate Overlay */}
-                  <div className="relative aspect-video w-full rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden flex items-center justify-center">
+                  <div className="relative aspect-video w-full rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 overflow-hidden flex items-center justify-center">
                     {isSharingScreen ? (
                       <video
                         ref={videoRef}
@@ -1132,61 +1569,98 @@ export function MonitorView({
                     ) : (
                       <div className="text-center px-6 py-8 max-w-sm space-y-2">
                         <Monitor
-                          className="w-8 h-8 text-slate-400 dark:text-slate-500 mx-auto"
+                          className="w-8 h-8 text-zinc-400 dark:text-zinc-500 mx-auto"
                           aria-hidden="true"
                         />
-                        <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                        <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
                           No screen or snapshot active
                         </p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
                           Nothing is recorded or monitored until you explicitly share a screen or select an image below.
                         </p>
                       </div>
                     )}
 
-                    {/* Interactive Computer-Use Coordinate Markers (0-1000 normalized grid mapped onto 16:9 stage) */}
-                    {(isSharingScreen || snapshotPreviewUrl) && targetPins.length > 0 && (
+                    {/* Interactive Computer-Use & OpenSky Visual Markers */}
+                    {((isSharingScreen || snapshotPreviewUrl) && showNumberOverlays && targetPins.length > 0) ||
+                    overlayMarks.length > 0 ? (
                       <svg
                         viewBox="0 0 1600 900"
                         preserveAspectRatio="xMidYMid meet"
                         aria-label="Computer-use interactive targets"
                         className="absolute inset-0 w-full h-full pointer-events-none"
                       >
-                        {targetPins.map((pin) => {
-                          const cx = Math.min(1560, Math.max(40, (pin.xPercent ?? 500) * 1.6));
-                          const cy = Math.min(860, Math.max(40, (pin.yPercent ?? 500) * 0.9));
-                          const isSelected = selectedStepNum === pin.stepNumber;
+                        {showNumberOverlays &&
+                          targetPins.map((pin) => {
+                            const cx = Math.min(1560, Math.max(40, (pin.xPercent ?? 500) * 1.6));
+                            const cy = Math.min(860, Math.max(40, (pin.yPercent ?? 500) * 0.9));
+                            const isSelected = selectedStepNum === pin.stepNumber;
+                            return (
+                              <g
+                                key={pin.stepNumber}
+                                onClick={() => setSelectedStepNum(pin.stepNumber)}
+                                className="pointer-events-auto cursor-pointer"
+                              >
+                                <circle
+                                  cx={cx}
+                                  cy={cy}
+                                  r={isSelected ? 24 : 20}
+                                  fill={isSelected ? '#1D4ED8' : '#18181B'}
+                                  fillOpacity="0.92"
+                                  stroke="#FFFFFF"
+                                  strokeWidth="3.5"
+                                />
+                                <text
+                                  x={cx}
+                                  y={cy + 7}
+                                  textAnchor="middle"
+                                  fill="#FFFFFF"
+                                  fontSize="20"
+                                  fontWeight="700"
+                                  fontFamily="monospace"
+                                >
+                                  {pin.stepNumber}
+                                </text>
+                              </g>
+                            );
+                          })}
+                        {overlayMarks.map((mark) => {
+                          const mx = Math.min(1540, Math.max(60, mark.x * 1.6));
+                          const my = Math.min(840, Math.max(60, mark.y * 0.9));
                           return (
-                            <g
-                              key={pin.stepNumber}
-                              onClick={() => setSelectedStepNum(pin.stepNumber)}
-                              className="pointer-events-auto cursor-pointer"
-                            >
+                            <g key={mark.id}>
                               <circle
-                                cx={cx}
-                                cy={cy}
-                                r={isSelected ? 24 : 20}
-                                fill={isSelected ? '#1D4ED8' : '#0F172A'}
-                                fillOpacity="0.92"
-                                stroke="#FFFFFF"
-                                strokeWidth="3.5"
+                                cx={mx}
+                                cy={my}
+                                r={34}
+                                fill="none"
+                                stroke="#3B82F6"
+                                strokeWidth="4"
+                                strokeDasharray="8 6"
+                              />
+                              <rect
+                                x={Math.max(12, mx - 90)}
+                                y={Math.max(12, my - 66)}
+                                width={Math.min(260, Math.max(120, mark.text.length * 10 + 28))}
+                                height={28}
+                                rx={8}
+                                fill="#1D4ED8"
                               />
                               <text
-                                x={cx}
-                                y={cy + 7}
-                                textAnchor="middle"
+                                x={Math.max(12, mx - 90) + 12}
+                                y={Math.max(12, my - 66) + 19}
                                 fill="#FFFFFF"
-                                fontSize="20"
-                                fontWeight="700"
-                                fontFamily="monospace"
+                                fontSize="14"
+                                fontWeight="600"
+                                fontFamily="sans-serif"
                               >
-                                {pin.stepNumber}
+                                {mark.text.slice(0, 24)}
                               </text>
                             </g>
                           );
                         })}
                       </svg>
-                    )}
+                    ) : null}
                   </div>
 
                   {/* Capture Actions */}
@@ -1214,7 +1688,7 @@ export function MonitorView({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                       Upload Screenshot
@@ -1223,7 +1697,7 @@ export function MonitorView({
                     <button
                       type="button"
                       onClick={() => cameraInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Camera className="w-3.5 h-3.5" aria-hidden="true" />
                       Mobile Camera
@@ -1231,11 +1705,11 @@ export function MonitorView({
                   </div>
 
                   {/* Goal + High-Res Inspection Controls */}
-                  <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                  <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
                     <div>
                       <label
                         htmlFor="monitor-goal-input"
-                        className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                        className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                       >
                         What task should Kova execute or guide you through?
                       </label>
@@ -1245,13 +1719,13 @@ export function MonitorView({
                         value={goal}
                         onChange={(e) => setGoal(e.target.value)}
                         placeholder="e.g. Fix the terminal error, schedule the meeting shown, reply to this email..."
-                        className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30 focus:border-[#1D4ED8]"
+                        className="w-full px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30 focus:border-[#1D4ED8]"
                       />
                     </div>
 
-                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 space-y-2.5">
+                    <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-200">
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200">
                           <Zap className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
                           <span>Vision Resolution Mode</span>
                         </div>
@@ -1259,17 +1733,17 @@ export function MonitorView({
                         <div
                           role="group"
                           aria-label="Vision token quality mode"
-                          className="inline-flex items-center p-0.5 bg-slate-200/80 dark:bg-slate-800 rounded-md"
+                          className="inline-flex items-center p-0.5 bg-zinc-200/80 dark:bg-zinc-800 rounded-md"
                         >
                           {(['crisp', 'balanced', 'eco'] as const).map((mode) => (
                             <button
                               key={mode}
                               type="button"
                               onClick={() => setTokenMode(mode)}
-                              className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer whitespace-nowrap ${
+                              className={`px-2.5 py-1 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap ${
                                 tokenMode === mode
-                                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                                  ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                               }`}
                             >
                               {VISION_TOKEN_PRESETS[mode].shortLabel}
@@ -1278,9 +1752,9 @@ export function MonitorView({
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400">
                         <span>{VISION_TOKEN_PRESETS[tokenMode].summary}</span>
-                        <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-600 dark:text-slate-300">
+                        <label className="inline-flex items-center gap-1.5 cursor-pointer text-zinc-600 dark:text-zinc-300">
                           <input
                             type="checkbox"
                             checked={skipIdleFrames}
@@ -1292,14 +1766,14 @@ export function MonitorView({
                       </div>
 
                       {idleSkipNote && (
-                        <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
+                        <div className="text-xs font-mono text-emerald-700 dark:text-emerald-400">
                           {idleSkipNote}
                         </div>
                       )}
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                      <div className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
                         <label htmlFor="auto-check-select" className="whitespace-nowrap">
                           Auto-check:
                         </label>
@@ -1310,7 +1784,7 @@ export function MonitorView({
                           onChange={(e) =>
                             setAutoIntervalSec(Number(e.target.value) as 0 | 30 | 60)
                           }
-                          className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200 disabled:opacity-50"
+                          className="px-2.5 py-1.5 text-xs bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-md text-zinc-800 dark:text-zinc-200 disabled:opacity-50"
                         >
                           <option value={0}>Manual only</option>
                           <option value={30}>Every 30 seconds</option>
@@ -1322,7 +1796,7 @@ export function MonitorView({
                         type="button"
                         disabled={isAnalyzing || (!isSharingScreen && !snapshotPayload)}
                         onClick={() => void analyzeNow(false)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-[#1D4ED8] dark:hover:bg-[#1E40AF] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
                       >
                         {isAnalyzing ? (
                           <>
@@ -1342,12 +1816,12 @@ export function MonitorView({
               </div>
 
               {/* Right Column: Structured Computer-Use Findings & Executable Action Queue */}
-              <div className="lg:col-span-5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+              <div className="lg:col-span-5 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+                <div className="px-4 py-3.5 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-display text-sm font-bold text-zinc-900 dark:text-zinc-100">
                     Computer-Use Findings
                   </h2>
-                  <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  <div className="flex items-center gap-2 text-xs font-mono text-zinc-500 dark:text-zinc-400">
                     {activeObservation && (
                       <span>
                         {formatTime(activeObservation.capturedAt)}
@@ -1357,7 +1831,7 @@ export function MonitorView({
                       </span>
                     )}
                     {(sessionMonitorTokens > 0 || skippedFramesCount > 0) && (
-                      <span className="text-slate-400 dark:text-slate-500">
+                      <span className="text-zinc-400 dark:text-zinc-500">
                         ({sessionMonitorTokens.toLocaleString('en-US')} tok
                         {skippedFramesCount > 0 ? ` · ${skippedFramesCount} skipped` : ''})
                       </span>
@@ -1369,13 +1843,13 @@ export function MonitorView({
                   {!activeObservation ? (
                     <div className="py-10 text-center space-y-2">
                       <Sparkles
-                        className="w-6 h-6 text-slate-400 dark:text-slate-500 mx-auto"
+                        className="w-6 h-6 text-zinc-400 dark:text-zinc-500 mx-auto"
                         aria-hidden="true"
                       />
-                      <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                      <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
                         Ready for visual inspection
                       </p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-xs mx-auto">
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed max-w-xs mx-auto">
                         Share a window or upload a screenshot to inspect UI click targets, runnable OS commands, Gmail replies, Calendar invites, and Google Tasks.
                       </p>
                     </div>
@@ -1385,7 +1859,7 @@ export function MonitorView({
                         <div className="text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
                           {activeObservation.detectedActivity}
                         </div>
-                        <p className="mt-1 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                        <p className="mt-1 text-sm text-zinc-700 dark:text-zinc-300 leading-relaxed">
                           {activeObservation.screenSummary}
                         </p>
                       </div>
@@ -1395,7 +1869,7 @@ export function MonitorView({
                           <h3 className="text-xs font-semibold text-red-700 dark:text-red-400">
                             Detected Alerts
                           </h3>
-                          <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300">
+                          <ul className="space-y-1 text-xs text-zinc-700 dark:text-zinc-300">
                             {activeObservation.alerts.map((alert, idx) => (
                               <li
                                 key={idx}
@@ -1411,8 +1885,8 @@ export function MonitorView({
                       {/* Executable Computer-Use Action Queue */}
                       {activeObservation.computerActions &&
                         activeObservation.computerActions.length > 0 && (
-                          <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-                            <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                          <div className="space-y-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                            <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
                               <MousePointerClick className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
                               Interactive Action Queue
                             </h3>
@@ -1426,38 +1900,38 @@ export function MonitorView({
                                     className={`p-2.5 rounded-lg border transition-colors cursor-pointer space-y-1.5 ${
                                       isSelected
                                         ? 'border-[#1D4ED8] bg-[#1D4ED8]/5 dark:bg-[#3B82F6]/10'
-                                        : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60'
+                                        : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60'
                                     }`}
                                   >
                                     <div className="flex items-start justify-between gap-2">
                                       <div className="min-w-0">
                                         <div className="flex items-center gap-1.5">
-                                          <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-slate-900 dark:bg-[#1D4ED8] text-white font-mono text-[10px] font-bold shrink-0">
+                                          <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-zinc-900 dark:bg-[#1D4ED8] text-white font-mono text-xs font-bold shrink-0">
                                             {step.stepNumber}
                                           </span>
-                                          <span className="text-[11px] font-mono font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
+                                          <span className="text-xs font-mono font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
                                             {formatActionTypeLabel(step.actionType)}
                                           </span>
-                                          <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                          <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                                             {step.targetLabel}
                                           </span>
                                         </div>
-                                        <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1">
+                                        <p className="text-xs text-zinc-600 dark:text-zinc-300 mt-1">
                                           {step.rationale}
                                         </p>
                                       </div>
 
                                       {typeof step.xPercent === 'number' &&
                                         typeof step.yPercent === 'number' && (
-                                          <span className="text-[10px] font-mono text-slate-400 shrink-0 tabular-nums">
+                                          <span className="text-xs font-mono text-zinc-400 shrink-0 tabular-nums">
                                             ({Math.round(step.xPercent / 10)}%,{Math.round(step.yPercent / 10)}%)
                                           </span>
                                         )}
                                     </div>
 
                                     {step.value && (
-                                      <div className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                                        <code className="text-[11px] font-mono text-slate-800 dark:text-slate-200 truncate">
+                                      <div className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
+                                        <code className="text-xs font-mono text-zinc-800 dark:text-zinc-200 truncate">
                                           {step.value}
                                         </code>
                                         <button
@@ -1468,14 +1942,18 @@ export function MonitorView({
                                             setCopiedCommandStep(step.stepNumber);
                                             setTimeout(() => setCopiedCommandStep(null), 1500);
                                           }}
-                                          className="text-[10px] text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer shrink-0"
+                                          className="text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer shrink-0"
                                         >
                                           {copiedCommandStep === step.stepNumber ? 'Copied' : 'Copy'}
                                         </button>
                                       </div>
                                     )}
 
-                                    {(step.actionType === 'navigate' ||
+                                    {(step.actionType === 'click' ||
+                                      step.actionType === 'type' ||
+                                      step.actionType === 'scroll' ||
+                                      step.actionType === 'hotkey' ||
+                                      step.actionType === 'navigate' ||
                                       step.actionType === 'shell' ||
                                       step.actionType === 'workspace_task' ||
                                       step.actionType === 'workspace_email' ||
@@ -1487,7 +1965,7 @@ export function MonitorView({
                                             e.stopPropagation();
                                             void handleExecuteComputerStep(step);
                                           }}
-                                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md cursor-pointer"
+                                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md cursor-pointer"
                                         >
                                           <Play className="w-3 h-3" aria-hidden="true" />
                                           {step.actionType === 'navigate'
@@ -1500,7 +1978,11 @@ export function MonitorView({
                                                 ? 'Add to Google Tasks'
                                                 : step.actionType === 'workspace_email'
                                                   ? 'Send via Gmail'
-                                                  : 'Add to Calendar'}
+                                                  : step.actionType === 'workspace_event'
+                                                    ? 'Add to Calendar'
+                                                    : bridgeHealth?.ok
+                                                      ? `Execute ${formatActionTypeLabel(step.actionType)}`
+                                                      : `Preview ${formatActionTypeLabel(step.actionType)}`}
                                         </button>
                                       </div>
                                     )}
@@ -1516,10 +1998,10 @@ export function MonitorView({
                         (!activeObservation.computerActions ||
                           activeObservation.computerActions.length === 0) && (
                           <div className="space-y-1.5">
-                            <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                            <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                               Suggested Next Steps
                             </h3>
-                            <ol className="list-decimal list-inside space-y-1 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                            <ol className="list-decimal list-inside space-y-1 text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
                               {activeObservation.suggestedActions.map((step, idx) => (
                                 <li key={idx}>{step}</li>
                               ))}
@@ -1529,21 +2011,21 @@ export function MonitorView({
 
                       {/* Proposed Gmail Draft */}
                       {activeObservation.proposedEmail && (
-                        <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 space-y-2">
+                        <div className="p-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/70 space-y-2">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                               <Mail className="w-3.5 h-3.5 text-[#1D4ED8]" aria-hidden="true" />
                               Proposed Gmail Reply
                             </span>
                             <button
                               type="button"
                               onClick={() => void handlePrepareSendEmail(activeObservation.proposedEmail!)}
-                              className="px-2.5 py-1 text-[11px] font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md cursor-pointer"
+                              className="px-2.5 py-1 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md cursor-pointer"
                             >
                               Send via Gmail
                             </button>
                           </div>
-                          <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5">
+                          <div className="text-xs text-zinc-600 dark:text-zinc-300 space-y-0.5">
                             <div>
                               <strong>To:</strong> {activeObservation.proposedEmail.to || '(Set recipient)'}
                             </div>
@@ -1557,9 +2039,9 @@ export function MonitorView({
 
                       {/* Proposed Calendar Event */}
                       {activeObservation.proposedEvent && (
-                        <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 space-y-2">
+                        <div className="p-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/70 space-y-2">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                               <CalendarIcon className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
                               Proposed Calendar Event
                             </span>
@@ -1568,13 +2050,13 @@ export function MonitorView({
                               onClick={() =>
                                 void handlePrepareCreateEvent(activeObservation.proposedEvent!)
                               }
-                              className="px-2.5 py-1 text-[11px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-md cursor-pointer"
+                              className="px-2.5 py-1 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md cursor-pointer"
                             >
                               Schedule Event
                             </button>
                           </div>
-                          <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5">
-                            <div className="font-semibold text-slate-800 dark:text-slate-200">
+                          <div className="text-xs text-zinc-600 dark:text-zinc-300 space-y-0.5">
+                            <div className="font-semibold text-zinc-800 dark:text-zinc-200">
                               {activeObservation.proposedEvent.summary}
                             </div>
                             <div className="font-mono">
@@ -1587,22 +2069,22 @@ export function MonitorView({
 
                       {/* Proposed Google Tasks */}
                       {activeObservation.suggestedTasks.length > 0 && (
-                        <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-                          <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        <div className="space-y-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                          <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                             Proposed Google Tasks
                           </h3>
                           <div className="space-y-2">
                             {activeObservation.suggestedTasks.map((task, idx) => (
                               <div
                                 key={idx}
-                                className="flex items-start justify-between gap-2 p-2.5 bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-lg"
+                                className="flex items-start justify-between gap-2 p-2.5 bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 rounded-lg"
                               >
                                 <div className="min-w-0">
-                                  <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                                  <div className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
                                     {task.title}
                                   </div>
                                   {task.notes && (
-                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                    <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                                       {task.notes}
                                     </div>
                                   )}
@@ -1610,7 +2092,7 @@ export function MonitorView({
                                 <button
                                   type="button"
                                   onClick={() => void handlePrepareAddTask(task)}
-                                  className="px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] dark:text-[#93C5FD] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                                  className="px-2.5 py-1 text-xs font-semibold text-[#1D4ED8] dark:text-[#93C5FD] bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
                                 >
                                   Add Task
                                 </button>
@@ -1620,7 +2102,7 @@ export function MonitorView({
                         </div>
                       )}
 
-                      <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end">
+                      <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-end">
                         <button
                           type="button"
                           onClick={() => {
@@ -1652,8 +2134,8 @@ export function MonitorView({
                 </div>
 
                 {observations.length > 1 && (
-                  <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 space-y-1.5">
-                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <div className="px-4 py-3 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/40 space-y-1.5">
+                    <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
                       Session History ({observations.length})
                     </div>
                     <div className="space-y-1 max-h-32 overflow-y-auto">
@@ -1667,12 +2149,12 @@ export function MonitorView({
                           }}
                           className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs rounded-md transition-colors cursor-pointer ${
                             obs.id === activeObservation?.id
-                              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium border border-slate-200 dark:border-slate-700'
-                              : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-slate-800/60'
+                              ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-medium border border-zinc-200 dark:border-zinc-700'
+                              : 'text-zinc-600 dark:text-zinc-400 hover:bg-white/60 dark:hover:bg-zinc-800/60'
                           }`}
                         >
                           <span className="truncate">{obs.detectedActivity}</span>
-                          <span className="font-mono text-[11px] text-slate-400 shrink-0">
+                          <span className="font-mono text-xs text-zinc-400 shrink-0">
                             {formatTime(obs.capturedAt)}
                           </span>
                         </button>
@@ -1689,12 +2171,12 @@ export function MonitorView({
         {activeTab === 'browser' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Left: Live Public Webpage Extractor / Clickable Browser */}
-            <div className="lg:col-span-7 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-              <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800">
-                <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+            <div className="lg:col-span-7 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+              <div className="px-4 py-3.5 border-b border-zinc-200 dark:border-zinc-800">
+                <h2 className="font-display text-sm font-bold text-zinc-900 dark:text-zinc-100">
                   Live Web Browser Agent
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
                   Inspect any public website, follow extracted links step-by-step, or hand the structured page directly to Kova.
                 </p>
               </div>
@@ -1713,7 +2195,7 @@ export function MonitorView({
                     value={browserUrlInput}
                     onChange={(e) => setBrowserUrlInput(e.target.value)}
                     placeholder="https://docs.example.com"
-                    className="flex-1 min-w-0 px-3 py-2 text-sm font-mono bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                    className="flex-1 min-w-0 px-3 py-2 text-sm font-mono bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
                   />
                   <button
                     type="submit"
@@ -1742,47 +2224,47 @@ export function MonitorView({
 
                 {browserPage ? (
                   <div className="space-y-4">
-                    <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 space-y-1.5">
+                    <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 space-y-1.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                        <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
                           {browserPage.title}
                         </h3>
                         <a
                           href={browserPage.finalUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline"
+                          className="inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline"
                         >
                           Open Tab
                           <ExternalLink className="w-3 h-3" aria-hidden="true" />
                         </a>
                       </div>
-                      <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                      <div className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
                         HTTP {browserPage.statusCode} · {browserPage.wordCount.toLocaleString('en-US')} words ·{' '}
                         {browserPage.links.length} links
                       </div>
                       {browserPage.description && (
-                        <p className="text-xs text-slate-600 dark:text-slate-300">{browserPage.description}</p>
+                        <p className="text-xs text-zinc-600 dark:text-zinc-300">{browserPage.description}</p>
                       )}
                     </div>
 
                     {browserPage.links.length > 0 && (
                       <div className="space-y-1.5">
-                        <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        <div className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
                           Navigable Links (click to step to next page)
                         </div>
-                        <div className="max-h-36 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-lg divide-y divide-slate-100 dark:divide-slate-800">
+                        <div className="max-h-36 overflow-y-auto border border-zinc-200 dark:border-zinc-800 rounded-lg divide-y divide-zinc-100 dark:divide-zinc-800">
                           {browserPage.links.slice(0, 15).map((link, idx) => (
                             <button
                               key={idx}
                               type="button"
                               onClick={() => void handleInspectWebUrl(link.href)}
-                              className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer"
+                              className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left text-xs hover:bg-zinc-50 dark:hover:bg-zinc-800/60 cursor-pointer"
                             >
-                              <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                              <span className="truncate font-medium text-zinc-800 dark:text-zinc-200">
                                 {link.text}
                               </span>
-                              <span className="font-mono text-[10px] text-slate-400 truncate max-w-[220px]">
+                              <span className="font-mono text-xs text-zinc-400 truncate max-w-[220px]">
                                 {link.href}
                               </span>
                             </button>
@@ -1793,7 +2275,7 @@ export function MonitorView({
 
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
                           Extracted Content
                         </span>
                         <button
@@ -1810,13 +2292,13 @@ export function MonitorView({
                           <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                       </div>
-                      <pre className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-mono text-slate-700 dark:text-slate-300 max-h-64 overflow-y-auto whitespace-pre-wrap">
+                      <pre className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs font-mono text-zinc-700 dark:text-zinc-300 max-h-64 overflow-y-auto whitespace-pre-wrap">
                         {browserPage.textContent || 'No readable text extracted.'}
                       </pre>
                     </div>
                   </div>
                 ) : (
-                  <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+                  <div className="py-10 text-center text-xs text-zinc-500 dark:text-zinc-400">
                     Enter any public URL above to inspect its live headings, links, and structured content.
                   </div>
                 )}
@@ -1824,21 +2306,21 @@ export function MonitorView({
             </div>
 
             {/* Right: Real Local OS Companion Bridge */}
-            <div className="lg:col-span-5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-              <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+            <div className="lg:col-span-5 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+              <div className="px-4 py-3.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
                 <div>
-                  <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                  <h2 className="font-display text-sm font-bold text-zinc-900 dark:text-zinc-100">
                     Local OS Companion Bridge
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
                     Run real shell commands in your local workspace via loopback bridge.
                   </p>
                 </div>
                 <span
-                  className={`px-2 py-0.5 text-[11px] font-mono rounded ${
+                  className={`px-2 py-0.5 text-xs font-mono rounded ${
                     bridgeHealth?.ok
                       ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                      : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400'
                   }`}
                 >
                   {bridgeHealth?.ok ? 'Online' : 'Not Connected'}
@@ -1850,7 +2332,7 @@ export function MonitorView({
                   <div>
                     <label
                       htmlFor="bridge-url-input"
-                      className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
+                      className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1"
                     >
                       Loopback Endpoint
                     </label>
@@ -1859,13 +2341,13 @@ export function MonitorView({
                       type="text"
                       value={bridgeUrl}
                       onChange={(e) => setBridgeUrl(e.target.value)}
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="bridge-token-input"
-                      className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1"
+                      className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1"
                     >
                       Session Token (X-Kova-Token)
                     </label>
@@ -1875,13 +2357,13 @@ export function MonitorView({
                         type="text"
                         value={bridgeToken}
                         onChange={(e) => setBridgeToken(e.target.value)}
-                        className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                        className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
                       />
                       <button
                         type="button"
                         onClick={() => void navigator.clipboard.writeText(bridgeToken)}
                         aria-label="Copy bridge token"
-                        className="p-1.5 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
+                        className="p-1.5 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 border border-zinc-200 dark:border-zinc-700 rounded-lg cursor-pointer"
                       >
                         <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
@@ -1898,7 +2380,7 @@ export function MonitorView({
                       setBridgeDownloaded(true);
                       setTimeout(() => setBridgeDownloaded(false), 2400);
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-[#1D4ED8] dark:hover:bg-[#1E40AF] rounded-lg cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer"
                   >
                     {bridgeDownloaded ? (
                       <Check className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1912,7 +2394,7 @@ export function MonitorView({
                     type="button"
                     disabled={bridgeProbing}
                     onClick={() => void handleProbeBridge()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg cursor-pointer disabled:opacity-50"
                   >
                     <PlugZap className="w-3.5 h-3.5" aria-hidden="true" />
                     {bridgeProbing ? 'Testing…' : 'Test Bridge'}
@@ -1939,11 +2421,11 @@ export function MonitorView({
                     if (!bridgeCommand.trim()) return;
                     setPendingConfirm({ kind: 'bridge_exec', command: bridgeCommand.trim() });
                   }}
-                  className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2"
+                  className="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-2"
                 >
                   <label
                     htmlFor="bridge-cmd-input"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
                   >
                     Execute Local OS Command (requires confirmation)
                   </label>
@@ -1954,12 +2436,12 @@ export function MonitorView({
                       value={bridgeCommand}
                       onChange={(e) => setBridgeCommand(e.target.value)}
                       placeholder="e.g. git status || npm test"
-                      className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
                     />
                     <button
                       type="submit"
                       disabled={!bridgeCommand.trim() || !bridgeHealth?.ok}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg cursor-pointer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg cursor-pointer"
                     >
                       <Terminal className="w-3.5 h-3.5" aria-hidden="true" />
                       Run
@@ -1968,7 +2450,7 @@ export function MonitorView({
                 </form>
 
                 {bridgeResult && (
-                  <pre className="p-3 rounded-lg bg-[#0B0F19] text-slate-100 font-mono text-[11px] max-h-48 overflow-y-auto whitespace-pre-wrap">
+                  <pre className="p-3 rounded-lg bg-[#111114] text-zinc-100 font-mono text-xs max-h-48 overflow-y-auto whitespace-pre-wrap">
                     {`[exit ${bridgeResult.exitCode}] ${bridgeResult.cwd || ''}\n${bridgeResult.stdout}${bridgeResult.stderr ? `\nSTDERR:\n${bridgeResult.stderr}` : ''}`}
                   </pre>
                 )}
@@ -1999,13 +2481,13 @@ export function MonitorView({
               </div>
             )}
 
-            <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+            <div className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                  <h2 className="font-display text-sm font-bold text-zinc-900 dark:text-zinc-100">
                     Local Device Folder Search
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                     Grant read-only access to a folder on your laptop or phone to locate subfolders and preview files directly in your browser.
                   </p>
                 </div>
@@ -2031,11 +2513,11 @@ export function MonitorView({
               </div>
 
               {folderRootName && (
-                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
                     <div className="relative flex-1">
                       <Search
-                        className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"
+                        className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2"
                         aria-hidden="true"
                       />
                       <input
@@ -2043,7 +2525,7 @@ export function MonitorView({
                         value={folderSearchQuery}
                         onChange={(e) => setFolderSearchQuery(e.target.value)}
                         placeholder="Search folders or files (e.g. package.json)..."
-                        className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30 focus:border-[#1D4ED8]"
+                        className="w-full pl-9 pr-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30 focus:border-[#1D4ED8]"
                       />
                     </div>
 
@@ -2060,22 +2542,22 @@ export function MonitorView({
                           : `Review the structure of my local folder "${folderRootName}" and summarize what projects or key files are inside.`;
                         onSendToWorkspace(prompt, brief);
                       }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-zinc-800 dark:text-zinc-100 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       Ask Kova About Matches
                       <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   </div>
 
-                  <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                  <div className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
                     Root: {folderRootName} · {indexedEntries.length.toLocaleString('en-US')} indexed items ·{' '}
                     {folderMatches.length} shown
                   </div>
 
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                    <div className="lg:col-span-7 border border-slate-200 dark:border-slate-800 rounded-lg divide-y divide-slate-100 dark:divide-slate-800/80 max-h-[380px] overflow-y-auto">
+                    <div className="lg:col-span-7 border border-zinc-200 dark:border-zinc-800 rounded-lg divide-y divide-zinc-100 dark:divide-zinc-800/80 max-h-[380px] overflow-y-auto">
                       {folderMatches.length === 0 ? (
-                        <div className="px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                        <div className="px-4 py-8 text-center text-xs text-zinc-500 dark:text-zinc-400">
                           No folders or files matched &ldquo;{folderSearchQuery}&rdquo; inside {folderRootName}.
                         </div>
                       ) : (
@@ -2090,7 +2572,7 @@ export function MonitorView({
                                 setFolderSearchQuery(entry.name);
                               }
                             }}
-                            className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+                            className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors cursor-pointer"
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               {entry.kind === 'folder' ? (
@@ -2100,20 +2582,20 @@ export function MonitorView({
                                 />
                               ) : (
                                 <FileText
-                                  className="w-4 h-4 text-slate-400 shrink-0"
+                                  className="w-4 h-4 text-zinc-400 shrink-0"
                                   aria-hidden="true"
                                 />
                               )}
                               <div className="min-w-0">
-                                <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                                <div className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 truncate">
                                   {entry.name}
                                 </div>
-                                <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                                <div className="text-xs font-mono text-zinc-500 dark:text-zinc-400 truncate">
                                   {entry.relativePath}
                                 </div>
                               </div>
                             </div>
-                            <span className="text-[11px] font-mono text-slate-400 whitespace-nowrap shrink-0">
+                            <span className="text-xs font-mono text-zinc-400 whitespace-nowrap shrink-0">
                               {entry.kind === 'folder'
                                 ? `${entry.childCount ?? 0} files`
                                 : formatBytes(entry.sizeBytes)}
@@ -2123,28 +2605,28 @@ export function MonitorView({
                       )}
                     </div>
 
-                    <div className="lg:col-span-5 border border-slate-200 dark:border-slate-800 rounded-lg bg-slate-50 dark:bg-slate-900/60 p-3.5 max-h-[380px] overflow-y-auto">
+                    <div className="lg:col-span-5 border border-zinc-200 dark:border-zinc-800 rounded-lg bg-zinc-50 dark:bg-zinc-900/60 p-3.5 max-h-[380px] overflow-y-auto">
                       {previewFile ? (
                         <div className="space-y-2">
-                          <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
-                            <span className="text-xs font-mono font-semibold text-slate-800 dark:text-slate-200 truncate">
+                          <div className="flex items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-2">
+                            <span className="text-xs font-mono font-semibold text-zinc-800 dark:text-zinc-200 truncate">
                               {previewFile.path}
                             </span>
-                            <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                            <span className="text-xs font-mono text-zinc-400 shrink-0">
                               {formatBytes(previewFile.sizeBytes)}
                             </span>
                           </div>
-                          <pre className="text-[11px] font-mono text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words leading-relaxed">
+                          <pre className="text-xs font-mono text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap break-words leading-relaxed">
                             {previewFile.content}
                           </pre>
                         </div>
                       ) : (
                         <div className="h-full flex flex-col items-center justify-center text-center py-10 px-4 space-y-1.5">
-                          <FileText className="w-5 h-5 text-slate-400" aria-hidden="true" />
-                          <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                          <FileText className="w-5 h-5 text-zinc-400" aria-hidden="true" />
+                          <p className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
                             Select any file to preview its contents
                           </p>
-                          <p className="text-[11px] text-slate-400">
+                          <p className="text-xs text-zinc-400">
                             Click a folder row to filter down to its files.
                           </p>
                         </div>

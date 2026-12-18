@@ -779,17 +779,17 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
   const isActive = phase === 'connecting' || phase === 'waiting_peer' || phase === 'live';
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 flex flex-col">
       <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
 
       {/* Minimal Top Bar */}
-      <header className="h-14 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] px-4 sm:px-6 flex items-center justify-between gap-4">
+      <header className="h-14 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] px-4 sm:px-6 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-7 h-7 rounded-lg bg-[#1D4ED8] text-white flex items-center justify-center text-xs font-bold shrink-0">
             K
           </div>
           <div className="min-w-0">
-            <span className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100 truncate block">
+            <span className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100 truncate block">
               {room ? room.productName : 'Agent Kova Voice Room'}
             </span>
           </div>
@@ -801,7 +801,7 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
               href={room.bookingLink}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap"
             >
               <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
               Book Meeting
@@ -812,7 +812,7 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
             type="button"
             onClick={() => setDarkMode((v) => !v)}
             aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="p-2 rounded-lg text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
           >
             {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
@@ -822,16 +822,16 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
       {/* Main Call Container */}
       <main className="flex-1 flex items-center justify-center p-4 sm:p-8">
         {loadingRoom ? (
-          <div className="flex items-center gap-2.5 text-sm text-slate-600 dark:text-slate-400">
+          <div className="flex items-center gap-2.5 text-sm text-zinc-600 dark:text-zinc-400">
             <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
             Loading secure browser voice room…
           </div>
         ) : roomError || !room ? (
-          <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-6 space-y-4 text-center">
-            <h1 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+          <div className="w-full max-w-md rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-6 space-y-4 text-center">
+            <h1 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
               Voice Call Room Unavailable
             </h1>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+            <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
               {roomError || 'This call link could not be found or has expired.'}
             </p>
             <a
@@ -843,11 +843,11 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
             </a>
           </div>
         ) : (
-          <div className="w-full max-w-2xl rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] overflow-hidden">
+          <div className="w-full max-w-2xl rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] overflow-hidden">
             {/* Header Details */}
-            <div className="p-5 sm:p-6 border-b border-slate-200 dark:border-slate-800 space-y-2">
+            <div className="p-5 sm:p-6 border-b border-zinc-200 dark:border-zinc-800 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                <div className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
                   Direct Browser Voice Room · Free WebRTC Audio
                 </div>
                 {phase === 'live' && (
@@ -857,12 +857,12 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
                   </div>
                 )}
               </div>
-              <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              <h1 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
                 {room.companyName
                   ? `${room.productName} × ${room.companyName}`
                   : `Talk with ${room.productName}`}
               </h1>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
                 No phone charges or downloads required. Choose whether to speak immediately with our live AI executive or connect peer-to-peer with{' '}
                 {room.sellerName || 'a human sales representative'}.
               </p>
@@ -884,14 +884,14 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
                   className={`text-left p-4 rounded-xl border transition-colors cursor-pointer disabled:opacity-60 ${
                     mode === 'ai_agent'
                       ? 'border-[#1D4ED8] bg-[#1D4ED8]/5 dark:bg-[#3B82F6]/10'
-                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                      : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
                   }`}
                 >
-                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                     <Headphones className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
                     Talk to AI Executive
                   </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1 leading-relaxed">
                     Instant 24/7 voice briefing, Q&amp;A, and pricing overview in your browser.
                   </p>
                 </button>
@@ -905,14 +905,14 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
                   className={`text-left p-4 rounded-xl border transition-colors cursor-pointer disabled:opacity-60 ${
                     mode === 'human_webrtc'
                       ? 'border-[#1D4ED8] bg-[#1D4ED8]/5 dark:bg-[#3B82F6]/10'
-                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                      : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
                   }`}
                 >
-                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                     <UserCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                     Direct Call with Human Rep
                   </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1 leading-relaxed">
                     Encrypted peer-to-peer WebRTC audio directly with {room.sellerName || 'our team'}.
                   </p>
                 </button>
@@ -950,7 +950,7 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
                         className={`inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white rounded-lg transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
                           isRecordingTurn
                             ? 'bg-red-600 hover:bg-red-700'
-                            : 'bg-emerald-600 hover:bg-emerald-700'
+                            : 'bg-[#1D4ED8] hover:bg-[#1E40AF]'
                         }`}
                       >
                         {sendingTurn ? (
@@ -977,7 +977,7 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
                         className={`inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
                           isMuted
                             ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200'
-                            : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                            : 'border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                         }`}
                       >
                         {isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -994,7 +994,7 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
                       End Call
                     </button>
 
-                    <span className="text-xs text-slate-500 dark:text-slate-400 inline-flex items-center gap-1.5">
+                    <span className="text-xs text-zinc-500 dark:text-zinc-400 inline-flex items-center gap-1.5">
                       {phase === 'connecting' && (
                         <>
                           <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -1019,9 +1019,9 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
               </div>
 
               {/* Live Transcript / Activity Feed */}
-              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F19] p-4 space-y-2.5 min-h-[160px] max-h-72 overflow-y-auto">
+              <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#111114] p-4 space-y-2.5 min-h-[160px] max-h-72 overflow-y-auto">
                 {captions.length === 0 ? (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
                     {mode === 'ai_agent'
                       ? 'Live captions will appear here as soon as you start the call.'
                       : 'Click "Join Direct WebRTC Audio" to connect directly with the representative in this room.'}
@@ -1035,7 +1035,7 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
                             ? 'text-[#1D4ED8] dark:text-[#60A5FA]'
                             : item.speaker === 'prospect'
                               ? 'text-emerald-700 dark:text-emerald-400'
-                              : 'text-slate-500 dark:text-slate-400'
+                              : 'text-zinc-500 dark:text-zinc-400'
                         }`}
                       >
                         {item.speaker === 'agent'
@@ -1044,7 +1044,7 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
                             ? 'You:'
                             : 'Status:'}
                       </span>
-                      <span className="text-slate-800 dark:text-slate-200">{item.text}</span>
+                      <span className="text-zinc-800 dark:text-zinc-200">{item.text}</span>
                     </div>
                   ))
                 )}
@@ -1059,7 +1059,7 @@ export function PublicVoiceCallRoom({ roomId }: { roomId: string }) {
                     value={textInput}
                     onChange={(e) => setTextInput(e.target.value)}
                     placeholder="Or type a question if you prefer not to use your microphone…"
-                    className="flex-1 min-w-0 px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                    className="flex-1 min-w-0 px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                   />
                   <button
                     type="submit"

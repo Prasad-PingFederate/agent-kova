@@ -353,33 +353,33 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
   return (
     <div className="space-y-4 max-w-5xl">
       {/* Daily Growth Execution Strip */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1 min-w-0">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
             {profile.brandName} · Daily Sales Growth Engine · {store.sprint.dateKey}
           </h2>
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-600 dark:text-zinc-400 font-mono tabular-nums">
             <span>
               Niche:{' '}
-              <strong className="text-slate-900 dark:text-slate-100 font-sans">
+              <strong className="text-zinc-900 dark:text-zinc-100 font-sans">
                 {profile.niche.length > 42 ? `${profile.niche.slice(0, 42).trim()}…` : profile.niche}
               </strong>
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              Cap: <strong className="text-slate-900 dark:text-slate-100">{formatCurrencyPrice(profile.maxPrice, profile.currency)}</strong>
+              Cap: <strong className="text-zinc-900 dark:text-zinc-100">{formatCurrencyPrice(profile.maxPrice, profile.currency)}</strong>
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              WhatsApp: <strong className="text-slate-900 dark:text-slate-100">{store.sprint.whatsappBlastsSent}/5</strong>
+              WhatsApp: <strong className="text-zinc-900 dark:text-zinc-100">{store.sprint.whatsappBlastsSent}/5</strong>
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              Telegram: <strong className="text-slate-900 dark:text-slate-100">{store.sprint.telegramPostsSent}/5</strong>
+              Telegram: <strong className="text-zinc-900 dark:text-zinc-100">{store.sprint.telegramPostsSent}/5</strong>
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              Reels: <strong className="text-slate-900 dark:text-slate-100">{store.sprint.reelsScripted}/1</strong>
+              Reels: <strong className="text-zinc-900 dark:text-zinc-100">{store.sprint.reelsScripted}/1</strong>
             </span>
           </div>
         </div>
@@ -403,7 +403,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
       <div
         role="tablist"
         aria-label="Growth and daily automation modules"
-        className="flex items-center gap-1 pb-2.5 border-b border-slate-200 dark:border-slate-800 overflow-x-auto"
+        className="flex items-center gap-1 pb-2.5 border-b border-zinc-200 dark:border-zinc-800 overflow-x-auto"
       >
         {subTabs.map((t) => {
           const active = subTab === t.id;
@@ -416,8 +416,8 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
               onClick={() => setSubTab(t.id)}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 active
-                  ? 'bg-slate-900 dark:bg-blue-600 text-white'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white'
+                  : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
               }`}
             >
               {t.icon}
@@ -449,9 +449,9 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
       {subTab === 'audit' && (
         <div className="space-y-4">
           {/* Site & Associate Config */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 grid grid-cols-1 md:grid-cols-4 gap-3">
+          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 grid grid-cols-1 md:grid-cols-4 gap-3">
             <div>
-              <label htmlFor="bb-site-url" className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+              <label htmlFor="bb-site-url" className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
                 Website URL
               </label>
               <input
@@ -464,11 +464,11 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                     config: { ...prev.config, siteUrl: e.target.value },
                   }))
                 }
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
               />
             </div>
             <div>
-              <label htmlFor="bb-amazon-tag" className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+              <label htmlFor="bb-amazon-tag" className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
                 Amazon Associates Tag
               </label>
               <input
@@ -481,11 +481,11 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                     config: { ...prev.config, amazonTag: e.target.value },
                   }))
                 }
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
               />
             </div>
             <div>
-              <label htmlFor="bb-wa-group" className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+              <label htmlFor="bb-wa-group" className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
                 WhatsApp Group URL
               </label>
               <input
@@ -498,11 +498,11 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                     config: { ...prev.config, whatsappGroupUrl: e.target.value },
                   }))
                 }
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
               />
             </div>
             <div>
-              <label htmlFor="bb-tg-channel" className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+              <label htmlFor="bb-tg-channel" className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1">
                 Telegram Channel URL
               </label>
               <input
@@ -515,7 +515,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                     config: { ...prev.config, telegramChannelUrl: e.target.value },
                   }))
                 }
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
               />
             </div>
           </div>
@@ -528,13 +528,13 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
 
           {/* Live Audit Results */}
           {store.lastAudit ? (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] divide-y divide-zinc-100 dark:divide-zinc-800">
               <div className="p-4 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                     Live Conversion Report · {store.lastAudit.url}
                   </h3>
-                  <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                  <p className="text-xs font-mono text-zinc-500 dark:text-zinc-400 tabular-nums">
                     HTTP {store.lastAudit.httpStatus} · {store.lastAudit.trackedLinkCount}/{store.lastAudit.amazonLinkCount} tracked Amazon links · {store.lastAudit.sub999PriceCount} sub-₹999 deals detected
                   </p>
                 </div>
@@ -548,7 +548,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                       sprint: { ...prev.sprint, amazonTagTested: true },
                     }))
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 whitespace-nowrap"
                 >
                   <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                   {store.sprint.amazonTagTested ? 'Tag Tested on Amazon' : 'Verify Tag Click on Amazon'}
@@ -571,12 +571,12 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                           aria-hidden="true"
                         />
                       )}
-                      <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                         {chk.label}
                       </span>
-                      <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                      <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
                       <span
-                        className={`font-mono text-[11px] font-semibold uppercase ${
+                        className={`font-mono text-xs font-semibold uppercase ${
                           chk.severity === 'critical'
                             ? 'text-red-600 dark:text-red-400'
                             : chk.severity === 'warning'
@@ -587,10 +587,10 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                         {chk.severity}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-700 dark:text-slate-300">
+                    <p className="text-xs text-zinc-700 dark:text-zinc-300">
                       Observed: {chk.observed}
                     </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
                       Fix: {chk.recommendation}
                     </p>
                   </div>
@@ -598,12 +598,12 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
               ))}
             </div>
           ) : (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-5 flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-1">
-                <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                   Audit {store.config.siteUrl} Live Right Now
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
                   Checks your live HTML for the truncated meta description, empty homepage deal grid, hero pricing over ₹1,499, and Amazon Associates tag tracking.
                 </p>
               </div>
@@ -611,7 +611,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                 type="button"
                 disabled={auditing}
                 onClick={() => void handleRunLiveAudit()}
-                className="px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-blue-600 hover:opacity-90 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                className="px-3.5 py-2 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
               >
                 Scan Live Site
               </button>
@@ -620,13 +620,13 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
 
           {/* Copy-Paste Fix Kit for bharatbazaro.com */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-2.5">
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                     Fix 1: Ready-to-Paste SEO &lt;head&gt; Tags
                   </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
                     Replaces missing or truncated meta description on {store.config.siteUrl || profile.siteUrl || 'your website'}
                   </p>
                 </div>
@@ -639,7 +639,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                       sprint: { ...prev.sprint, siteFixesCopied: true },
                     }));
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 whitespace-nowrap cursor-pointer"
                 >
                   {copiedKey === 'seo_head' ? (
                     <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
@@ -649,18 +649,18 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                   {copiedKey === 'seo_head' ? 'Copied' : 'Copy HTML'}
                 </button>
               </div>
-              <pre className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3 text-[11px] font-mono text-slate-700 dark:text-slate-300 whitespace-pre-wrap overflow-x-auto max-h-56">
+              <pre className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 p-3 text-xs font-mono text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap overflow-x-auto max-h-56">
                 {seoHeadSnippet}
               </pre>
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-2.5">
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                     Fix 2: High-Converting Homepage Offer Grid HTML
                   </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
                     Populates your homepage with {Math.min(6, store.deals.length)} ready-to-buy offers under {formatCurrencyPrice(profile.maxPrice, profile.currency)}
                   </p>
                 </div>
@@ -673,7 +673,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                       sprint: { ...prev.sprint, siteFixesCopied: true },
                     }));
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 whitespace-nowrap cursor-pointer"
                 >
                   {copiedKey === 'html_cards' ? (
                     <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
@@ -683,7 +683,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                   {copiedKey === 'html_cards' ? 'Copied' : 'Copy Grid'}
                 </button>
               </div>
-              <pre className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3 text-[11px] font-mono text-slate-700 dark:text-slate-300 whitespace-pre-wrap overflow-x-auto max-h-56">
+              <pre className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 p-3 text-xs font-mono text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap overflow-x-auto max-h-56">
                 {homepageCardsHtml}
               </pre>
             </div>
@@ -698,9 +698,9 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
             {/* Add Amazon.in Deal Form */}
             <form
               onSubmit={handleAddManualDeal}
-              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3"
+              className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 space-y-3"
             >
-              <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+              <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                 Add Sub-₹999 Amazon.in Deal (Auto-Tracks with tag={store.config.amazonTag})
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -710,7 +710,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                   value={dealTitle}
                   onChange={(e) => setDealTitle(e.target.value)}
                   placeholder="Product title (e.g. Portronics 20W Type-C Charger)"
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100"
                 />
                 <input
                   type="text"
@@ -718,7 +718,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                   value={dealUrlOrAsin}
                   onChange={(e) => setDealUrlOrAsin(e.target.value)}
                   placeholder="Paste Amazon.in URL or ASIN (e.g. B09G9BL5CP)"
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
                 />
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -729,7 +729,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                   onChange={(e) => setDealPrice(e.target.value)}
                   min={49}
                   placeholder="Deal ₹"
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono tabular-nums text-slate-900 dark:text-slate-100"
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono tabular-nums text-zinc-900 dark:text-zinc-100"
                 />
                 <input
                   type="number"
@@ -738,13 +738,13 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                   onChange={(e) => setDealMrp(e.target.value)}
                   min={99}
                   placeholder="MRP ₹"
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono tabular-nums text-slate-900 dark:text-slate-100"
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono tabular-nums text-zinc-900 dark:text-zinc-100"
                 />
                 <select
                   aria-label="Deal category"
                   value={dealCategory}
                   onChange={(e) => setDealCategory(e.target.value as ImpulseCategory)}
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-900 dark:text-zinc-100"
                 >
                   {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
                     <option key={k} value={k}>
@@ -764,12 +764,12 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
             </form>
 
             {/* Live AI Deal Discovery Box */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-2.5 flex flex-col justify-between">
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 space-y-2.5 flex flex-col justify-between">
               <div className="space-y-1">
-                <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                   Find Live Sub-₹999 Amazon Deals
                 </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
                   Uses Google Search to pull 5 current high-converting Indian impulse products with your Associate tag attached.
                 </p>
               </div>
@@ -778,7 +778,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                   aria-label="Live discovery category"
                   value={findCategory}
                   onChange={(e) => setFindCategory(e.target.value as ImpulseCategory)}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                  className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-900 dark:text-zinc-100"
                 >
                   {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
                     <option key={k} value={k}>
@@ -790,7 +790,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                   type="button"
                   disabled={findingDeals}
                   onClick={() => void handleFindLiveImpulseDeals()}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 dark:bg-blue-600 hover:opacity-90 disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
                 >
                   {findingDeals ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -804,7 +804,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
           </div>
 
           {/* Tracked Deals Queue with 1-Click WhatsApp & Telegram Distribution */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] divide-y divide-slate-100 dark:divide-slate-800">
+          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] divide-y divide-zinc-100 dark:divide-zinc-800">
             {store.deals.map((deal) => {
               const waText = generateWhatsAppDealBlast(deal, store.config);
               const waHref = buildWhatsAppDeepLink('', waText);
@@ -814,27 +814,27 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                 <div key={deal.id} className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                         {deal.title}
                       </span>
                       <span className="font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
                         {formatCurrencyPrice(deal.priceInr, profile.currency)}
                       </span>
                       {deal.mrpInr > deal.priceInr && (
-                        <span className="font-mono tabular-nums text-[11px] text-slate-400 line-through">
+                        <span className="font-mono tabular-nums text-xs text-zinc-400 line-through">
                           {formatCurrencyPrice(deal.mrpInr, profile.currency)}
                         </span>
                       )}
                       {deal.discountPct > 0 && (
-                        <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                        <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">
                           · {deal.discountPct}% off
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    <div className="text-xs text-zinc-500 dark:text-zinc-400">
                       {CATEGORY_LABELS[deal.category]} · {deal.hookNote}
                     </div>
-                    <div className="text-[11px] font-mono text-blue-700 dark:text-blue-400 truncate max-w-2xl">
+                    <div className="text-xs font-mono text-blue-700 dark:text-blue-400 truncate max-w-2xl">
                       {deal.trackedUrl}
                     </div>
                   </div>
@@ -845,7 +845,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={incrementWhatsAppCount}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold whitespace-nowrap"
                     >
                       <Send className="w-3 h-3" aria-hidden="true" />
                       WhatsApp
@@ -856,7 +856,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                         void copyText(`wa_${deal.id}`, waText);
                         incrementWhatsAppCount();
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 whitespace-nowrap cursor-pointer"
                     >
                       {copiedKey === `wa_${deal.id}` ? (
                         <Check className="w-3 h-3 text-emerald-600" aria-hidden="true" />
@@ -870,7 +870,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={incrementTelegramCount}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 whitespace-nowrap"
                     >
                       <ExternalLink className="w-3 h-3" aria-hidden="true" />
                       Telegram
@@ -879,7 +879,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                       type="button"
                       onClick={() => handleDeleteDeal(deal.id)}
                       aria-label={`Remove ${deal.title}`}
-                      className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                      className="p-1.5 text-zinc-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -893,13 +893,13 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
 
       {/* TAB 3: Daily 15-Second Instagram Reel / YouTube Short Script */}
       {subTab === 'reels' && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3">
+        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                 15-Second Reel / YouTube Short Script (Built from Your Top 3 Sub-₹999 Deals)
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 Record a 15-second screen capture of Amazon prices on your phone, read these 3 lines, and point viewers to {store.config.siteUrl}.
               </p>
             </div>
@@ -922,7 +922,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
               {copiedKey === 'reel_script' ? 'Script Copied' : 'Copy Reel Script'}
             </button>
           </div>
-          <pre className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-4 text-xs font-mono text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">
+          <pre className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 p-4 text-xs font-mono text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap leading-relaxed">
             {shortVideoScript}
           </pre>
         </div>
@@ -931,26 +931,26 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
       {/* TAB 4: Mid-Size Indian D2C Brand Pitch Pack */}
       {subTab === 'd2c' && (
         <div className="space-y-4">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-0.5">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                 Mid-Size Indian D2C Brands (High Reply Rate for Sub-₹999 Buyer Guides)
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 Unlike global portals (e.g. Anker SOLIX), these 8 Indian brands reply to emerging deal sites when offered free featured placement.
               </p>
             </div>
             <button
               type="button"
               onClick={() => handleImportTargets(INDIAN_D2C_IMPULSE_BRANDS)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               Import All {INDIAN_D2C_IMPULSE_BRANDS.length} Brands to CRM
             </button>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] divide-y divide-slate-100 dark:divide-slate-800">
+          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] divide-y divide-zinc-100 dark:divide-zinc-800">
             {INDIAN_D2C_IMPULSE_BRANDS.map((brand) => {
               const host = new URL(brand.websiteUrl).hostname.toLowerCase().replace(/^www\./, '');
               const alreadyInCrm = importedDomains.has(host);
@@ -958,20 +958,20 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                 <div key={brand.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                         {brand.companyName}
                       </span>
-                      <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-                      <span className="font-mono text-slate-500 dark:text-slate-400">
+                      <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
+                      <span className="font-mono text-zinc-500 dark:text-zinc-400">
                         {brand.typicalPriceBand}
                       </span>
-                      <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-                      <span className="text-slate-500 dark:text-slate-400">{brand.location}</span>
+                      <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
+                      <span className="text-zinc-500 dark:text-zinc-400">{brand.location}</span>
                     </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-300">
+                    <p className="text-xs text-zinc-600 dark:text-zinc-300">
                       Hero focus: {brand.heroCategory}
                     </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
                       {brand.pitchHook}
                     </p>
                   </div>
@@ -981,7 +981,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                       href={brand.websiteUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                      className="px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 whitespace-nowrap"
                     >
                       Site
                     </a>
@@ -989,7 +989,7 @@ export const BharatBazaroGrowthPanel: React.FC<BharatBazaroGrowthPanelProps> = (
                       type="button"
                       disabled={alreadyInCrm}
                       onClick={() => handleImportTargets([brand])}
-                      className="px-3 py-1.5 rounded-lg bg-[#1D4ED8] hover:bg-blue-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-500 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                      className="px-3 py-1.5 rounded-lg bg-[#1D4ED8] hover:bg-blue-700 disabled:bg-zinc-200 dark:disabled:bg-zinc-800 disabled:text-zinc-500 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
                     >
                       {alreadyInCrm ? 'In CRM' : 'Add & Draft Pitch'}
                     </button>

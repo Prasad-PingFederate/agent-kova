@@ -70,7 +70,7 @@ export function SalesOfferPanel({
               updateField('productUrl', e.target.value);
             }}
             placeholder="https://yourproduct.com"
-            className="flex-1 min-w-0 px-3 py-2 text-sm font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+            className="flex-1 min-w-0 px-3 py-2 text-sm font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
           />
           <button
             type="submit"
@@ -88,12 +88,12 @@ export function SalesOfferPanel({
       </form>
 
       {/* Editable Offer Profile Fields */}
-      <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-4">
+      <div className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <label
               htmlFor="sales-offer-name"
-              className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+              className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
             >
               Product / Company Name
             </label>
@@ -103,14 +103,14 @@ export function SalesOfferPanel({
               value={offer.productName}
               onChange={(e) => updateField('productName', e.target.value)}
               placeholder="e.g. Acme Cloud Analytics"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
             />
           </div>
 
           <div className="space-y-1.5">
             <label
               htmlFor="sales-offer-price"
-              className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+              className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
             >
               Price Range / Offer Model
             </label>
@@ -120,7 +120,7 @@ export function SalesOfferPanel({
               value={offer.pricePoint}
               onChange={(e) => updateField('pricePoint', e.target.value)}
               placeholder="e.g. $99–$499/mo or Custom Enterprise"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
             />
           </div>
         </div>
@@ -128,7 +128,7 @@ export function SalesOfferPanel({
         <div className="space-y-1.5">
           <label
             htmlFor="sales-offer-value"
-            className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+            className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
           >
             How Your Product Helps Customers (Value Proposition)
           </label>
@@ -138,7 +138,7 @@ export function SalesOfferPanel({
             value={offer.valueProposition}
             onChange={(e) => updateField('valueProposition', e.target.value)}
             placeholder="Explain the exact business problem you solve, measurable ROI, and why prospects should buy from your site."
-            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+            className="w-full px-3 py-2 text-sm rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
           />
         </div>
 
@@ -146,7 +146,7 @@ export function SalesOfferPanel({
           <div className="space-y-1.5">
             <label
               htmlFor="sales-offer-icp"
-              className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+              className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
             >
               Ideal Buyer / Target Businesses (ICP)
             </label>
@@ -156,14 +156,14 @@ export function SalesOfferPanel({
               value={offer.targetIcp}
               onChange={(e) => updateField('targetIcp', e.target.value)}
               placeholder="e.g. D2C Shopify brands & SaaS teams (10–200 staff)"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
             />
           </div>
 
           <div className="space-y-1.5">
             <label
               htmlFor="sales-offer-geo"
-              className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+              className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
             >
               Target Geography
             </label>
@@ -173,7 +173,7 @@ export function SalesOfferPanel({
               value={offer.geography}
               onChange={(e) => updateField('geography', e.target.value)}
               placeholder="e.g. Global, US, India, UK"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
             />
           </div>
         </div>
@@ -182,7 +182,7 @@ export function SalesOfferPanel({
           <div className="space-y-1.5">
             <label
               htmlFor="sales-sender-name"
-              className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+              className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
             >
               Your Name
             </label>
@@ -192,14 +192,14 @@ export function SalesOfferPanel({
               value={offer.senderName}
               onChange={(e) => updateField('senderName', e.target.value)}
               placeholder="e.g. Alex Rivera"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
             />
           </div>
 
           <div className="space-y-1.5">
             <label
               htmlFor="sales-sender-role"
-              className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+              className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
             >
               Your Role
             </label>
@@ -209,14 +209,14 @@ export function SalesOfferPanel({
               value={offer.senderRole}
               onChange={(e) => updateField('senderRole', e.target.value)}
               placeholder="e.g. Growth Lead"
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
             />
           </div>
 
           <div className="space-y-1.5">
             <label
               htmlFor="sales-booking-link"
-              className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+              className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
             >
               Checkout / Demo / Booking Link
             </label>
@@ -226,13 +226,13 @@ export function SalesOfferPanel({
               value={offer.bookingLink}
               onChange={(e) => updateField('bookingLink', e.target.value)}
               placeholder="https://yourproduct.com/demo"
-              className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+              className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
             />
           </div>
         </div>
 
         <div className="pt-2 flex items-center justify-between gap-3">
-          <span className="text-xs text-slate-500 dark:text-slate-400">
+          <span className="text-xs text-zinc-500 dark:text-zinc-400">
             Saved automatically to your workspace and used for all pitches and replies.
           </span>
           <button
@@ -241,7 +241,7 @@ export function SalesOfferPanel({
               setSavedNotice(true);
               setTimeout(() => setSavedNotice(false), 2000);
             }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-[#1D4ED8] hover:bg-slate-800 dark:hover:bg-[#1E40AF] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-zinc-900 dark:bg-[#1D4ED8] hover:bg-zinc-800 dark:hover:bg-[#1E40AF] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" aria-hidden="true" />
             {savedNotice ? 'Profile Saved' : 'Save Offer Profile'}

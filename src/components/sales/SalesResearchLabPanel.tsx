@@ -615,7 +615,7 @@ export function SalesResearchLabPanel({
               <button
                 type="button"
                 onClick={handleSyncFromMyProduct}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded-lg cursor-pointer whitespace-nowrap"
               >
                 <Target className="w-3.5 h-3.5" aria-hidden="true" />
                 Sync from My Product
@@ -644,7 +644,7 @@ export function SalesResearchLabPanel({
 
         {/* Preset Strategy Selectors */}
         <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+          <div className="inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
             <span>Market Templates</span>
             <DetailHint
               title="Quick-Start Market Templates"
@@ -672,7 +672,7 @@ export function SalesResearchLabPanel({
                       setGeography(preset.geography);
                       setTargetCount(preset.targetCount);
                     }}
-                    className="flex-1 min-w-0 text-left font-semibold truncate cursor-pointer"
+                    className="flex-1 min-w-0 text-left font-semibold leading-snug cursor-pointer"
                   >
                     {preset.label}
                   </button>
@@ -686,7 +686,7 @@ export function SalesResearchLabPanel({
         {/* Research Parameters */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Your Product / Brand Name
             </span>
             <input
@@ -694,11 +694,11 @@ export function SalesResearchLabPanel({
               value={platformName}
               onChange={(e) => setPlatformName(e.target.value)}
               placeholder="e.g. CloudPulse HR"
-              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Your Website URL
             </span>
             <input
@@ -706,11 +706,11 @@ export function SalesResearchLabPanel({
               value={platformUrl}
               onChange={(e) => setPlatformUrl(e.target.value)}
               placeholder="https://yourwebsite.com"
-              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Target Geography
             </span>
             <input
@@ -718,17 +718,17 @@ export function SalesResearchLabPanel({
               value={geography}
               onChange={(e) => setGeography(e.target.value)}
               placeholder="e.g. United States, UK, Global, India"
-              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Target Companies to Research
             </span>
             <select
               value={targetCount}
               onChange={(e) => setTargetCount(Number(e.target.value) || 8)}
-              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
             >
               <option value={5}>5 Companies (Fastest)</option>
               <option value={8}>8 Companies (Recommended)</option>
@@ -738,7 +738,7 @@ export function SalesResearchLabPanel({
         </div>
 
         <label className="block space-y-1">
-          <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+          <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
             Target Product &amp; Company Search Brief
           </span>
           <textarea
@@ -749,15 +749,15 @@ export function SalesResearchLabPanel({
               setActivePresetId('custom');
             }}
             placeholder="Describe which product categories or seller brands you want to discover..."
-            className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 leading-relaxed"
+            className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 leading-relaxed"
           />
         </label>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400">
             <span>
               Outbound Mail Channel:{' '}
-              <strong className="text-slate-900 dark:text-slate-100">
+              <strong className="text-zinc-900 dark:text-zinc-100">
                 {serverMailConfigured
                   ? serverMailFromAddress
                     ? `${serverMailFromAddress} · ${serverMailLabel || 'Custom Email'}`
@@ -769,7 +769,7 @@ export function SalesResearchLabPanel({
             </span>
             <span>
               AI Engine:{' '}
-              <strong className="text-slate-900 dark:text-slate-100">
+              <strong className="text-zinc-900 dark:text-zinc-100">
                 {isLocalLlmActive
                   ? `Local (${localEngineDisplay}) + Live Crawler`
                   : 'Cloud Search + Live Crawler'}
@@ -798,20 +798,20 @@ export function SalesResearchLabPanel({
       {report && (
         <>
           {/* Executive Brief & Winning Product Categories */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-4">
+          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-5 space-y-4">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Target className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                     1. Recommended Products &amp; Categories to Target for {report.platformName}
                   </h3>
                 </div>
-                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                <span className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
                   Researched {new Date(report.generatedAt).toLocaleString()} · {(report.durationMs / 1000).toFixed(1)}s
                 </span>
               </div>
-              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
                 {report.executiveSummary}
               </p>
             </div>
@@ -821,26 +821,26 @@ export function SalesResearchLabPanel({
                 {report.productOpportunities.map((opp) => (
                   <div
                     key={opp.id}
-                    className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3.5 space-y-2 flex flex-col justify-between"
+                    className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 p-3.5 space-y-2 flex flex-col justify-between"
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-start justify-between gap-2">
-                        <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                           {opp.categoryName}
                         </div>
-                        <span className="text-[11px] font-mono font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                        <span className="text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
                           {opp.typicalPriceRangeInr}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                      <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
                         {opp.whyItSellsWell}
                       </p>
-                      <div className="text-[11px] text-slate-700 dark:text-slate-300">
+                      <div className="text-xs text-zinc-700 dark:text-zinc-300">
                         <span className="font-semibold">Ideal Sellers:</span> {opp.idealSellerProfile}
                       </div>
                       {opp.exampleProducts.length > 0 && (
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                          <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        <div className="text-xs text-zinc-500 dark:text-zinc-400">
+                          <span className="font-semibold text-zinc-700 dark:text-zinc-300">
                             Top Products:
                           </span>{' '}
                           {opp.exampleProducts.join(' · ')}
@@ -848,7 +848,7 @@ export function SalesResearchLabPanel({
                       )}
                     </div>
                     <div className="pt-1 flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-mono uppercase font-semibold text-slate-500 dark:text-slate-400">
+                      <span className="text-xs font-mono uppercase font-semibold text-zinc-500 dark:text-zinc-400">
                         Conversion:{' '}
                         <span
                           className={
@@ -864,7 +864,7 @@ export function SalesResearchLabPanel({
                         type="button"
                         disabled={runningResearch}
                         onClick={() => void handleRunResearch(opp.searchFocusQuery)}
-                        className="text-[11px] font-semibold text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer"
+                        className="text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer"
                       >
                         Find More Brands in Category →
                       </button>
@@ -876,14 +876,14 @@ export function SalesResearchLabPanel({
           </div>
 
           {/* Target Companies, Ranked Emails & Bulk Outreach */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] overflow-hidden">
-            <div className="p-5 border-b border-slate-200 dark:border-slate-800 space-y-4">
+          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] overflow-hidden">
+            <div className="p-5 border-b border-zinc-200 dark:border-zinc-800 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                     2. Target Companies, Decision-Maker Emails &amp; Outreach Queue
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
                     Every brand below was scored for {report.platformName} fit and crawled for all publicly listed emails, ranked from Partnerships/Marketing down to Support.
                   </p>
                 </div>
@@ -891,7 +891,7 @@ export function SalesResearchLabPanel({
                   <button
                     type="button"
                     onClick={handleExportCsv}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" aria-hidden="true" />
                     Export CSV
@@ -899,7 +899,7 @@ export function SalesResearchLabPanel({
                   <button
                     type="button"
                     onClick={handleImportSelectedToLeads}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     Add Selected to Leads
@@ -908,7 +908,7 @@ export function SalesResearchLabPanel({
                     type="button"
                     disabled={sendingBulk || selectedSendableCompanies.length === 0}
                     onClick={() => void handleBulkSendSelected()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap"
                   >
                     {sendingBulk ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -922,30 +922,30 @@ export function SalesResearchLabPanel({
 
               {/* KPI Summary */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 px-3 py-2">
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Target Brands</div>
-                  <div className="text-base font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 px-3 py-2">
+                  <div className="text-xs text-zinc-500 dark:text-zinc-400">Target Brands</div>
+                  <div className="text-base font-semibold font-mono tabular-nums text-zinc-900 dark:text-zinc-100">
                     {report.totalCompaniesFound}
                   </div>
                 </div>
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 px-3 py-2">
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 px-3 py-2">
+                  <div className="text-xs text-zinc-500 dark:text-zinc-400">
                     Brands With Emails
                   </div>
-                  <div className="text-base font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                  <div className="text-base font-semibold font-mono tabular-nums text-zinc-900 dark:text-zinc-100">
                     {report.companiesWithVerifiedEmails}
                   </div>
                 </div>
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 px-3 py-2">
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 px-3 py-2">
+                  <div className="text-xs text-zinc-500 dark:text-zinc-400">
                     Total Verified Emails
                   </div>
                   <div className="text-base font-semibold font-mono tabular-nums text-[#1D4ED8] dark:text-[#60A5FA]">
                     {report.totalVerifiedEmailsFound}
                   </div>
                 </div>
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 px-3 py-2">
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Sent This Batch</div>
+                <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 px-3 py-2">
+                  <div className="text-xs text-zinc-500 dark:text-zinc-400">Sent This Batch</div>
                   <div className="text-base font-semibold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
                     {sentCountSession}
                   </div>
@@ -954,7 +954,7 @@ export function SalesResearchLabPanel({
 
               {/* Filter & Selection Controls */}
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-lg">
+                <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800/80 p-1 rounded-lg">
                   {(
                     [
                       { id: 'all', label: `All (${report.companies.length})` },
@@ -974,8 +974,8 @@ export function SalesResearchLabPanel({
                       onClick={() => setFilterMode(tab.id)}
                       className={`px-2.5 py-1 rounded-md font-medium cursor-pointer ${
                         filterMode === tab.id
-                          ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                          ? 'bg-white dark:bg-[#18181B] text-zinc-900 dark:text-zinc-100 shadow-xs'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
                       }`}
                     >
                       {tab.label}
@@ -1000,7 +1000,7 @@ export function SalesResearchLabPanel({
                   <button
                     type="button"
                     onClick={() => setSelectedIds({})}
-                    className="font-medium text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                    className="font-medium text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
                   >
                     Clear Selection
                   </button>
@@ -1009,9 +1009,9 @@ export function SalesResearchLabPanel({
             </div>
 
             {/* Company Rows */}
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
               {filteredCompanies.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                <div className="p-8 text-center text-xs text-zinc-500 dark:text-zinc-400">
                   No companies match this filter. Switch back to &ldquo;All&rdquo; or run another niche search.
                 </div>
               ) : (
@@ -1037,11 +1037,11 @@ export function SalesResearchLabPanel({
                               }))
                             }
                             aria-label={`Select ${company.companyName}`}
-                            className="mt-1 rounded border-slate-300 dark:border-slate-600 text-[#1D4ED8] focus:ring-[#1D4ED8] disabled:opacity-40"
+                            className="mt-1 rounded border-zinc-300 dark:border-zinc-600 text-[#1D4ED8] focus:ring-[#1D4ED8] disabled:opacity-40"
                           />
                           <div className="min-w-0 space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                              <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                                 {company.companyName}
                               </span>
                               <a
@@ -1055,38 +1055,38 @@ export function SalesResearchLabPanel({
                                 <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
                               </a>
                               <span
-                                className={`text-[11px] font-mono font-semibold uppercase ${
+                                className={`text-xs font-mono font-semibold uppercase ${
                                   company.fitTier === 'must_target'
                                     ? 'text-emerald-700 dark:text-emerald-400'
                                     : company.fitTier === 'strong_fit'
                                       ? 'text-[#1D4ED8] dark:text-[#60A5FA]'
-                                      : 'text-slate-500 dark:text-slate-400'
+                                      : 'text-zinc-500 dark:text-zinc-400'
                                 }`}
                               >
                                 Fit {company.fitScore}/100 · {company.fitTier.replace('_', ' ')}
                               </span>
                             </div>
 
-                            <div className="text-xs text-slate-600 dark:text-slate-400">
-                              <span className="font-medium text-slate-800 dark:text-slate-200">
+                            <div className="text-xs text-zinc-600 dark:text-zinc-400">
+                              <span className="font-medium text-zinc-800 dark:text-zinc-200">
                                 Hero Products:
                               </span>{' '}
                               {company.heroProducts.join(', ')} ·{' '}
-                              <span className="text-slate-500">{company.marketplacePresence}</span>
+                              <span className="text-zinc-500">{company.marketplacePresence}</span>
                             </div>
 
-                            <div className="text-xs text-slate-600 dark:text-slate-400">
-                              <span className="font-medium text-slate-800 dark:text-slate-200">
+                            <div className="text-xs text-zinc-600 dark:text-zinc-400">
+                              <span className="font-medium text-zinc-800 dark:text-zinc-200">
                                 Why Select:
                               </span>{' '}
                               {company.whyTarget}
                             </div>
 
-                            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                              <UserCheck className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                            <div className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+                              <UserCheck className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
                               <span>
                                 Target Contact Role:{' '}
-                                <strong className="text-slate-700 dark:text-slate-300">
+                                <strong className="text-zinc-700 dark:text-zinc-300">
                                   {company.idealContactRole}
                                 </strong>
                                 {company.crawledPagesCount > 0 &&
@@ -1100,7 +1100,7 @@ export function SalesResearchLabPanel({
                           <button
                             type="button"
                             onClick={() => setExpandedCompanyId(isExpanded ? null : company.id)}
-                            className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-md cursor-pointer"
+                            className="px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-md cursor-pointer"
                           >
                             {isExpanded ? 'Hide Pitch' : 'Edit Pitch'}
                           </button>
@@ -1126,7 +1126,7 @@ export function SalesResearchLabPanel({
 
                       {/* All Discovered Verified Emails Picker */}
                       <div className="pl-7 space-y-1.5">
-                        <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                        <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
                           All Verified Business Emails Found ({company.allEmails.length})
                         </div>
                         {company.allEmails.length === 0 ? (
@@ -1161,22 +1161,22 @@ export function SalesResearchLabPanel({
                                   className={`text-left px-3 py-2 rounded-lg border text-xs transition-colors cursor-pointer ${
                                     isPicked
                                       ? 'border-[#1D4ED8] dark:border-[#60A5FA] bg-blue-50/70 dark:bg-blue-950/30'
-                                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                                      : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
                                   }`}
                                 >
                                   <div className="flex items-center justify-between gap-2">
-                                    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                      <Mail className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
+                                    <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                                      <Mail className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />
                                       {em.email}
                                     </span>
                                     {idx === 0 && (
-                                      <span className="text-[10px] font-semibold uppercase text-emerald-700 dark:text-emerald-400 shrink-0">
+                                      <span className="text-xs font-semibold uppercase text-emerald-700 dark:text-emerald-400 shrink-0">
                                         Best Pick
                                       </span>
                                     )}
                                   </div>
-                                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                                    <span className="font-medium text-slate-700 dark:text-slate-300">
+                                  <div className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                                    <span className="font-medium text-zinc-700 dark:text-zinc-300">
                                       {em.roleLabel}
                                     </span>{' '}
                                     · via {em.source}
@@ -1202,7 +1202,7 @@ export function SalesResearchLabPanel({
                                   href="https://app.brevo.com/security/authorised_ips"
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md whitespace-nowrap"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md whitespace-nowrap"
                                 >
                                   Open Brevo Security → Deactivate Blocking
                                   <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -1214,11 +1214,11 @@ export function SalesResearchLabPanel({
 
                       {/* Expandable Editable Email Pitch */}
                       {isExpanded && (
-                        <div className="ml-7 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 p-3.5 space-y-2.5 text-xs">
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                        <div className="ml-7 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/60 p-3.5 space-y-2.5 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400">
                             <span>
                               Recipient:{' '}
-                              <strong className="font-mono text-slate-900 dark:text-slate-100">
+                              <strong className="font-mono text-zinc-900 dark:text-zinc-100">
                                 {chosenEmail || 'None'}
                               </strong>
                             </span>
@@ -1227,7 +1227,7 @@ export function SalesResearchLabPanel({
                                 type="button"
                                 disabled={rewritingCompanyIds[company.id]}
                                 onClick={() => void handleRewriteSinglePitchWithLocalAi(company)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#1D4ED8] dark:text-[#60A5FA] bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60 hover:bg-blue-100 dark:hover:bg-blue-950/70 disabled:opacity-50 rounded cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60 hover:bg-blue-100 dark:hover:bg-blue-950/70 disabled:opacity-50 rounded cursor-pointer"
                               >
                                 {rewritingCompanyIds[company.id] ? (
                                   <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
@@ -1241,7 +1241,7 @@ export function SalesResearchLabPanel({
                             )}
                           </div>
                           <label className="block space-y-1">
-                            <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                            <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
                               Subject
                             </span>
                             <input
@@ -1253,11 +1253,11 @@ export function SalesResearchLabPanel({
                                   [company.id]: e.target.value,
                                 }))
                               }
-                              className="w-full px-2.5 py-1.5 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1220] text-slate-900 dark:text-slate-100"
+                              className="w-full px-2.5 py-1.5 text-xs rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#0B1220] text-zinc-900 dark:text-zinc-100"
                             />
                           </label>
                           <label className="block space-y-1">
-                            <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                            <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
                               Email Body
                             </span>
                             <textarea
@@ -1269,7 +1269,7 @@ export function SalesResearchLabPanel({
                                   [company.id]: e.target.value,
                                 }))
                               }
-                              className="w-full px-2.5 py-1.5 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1220] text-slate-900 dark:text-slate-100 leading-relaxed"
+                              className="w-full px-2.5 py-1.5 text-xs rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#0B1220] text-zinc-900 dark:text-zinc-100 leading-relaxed"
                             />
                           </label>
                         </div>

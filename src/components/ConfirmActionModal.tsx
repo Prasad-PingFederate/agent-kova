@@ -36,8 +36,8 @@ export function ConfirmActionModal({
       aria-modal="true"
       aria-labelledby="confirm-action-title"
     >
-      <div className="w-full max-w-md bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden">
-        <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+      <div className="w-full max-w-md bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-xl overflow-hidden">
+        <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-zinc-200 dark:border-zinc-800">
           <div className="flex items-center gap-2.5 min-w-0">
             {isDanger ? (
               <AlertTriangle
@@ -52,7 +52,7 @@ export function ConfirmActionModal({
             )}
             <h2
               id="confirm-action-title"
-              className="font-display text-sm font-bold text-slate-900 dark:text-slate-100 truncate"
+              className="font-display text-sm font-bold text-zinc-900 dark:text-zinc-100 truncate"
             >
               {title}
             </h2>
@@ -62,19 +62,19 @@ export function ConfirmActionModal({
             disabled={busy}
             onClick={onCancel}
             aria-label="Close confirmation dialog"
-            className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-md cursor-pointer disabled:opacity-50"
+            className="p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 rounded-md cursor-pointer disabled:opacity-50"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
         <div className="px-5 py-4 space-y-3">
-          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+          <p className="text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed">
             {description}
           </p>
 
           {details && details.length > 0 && (
-            <ul className="bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-lg px-3.5 py-2.5 space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
+            <ul className="bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3.5 py-2.5 space-y-1.5 text-xs text-zinc-700 dark:text-zinc-300">
               {details.map((item, idx) => (
                 <li key={idx} className="break-words">
                   {item}
@@ -84,12 +84,12 @@ export function ConfirmActionModal({
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2 px-5 py-3.5 bg-slate-50 dark:bg-slate-900/50 border-t border-slate-200 dark:border-slate-800">
+        <div className="flex items-center justify-end gap-2 px-5 py-3.5 bg-zinc-50 dark:bg-zinc-900/50 border-t border-zinc-200 dark:border-zinc-800">
           <button
             type="button"
             disabled={busy}
             onClick={onCancel}
-            className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            className="px-3.5 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
           >
             {cancelLabel}
           </button>

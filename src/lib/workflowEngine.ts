@@ -1455,7 +1455,7 @@ export function createStarterWorkflows(): WorkflowDefinition[] {
     id: 'wf_lead_branch_router',
     name: 'Lead Qualification & Branch Router',
     description:
-      'Deterministic Dify-style RAG + IF/ELSE pipeline: retrieves playbook context, scores brand fit, and routes to Instant Pitch vs Traffic-First Playbook with zero API cost.',
+      'Deterministic Knowledge + IF/ELSE pipeline: retrieves playbook context, scores brand fit, and routes to Instant Pitch vs Traffic-First Playbook with zero API cost.',
     category: 'outreach',
     version: '1.0.0',
     createdAt: now,
@@ -1526,7 +1526,7 @@ export function createStarterWorkflows(): WorkflowDefinition[] {
         type: 'template',
         title: 'Direct D2C Pitch Brief',
         subtitle: 'TRUE branch',
-        x: 774,
+        x: 730,
         y: 45,
         config: {
           templateBody:
@@ -1538,7 +1538,7 @@ export function createStarterWorkflows(): WorkflowDefinition[] {
         type: 'template',
         title: 'SEO & Traffic First Plan',
         subtitle: 'FALSE branch',
-        x: 774,
+        x: 730,
         y: 245,
         config: {
           templateBody:
@@ -1550,7 +1550,7 @@ export function createStarterWorkflows(): WorkflowDefinition[] {
         type: 'output',
         title: 'Actionable Brief',
         subtitle: 'Final output',
-        x: 1024,
+        x: 960,
         y: 145,
         config: {
           outputLabel: 'Routing Decision',

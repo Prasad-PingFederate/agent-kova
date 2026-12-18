@@ -74,9 +74,9 @@ const EXECUTION_MODE_OPTIONS: Array<{
   label: string;
   hint: string;
 }> = [
-  { value: 'standard', label: 'Standard', hint: 'Tools + progressive skills' },
-  { value: 'auto_decision', label: 'Auto Router', hint: '0-token complexity routing' },
-  { value: 'harness', label: 'Harness²', hint: 'Propose, probe & compose' },
+  { value: 'standard', label: 'Standard', hint: 'Tools + adaptive skills' },
+  { value: 'auto_decision', label: 'Auto Router', hint: 'Automatic complexity routing' },
+  { value: 'harness', label: 'Deep Verify', hint: 'Propose, probe & compose' },
 ];
 
 const WEB_SEARCH_OPTIONS: Array<{
@@ -415,7 +415,7 @@ export function WorkspaceView({
             <button
               type="button"
               onClick={handleAddReferenceUrl}
-              className="px-3 py-1.5 text-xs font-medium text-white bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 rounded-lg cursor-pointer whitespace-nowrap"
+              className="px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer whitespace-nowrap"
             >
               Attach
             </button>
@@ -430,7 +430,7 @@ export function WorkspaceView({
               {referenceUrls.map((u) => (
                 <span
                   key={u}
-                  className="inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-mono rounded-md bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 max-w-full"
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-mono rounded-md bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 max-w-full"
                 >
                   <span className="truncate max-w-[260px]">{u}</span>
                   <button
@@ -519,7 +519,7 @@ export function WorkspaceView({
             >
               <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
               {referenceUrls.length > 0 && (
-                <span className="font-mono text-[11px]">{referenceUrls.length}</span>
+                <span className="font-mono text-xs">{referenceUrls.length}</span>
               )}
             </button>
 
@@ -562,7 +562,7 @@ export function WorkspaceView({
                   }`}
                 >
                   <div>
-                    <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+                    <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
                       Execution Mode
                     </div>
                     <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-zinc-100 dark:bg-white/[0.06]">
@@ -572,7 +572,7 @@ export function WorkspaceView({
                           type="button"
                           title={opt.hint}
                           onClick={() => setExecutionMode(opt.value)}
-                          className={`px-2 py-1.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                          className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                             executionMode === opt.value
                               ? 'bg-white dark:bg-[#2A2A32] text-zinc-950 dark:text-white shadow-xs'
                               : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
@@ -585,7 +585,7 @@ export function WorkspaceView({
                   </div>
 
                   <div>
-                    <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+                    <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
                       Reasoning Depth
                     </div>
                     <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-zinc-100 dark:bg-white/[0.06]">
@@ -594,7 +594,7 @@ export function WorkspaceView({
                           key={opt.value}
                           type="button"
                           onClick={() => setThinkingLevel(opt.value)}
-                          className={`px-2 py-1.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                          className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                             thinkingLevel === opt.value
                               ? 'bg-white dark:bg-[#2A2A32] text-zinc-950 dark:text-white shadow-xs'
                               : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
@@ -607,7 +607,7 @@ export function WorkspaceView({
                   </div>
 
                   <div>
-                    <div className="flex items-center justify-between text-[11px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+                    <div className="flex items-center justify-between text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
                       <span className="inline-flex items-center gap-1">
                         <Globe className="w-3 h-3" aria-hidden="true" />
                         Web Search
@@ -620,7 +620,7 @@ export function WorkspaceView({
                           type="button"
                           title={opt.hint}
                           onClick={() => setWebSearchMode(opt.value)}
-                          className={`px-2 py-1.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                          className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                             webSearchMode === opt.value
                               ? 'bg-white dark:bg-[#2A2A32] text-zinc-950 dark:text-white shadow-xs'
                               : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
@@ -632,7 +632,7 @@ export function WorkspaceView({
                     </div>
                   </div>
 
-                  <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between text-[11px] text-zinc-500 dark:text-zinc-400">
+                  <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
                     <span className="tabular-nums">
                       {enabledSkillsCount} skills · {memories.length} memories
                     </span>
@@ -683,7 +683,7 @@ export function WorkspaceView({
                 disabled={isRunning}
                 aria-label="Run mission"
                 title="Run mission (Enter)"
-                className="inline-flex items-center justify-center w-8 h-8 rounded-full text-white bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-full text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
               >
                 {isRunning ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -737,7 +737,7 @@ export function WorkspaceView({
                     <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
                     <span>{modelChip.label}</span>
                     {modelChip.tone === 'warn' && (
-                      <span className="text-[11px] text-amber-600 dark:text-amber-400">· Setup</span>
+                      <span className="text-xs text-amber-600 dark:text-amber-400">· Setup</span>
                     )}
                   </button>
                 </div>
@@ -770,7 +770,7 @@ export function WorkspaceView({
                 {/* Subtle Recent Artifacts Row (if any exist) */}
                 {artifacts.length > 0 && (
                   <div className="pt-4">
-                    <div className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500 mb-2.5 text-center">
+                    <div className="text-xs font-medium text-zinc-400 dark:text-zinc-500 mb-2.5 text-center">
                       Recent artifacts
                     </div>
                     <div className="flex flex-wrap items-stretch justify-center gap-2.5">
@@ -788,7 +788,7 @@ export function WorkspaceView({
                             <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">
                               {art.title}
                             </div>
-                            <div className="text-[11px] text-zinc-500 dark:text-zinc-400 capitalize">
+                            <div className="text-xs text-zinc-500 dark:text-zinc-400 capitalize">
                               {art.kind}
                             </div>
                           </div>
@@ -938,7 +938,7 @@ export function WorkspaceView({
 
                         {/* Decision Model Router Summary (only when auto_decision routed) */}
                         {msg.decisionRouting && msg.executionMode === 'auto_decision' && (
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 rounded-lg bg-zinc-100/80 dark:bg-[#18181C] text-[11px] text-zinc-500 dark:text-zinc-400">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 rounded-lg bg-zinc-100/80 dark:bg-[#18181C] text-xs text-zinc-500 dark:text-zinc-400">
                             <Scale className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
                             <span className="font-mono">
                               Auto routed · {msg.decisionRouting.complexityTier} · web {msg.decisionRouting.needsWebSearch ? 'on' : 'off'}
@@ -961,7 +961,7 @@ export function WorkspaceView({
                                       <span className="font-medium text-zinc-900 dark:text-zinc-100">
                                         {cand.angle}
                                         {isWinner && (
-                                          <span className="ml-2 font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
+                                          <span className="ml-2 font-mono text-xs text-emerald-700 dark:text-emerald-400">
                                             [Top]
                                           </span>
                                         )}
@@ -995,12 +995,12 @@ export function WorkspaceView({
                                 </div>
                                 <p className="text-zinc-700 dark:text-zinc-300 mt-0.5">{step.label}</p>
                                 {step.inputSummary && (
-                                  <p className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400 mt-1 truncate">
+                                  <p className="font-mono text-xs text-zinc-500 dark:text-zinc-400 mt-1 truncate">
                                     {step.inputSummary}
                                   </p>
                                 )}
                                 {step.outputSummary && (
-                                  <p className="font-mono text-[11px] text-zinc-600 dark:text-zinc-300 mt-0.5">
+                                  <p className="font-mono text-xs text-zinc-600 dark:text-zinc-300 mt-0.5">
                                     {step.outputSummary}
                                   </p>
                                 )}
@@ -1017,7 +1017,7 @@ export function WorkspaceView({
                           <div className="p-3.5 rounded-xl bg-[#1D4ED8]/5 dark:bg-[#3B82F6]/10 border border-[#1D4ED8]/20 dark:border-[#3B82F6]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div className="min-w-0 space-y-0.5 text-xs">
                               <div className="font-semibold text-zinc-900 dark:text-zinc-100">
-                                Harness² Lesson ({msg.harnessReport.evolutionProposal.target}):{' '}
+                                Verification Lesson ({msg.harnessReport.evolutionProposal.target}):{' '}
                                 {msg.harnessReport.evolutionProposal.title}
                               </div>
                               <p className="text-zinc-600 dark:text-zinc-300 leading-relaxed">
@@ -1033,7 +1033,7 @@ export function WorkspaceView({
                                   setAppliedProposals((prev) => ({ ...prev, [msg.id]: true }));
                                 }
                               }}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-70 bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-white"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-70 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white"
                             >
                               {proposalApplied ? (
                                 <>
@@ -1071,7 +1071,7 @@ export function WorkspaceView({
                                     </div>
                                     <div className="flex items-center gap-1.5 shrink-0">
                                       {resolution ? (
-                                        <span className="font-mono text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 capitalize">
+                                        <span className="font-mono text-xs font-semibold text-zinc-600 dark:text-zinc-300 capitalize">
                                           {resolution}
                                         </span>
                                       ) : (
@@ -1160,7 +1160,7 @@ export function WorkspaceView({
                           (msg.fetchedUrls && msg.fetchedUrls.length > 0)) && (
                           <div className="pt-2.5 border-t border-zinc-200/70 dark:border-zinc-800/70 space-y-2">
                             {msg.searchQueries && msg.searchQueries.length > 0 && (
-                              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <div className="flex flex-wrap items-center gap-1.5 text-xs">
                                 <Search className="w-3 h-3 text-zinc-400 shrink-0" aria-hidden="true" />
                                 {msg.searchQueries.map((q, idx) => (
                                   <span
@@ -1195,7 +1195,7 @@ export function WorkspaceView({
                             )}
 
                             {msg.fetchedUrls && msg.fetchedUrls.length > 0 && (
-                              <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono break-all">
+                              <div className="text-xs text-zinc-500 dark:text-zinc-400 font-mono break-all">
                                 Read: {msg.fetchedUrls.join(' · ')}
                               </div>
                             )}
@@ -1237,7 +1237,7 @@ export function WorkspaceView({
                       !activeCardState.streamedText &&
                       llmConfig.engine === 'local_llm' &&
                       elapsedSec >= 8 ? (
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800 text-[11px] text-zinc-500 dark:text-zinc-400">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800 text-xs text-zinc-500 dark:text-zinc-400">
                           <span>
                             Slow local response? Try <span className="font-mono">qwen2.5-coder:1.5b</span> or Cloud.
                           </span>
@@ -1366,7 +1366,7 @@ export function WorkspaceView({
                                   onOpenModelHub();
                                 }
                               }}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white cursor-pointer"
                             >
                               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                               Allow Local Network &amp; Retry
@@ -1377,7 +1377,7 @@ export function WorkspaceView({
                               type="button"
                               disabled={inlinePulling}
                               onClick={() => void handleInlinePullStarterModel()}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white cursor-pointer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-60 text-white cursor-pointer"
                             >
                               {inlinePulling ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />

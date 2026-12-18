@@ -214,11 +214,11 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
   };
 
   const subTabs: Array<{ id: OpsSubTab; label: string; icon: React.ReactNode }> = [
-    { id: 'openclaw', label: 'OpenClaw', icon: <MessageCircle className="w-3.5 h-3.5" /> },
+    { id: 'openclaw', label: 'Omnichannel', icon: <MessageCircle className="w-3.5 h-3.5" /> },
     { id: 'cal', label: `Cal.com (${osStore.meetings.length})`, icon: <Calendar className="w-3.5 h-3.5" /> },
-    { id: 'activepieces', label: 'Activepieces', icon: <Webhook className="w-3.5 h-3.5" /> },
-    { id: 'e2b', label: 'E2B Sandbox', icon: <BarChart3 className="w-3.5 h-3.5" /> },
-    { id: 'lago', label: 'Lago Billing', icon: <CreditCard className="w-3.5 h-3.5" /> },
+    { id: 'activepieces', label: 'Webhooks', icon: <Webhook className="w-3.5 h-3.5" /> },
+    { id: 'e2b', label: 'Sandbox', icon: <BarChart3 className="w-3.5 h-3.5" /> },
+    { id: 'lago', label: 'Usage Metering', icon: <CreditCard className="w-3.5 h-3.5" /> },
   ];
 
   return (
@@ -226,7 +226,7 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
       <div
         role="tablist"
         aria-label="Sales Channels and Operations"
-        className="flex flex-wrap items-center gap-1 pb-3 border-b border-slate-200 dark:border-slate-800"
+        className="flex flex-wrap items-center gap-1 pb-3 border-b border-zinc-200 dark:border-zinc-800"
       >
         {subTabs.map((t) => {
           const active = subTab === t.id;
@@ -237,10 +237,10 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
               role="tab"
               aria-selected={active}
               onClick={() => setSubTab(t.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 active
-                  ? 'bg-slate-900 dark:bg-blue-600 text-white'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'bg-[#1D4ED8] text-white'
+                  : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
               }`}
             >
               {t.icon}
@@ -272,8 +272,8 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                   }}
                   className={`px-2.5 py-1 rounded-md text-xs font-medium uppercase ${
                     channel === ch
-                      ? 'bg-blue-600 text-white'
-                      : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      ? 'bg-[#1D4ED8] text-white'
+                      : 'border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
                   }`}
                 >
                   {ch}
@@ -301,7 +301,7 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                   value={waPhone}
                   onChange={(e) => setWaPhone(e.target.value)}
                   placeholder="+91..."
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                  className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
                 />
               </div>
               <div className="flex items-end">
@@ -309,7 +309,7 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                   href={waDeepLink}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold whitespace-nowrap"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                   Launch in WhatsApp
@@ -322,11 +322,11 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
             <div className="flex items-center justify-between mb-1">
               <label
                 htmlFor="openclaw-msg-box"
-                className="text-xs font-medium text-slate-700 dark:text-slate-300"
+                className="text-xs font-medium text-zinc-700 dark:text-zinc-300"
               >
                 Message Body
               </label>
-              <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+              <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                 {effectiveMessage.length} chars
               </span>
             </div>
@@ -335,7 +335,7 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
               rows={5}
               value={effectiveMessage}
               onChange={(e) => setCustomMsg(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+              className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100"
             />
           </div>
 
@@ -343,7 +343,7 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
             <button
               type="button"
               onClick={() => void handleCopy('openclaw', effectiveMessage)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 dark:bg-blue-600 text-white text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold"
             >
               {copiedKey === 'openclaw' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               {copiedKey === 'openclaw' ? 'Copied Message' : 'Copy Message'}
@@ -355,12 +355,12 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
       {/* 2. Cal.com Demo Scheduler */}
       {subTab === 'cal' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 space-y-3">
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               Cal.com Booking Link Configuration
             </h3>
             <div>
-              <label htmlFor="cal-base-url" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor="cal-base-url" className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                 Your Cal.com / Calendly Event URL
               </label>
               <input
@@ -373,12 +373,12 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                     calConfig: { ...prev.calConfig, baseBookingUrl: e.target.value },
                   }))
                 }
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
               />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label htmlFor="cal-title" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor="cal-title" className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                   Meeting Title
                 </label>
                 <input
@@ -391,11 +391,11 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                       calConfig: { ...prev.calConfig, meetingTitle: e.target.value },
                     }))
                   }
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                  className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-900 dark:text-zinc-100"
                 />
               </div>
               <div>
-                <label htmlFor="cal-duration" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor="cal-duration" className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                   Duration
                 </label>
                 <select
@@ -407,7 +407,7 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                       calConfig: { ...prev.calConfig, durationMinutes: Number(e.target.value) as 15 | 30 | 45 },
                     }))
                   }
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                  className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-900 dark:text-zinc-100"
                 >
                   <option value={15}>15 minutes</option>
                   <option value={30}>30 minutes</option>
@@ -416,8 +416,8 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
               </div>
             </div>
 
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3 space-y-1.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 p-3 space-y-1.5">
+              <div className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                 Personalized Prospect Link {activeLead ? `(${activeLead.companyName})` : ''}
               </div>
               <div className="text-xs font-mono break-all text-blue-700 dark:text-blue-400">
@@ -426,7 +426,7 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
               <button
                 type="button"
                 onClick={() => void handleCopy('cal_link', personalizedBookingUrl)}
-                className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-blue-600"
+                className="inline-flex items-center gap-1 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:text-blue-600"
               >
                 {copiedKey === 'cal_link' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
                 {copiedKey === 'cal_link' ? 'Copied Booking Link' : 'Copy Personalized Link'}
@@ -436,14 +436,14 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
 
           <form
             onSubmit={handleBookMeeting}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3"
+            className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 space-y-3"
           >
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               Log Booked Demo (Advances CRM to Meeting)
             </h3>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label htmlFor="cal-date" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor="cal-date" className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                   Date & Time (IST)
                 </label>
                 <input
@@ -451,11 +451,11 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                   type="text"
                   value={meetingDate}
                   onChange={(e) => setMeetingDate(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                  className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
                 />
               </div>
               <div>
-                <label htmlFor="cal-notes" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor="cal-notes" className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                   Agenda / Deal Note
                 </label>
                 <input
@@ -464,26 +464,26 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                   value={meetingNotes}
                   onChange={(e) => setMeetingNotes(e.target.value)}
                   placeholder="Discuss featured guide + promo code"
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                  className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-900 dark:text-zinc-100"
                 />
               </div>
             </div>
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold"
             >
               <Calendar className="w-3.5 h-3.5" />
               Confirm & Log Meeting
             </button>
 
             {osStore.meetings.length > 0 && (
-              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1.5 max-h-40 overflow-y-auto">
+              <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-1.5 max-h-40 overflow-y-auto">
                 {osStore.meetings.map((m) => (
                   <div key={m.id} className="text-xs flex items-center justify-between gap-2">
-                    <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                    <span className="font-medium text-zinc-800 dark:text-zinc-200 truncate">
                       {m.companyName} · {m.notes}
                     </span>
-                    <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                    <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400 shrink-0">
                       {m.scheduledFor}
                     </span>
                   </div>
@@ -499,9 +499,9 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
         <div className="space-y-4">
           <form
             onSubmit={handleAddWebhook}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3"
+            className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 space-y-3"
           >
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               Activepieces / Slack / CRM Outbound Webhooks
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
@@ -511,13 +511,13 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                 value={newWhName}
                 onChange={(e) => setNewWhName(e.target.value)}
                 placeholder="Rule name (e.g. Slack Deal Alert)"
-                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100"
               />
               <select
                 aria-label="Webhook event trigger"
                 value={newWhEvent}
                 onChange={(e) => setNewWhEvent(e.target.value as SalesWebhookEvent)}
-                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100"
               >
                 <option value="reply.hot_deal">On Hot Reply Detected</option>
                 <option value="meeting.booked">On Meeting Booked</option>
@@ -531,23 +531,23 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                 value={newWhUrl}
                 onChange={(e) => setNewWhUrl(e.target.value)}
                 placeholder="https://cloud.activepieces.com/api/v1/webhooks/..."
-                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
               />
             </div>
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold"
             >
               <Plus className="w-3.5 h-3.5" />
               Add Webhook Connector
             </button>
           </form>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] divide-y divide-slate-200 dark:divide-slate-800">
+          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] divide-y divide-zinc-200 dark:divide-zinc-800">
             {osStore.webhooks.map((wh) => (
               <div key={wh.id} className="p-3.5 flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0 flex-1 space-y-1">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                     {wh.name} · <span className="font-mono text-blue-600 dark:text-blue-400">{wh.event}</span>
                   </div>
                   <input
@@ -563,10 +563,10 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                       }))
                     }
                     placeholder="Paste Activepieces, Slack, Discord, or Make https:// webhook URL…"
-                    className="w-full max-w-lg rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1 text-[11px] font-mono text-slate-800 dark:text-slate-200"
+                    className="w-full max-w-lg rounded border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-2.5 py-1 text-xs font-mono text-zinc-800 dark:text-zinc-200"
                   />
                   {wh.lastStatus && (
-                    <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    <div className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
                       Last dispatch: {wh.lastStatus}
                     </div>
                   )}
@@ -576,7 +576,7 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                     type="button"
                     disabled={!wh.targetUrl.trim() || firingWhId === wh.id}
                     onClick={() => void handleFireTestWebhook(wh)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 disabled:opacity-40"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-200 disabled:opacity-40"
                   >
                     <Send className="w-3.5 h-3.5" />
                     {firingWhId === wh.id ? 'Sending…' : 'Test Fire'}
@@ -590,7 +590,7 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                       }))
                     }
                     aria-label={`Remove webhook ${wh.name}`}
-                    className="p-1 text-slate-400 hover:text-red-500"
+                    className="p-1 text-zinc-400 hover:text-red-500"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -605,42 +605,42 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
       {subTab === 'e2b' && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-3">
-              <div className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">Accounts</div>
-              <div className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-3">
+              <div className="text-xs uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Accounts</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-zinc-900 dark:text-zinc-100 mt-0.5">
                 {sandboxReport.rowCount}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-3">
-              <div className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Pipeline</div>
-              <div className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-3">
+              <div className="text-xs uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Total Pipeline</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-zinc-900 dark:text-zinc-100 mt-0.5">
                 ₹{sandboxReport.totalPipelineValue.toLocaleString('en-IN')}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-3">
-              <div className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">Weighted Forecast</div>
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-3">
+              <div className="text-xs uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Weighted Forecast</div>
               <div className="text-lg font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5">
                 ₹{sandboxReport.weightedPipelineValue.toLocaleString('en-IN')}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-3">
-              <div className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">Reply / Win</div>
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-3">
+              <div className="text-xs uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Reply / Win</div>
               <div className="text-lg font-bold font-mono tabular-nums text-blue-700 dark:text-blue-400 mt-0.5">
                 {sandboxReport.replyRatePct}% / {sandboxReport.winRatePct}%
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-3">
-              <div className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">Safe Math Formula</div>
-              <div className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5 truncate">
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-3">
+              <div className="text-xs uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Safe Math Formula</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-zinc-900 dark:text-zinc-100 mt-0.5 truncate">
                 {sandboxReport.customFormulaResult ?? '—'}
               </div>
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3">
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 space-y-3">
               <div>
-                <label htmlFor="e2b-formula" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor="e2b-formula" className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                   Zero-Eval Commission / ROI Formula (vars: total, weighted, avg, count, reply_rate)
                 </label>
                 <input
@@ -648,11 +648,11 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                   type="text"
                   value={customFormula}
                   onChange={(e) => setCustomFormula(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                  className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
                 />
               </div>
               <div>
-                <label htmlFor="e2b-csv" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor="e2b-csv" className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                   Optional CSV Override (Company, Segment, Stage, DealValueINR) — leave blank to analyze live CRM
                 </label>
                 <textarea
@@ -661,14 +661,14 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                   value={csvOverride}
                   onChange={(e) => setCsvOverride(e.target.value)}
                   placeholder={'Company,Segment,Stage,Value\nPortronics,Audio,replied,25000\nAmbrane,Chargers,meeting,35000'}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100"
+                  className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs font-mono text-zinc-900 dark:text-zinc-100"
                 />
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-2">
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 space-y-2">
               <div className="flex items-center justify-between">
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                   Executive Sandbox Report
                 </h4>
                 <button
@@ -680,7 +680,7 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                   {copiedKey === 'e2b_md' ? 'Copied' : 'Copy Report'}
                 </button>
               </div>
-              <pre className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3 text-xs font-mono text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
+              <pre className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 p-3 text-xs font-mono text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap">
                 {sandboxReport.markdownSummary}
               </pre>
             </div>
@@ -691,10 +691,10 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
       {/* 5. Lago Usage-Based Billing & Revenue Ledger */}
       {subTab === 'lago' && (
         <div className="space-y-4">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
               <div>
-                <label htmlFor="lago-client" className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                <label htmlFor="lago-client" className="block text-xs font-medium text-zinc-500 dark:text-zinc-400">
                   Client / Retainer Account
                 </label>
                 <input
@@ -707,11 +707,11 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                       lagoConfig: { ...prev.lagoConfig, clientName: e.target.value },
                     }))
                   }
-                  className="w-60 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-semibold text-slate-900 dark:text-slate-100 mt-0.5"
+                  className="w-60 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-zinc-900 dark:text-zinc-100 mt-0.5"
                 />
               </div>
               <div>
-                <label htmlFor="lago-currency" className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                <label htmlFor="lago-currency" className="block text-xs font-medium text-zinc-500 dark:text-zinc-400">
                   Currency
                 </label>
                 <select
@@ -723,7 +723,7 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                       lagoConfig: { ...prev.lagoConfig, currency: e.target.value as 'INR' | 'USD' },
                     }))
                   }
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-mono text-slate-900 dark:text-slate-100 mt-0.5"
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1 text-xs font-mono text-zinc-900 dark:text-zinc-100 mt-0.5"
                 >
                   <option value="INR">INR (₹)</option>
                   <option value="USD">USD ($)</option>
@@ -731,7 +731,7 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
               </div>
             </div>
             <div className="text-right">
-              <div className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <div className="text-xs uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                 Billable Period Total
               </div>
               <div
@@ -744,9 +744,9 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] overflow-x-auto">
+          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] overflow-x-auto">
             <table className="w-full text-xs text-left">
-              <thead className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <thead className="border-b border-zinc-200 dark:border-zinc-800 text-xs uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                 <tr>
                   <th className="px-4 py-2.5">Billable Metric</th>
                   <th className="px-4 py-2.5 font-mono">Total Units</th>
@@ -756,9 +756,9 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                   <th className="px-4 py-2.5 text-right">Meter</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
                 <tr>
-                  <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100">
+                  <td className="px-4 py-2.5 font-medium text-zinc-900 dark:text-zinc-100">
                     Monthly Base Retainer
                   </td>
                   <td className="px-4 py-2.5 font-mono tabular-nums">1</td>
@@ -771,11 +771,11 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                     {lagoInvoice.currencySymbol}
                     {lagoInvoice.baseRetainer.toLocaleString('en-IN')}
                   </td>
-                  <td className="px-4 py-2.5 text-right text-slate-400">Fixed</td>
+                  <td className="px-4 py-2.5 text-right text-zinc-400">Fixed</td>
                 </tr>
                 {lagoInvoice.lineItems.map((item) => (
                   <tr key={item.code}>
-                    <td className="px-4 py-2.5 font-medium text-slate-800 dark:text-slate-200">
+                    <td className="px-4 py-2.5 font-medium text-zinc-800 dark:text-zinc-200">
                       {item.label}
                     </td>
                     <td className="px-4 py-2.5 font-mono tabular-nums">{item.totalUnits}</td>
@@ -784,7 +784,7 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                       {lagoInvoice.currencySymbol}
                       {item.unitPrice}
                     </td>
-                    <td className="px-4 py-2.5 font-mono tabular-nums text-right font-semibold text-slate-900 dark:text-slate-100">
+                    <td className="px-4 py-2.5 font-mono tabular-nums text-right font-semibold text-zinc-900 dark:text-zinc-100">
                       {lagoInvoice.currencySymbol}
                       {item.amount.toLocaleString('en-IN')}
                     </td>
@@ -792,7 +792,7 @@ export const SalesChannelsOpsPanel: React.FC<SalesChannelsOpsPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => onRecordMeterEvent(item.code, `Manual +1 ${item.label}`, 1)}
-                        className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 text-[11px] font-mono text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/30"
+                        className="px-2 py-0.5 rounded border border-zinc-200 dark:border-zinc-700 text-xs font-mono text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/30"
                       >
                         +1
                       </button>

@@ -148,14 +148,14 @@ export const WorkflowLogsApiTab: React.FC<WorkflowLogsApiTabProps> = ({
   return (
     <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] gap-4">
       {/* Left: LLMOps Run Logs & Trace Inspector */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] overflow-hidden flex flex-col">
-        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] overflow-hidden flex flex-col">
+        <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <History className="w-4 h-4 text-slate-500 dark:text-slate-400" />
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+            <History className="w-4 h-4 text-zinc-500 dark:text-zinc-400" />
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
               LLMOps Execution Logs
             </h3>
-            <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+            <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
               · {runLogs.length} runs
             </span>
           </div>
@@ -163,7 +163,7 @@ export const WorkflowLogsApiTab: React.FC<WorkflowLogsApiTabProps> = ({
             <button
               type="button"
               onClick={onClearLogs}
-              className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-red-600 dark:hover:text-red-400"
+              className="inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-red-600 dark:hover:text-red-400"
             >
               <Trash2 className="w-3.5 h-3.5" />
               Clear Logs
@@ -172,13 +172,13 @@ export const WorkflowLogsApiTab: React.FC<WorkflowLogsApiTabProps> = ({
         </div>
 
         {runLogs.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+          <div className="p-8 text-center text-xs text-zinc-500 dark:text-zinc-400">
             No workflow runs logged yet. Execute a workflow in the Canvas tab or click &ldquo;Test Live API&rdquo; on the right to capture full node-by-node traces.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)] flex-1 min-h-[460px]">
             {/* Run History List */}
-            <div className="border-b md:border-b-0 md:border-r border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 overflow-y-auto max-h-[520px]">
+            <div className="border-b md:border-b-0 md:border-r border-zinc-200 dark:border-zinc-800 divide-y divide-zinc-100 dark:divide-zinc-800 overflow-y-auto max-h-[520px]">
               {runLogs.map((run) => {
                 const active = run.runId === selectedRun?.runId;
                 return (
@@ -189,11 +189,11 @@ export const WorkflowLogsApiTab: React.FC<WorkflowLogsApiTabProps> = ({
                     className={`w-full text-left px-3.5 py-2.5 transition-colors ${
                       active
                         ? 'bg-blue-50/70 dark:bg-blue-950/30'
-                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                        : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/50'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1.5">
-                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                         {run.workflowName}
                       </span>
                       <span
@@ -202,7 +202,7 @@ export const WorkflowLogsApiTab: React.FC<WorkflowLogsApiTabProps> = ({
                         }`}
                       />
                     </div>
-                    <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    <div className="mt-1 text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                       {new Date(run.startedAt).toLocaleTimeString([], {
                         hour: '2-digit',
                         minute: '2-digit',
@@ -218,16 +218,16 @@ export const WorkflowLogsApiTab: React.FC<WorkflowLogsApiTabProps> = ({
             {/* Selected Run Node Waterfall */}
             {selectedRun && (
               <div className="p-4 space-y-3 overflow-y-auto max-h-[520px]">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-zinc-200 dark:border-zinc-800">
                   <div>
-                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                       {selectedRun.workflowName}
                     </div>
-                    <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    <div className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                       {selectedRun.engineSummary} · {selectedRun.totalDurationMs}ms total
                     </div>
                   </div>
-                  <span className="text-xs font-mono text-slate-600 dark:text-slate-300">
+                  <span className="text-xs font-mono text-zinc-600 dark:text-zinc-300">
                     {selectedRun.status === 'completed' ? 'COMPLETED' : 'FAILED'}
                   </span>
                 </div>
@@ -236,24 +236,24 @@ export const WorkflowLogsApiTab: React.FC<WorkflowLogsApiTabProps> = ({
                   {selectedRun.nodeTraces.map((step) => (
                     <details
                       key={step.nodeId}
-                      className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50"
+                      className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50"
                     >
                       <summary className="px-3 py-2 cursor-pointer flex items-center justify-between gap-2 text-xs">
-                        <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                        <span className="font-medium text-zinc-800 dark:text-zinc-200 truncate">
                           {step.title} ({step.nodeType})
                         </span>
-                        <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                        <span className="font-mono tabular-nums text-xs text-zinc-500 dark:text-zinc-400 shrink-0">
                           {step.status.toUpperCase()} · {step.durationMs}ms
                         </span>
                       </summary>
-                      <div className="px-3 pb-3 pt-1 border-t border-slate-200/70 dark:border-slate-800 space-y-2">
+                      <div className="px-3 pb-3 pt-1 border-t border-zinc-200/70 dark:border-zinc-800 space-y-2">
                         {step.summary && (
-                          <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                          <p className="text-xs text-zinc-600 dark:text-zinc-300">
                             {step.summary}
                           </p>
                         )}
                         {step.outputs && (
-                          <pre className="text-[11px] font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded p-2 overflow-x-auto max-h-40 text-slate-700 dark:text-slate-300">
+                          <pre className="text-xs font-mono bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded p-2 overflow-x-auto max-h-40 text-zinc-700 dark:text-zinc-300">
                             {JSON.stringify(step.outputs, null, 2)}
                           </pre>
                         )}
@@ -263,10 +263,10 @@ export const WorkflowLogsApiTab: React.FC<WorkflowLogsApiTabProps> = ({
                 </div>
 
                 <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1">
                     Final Deliverable
                   </div>
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 p-3 text-xs whitespace-pre-wrap text-slate-800 dark:text-slate-200 max-h-48 overflow-y-auto">
+                  <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/70 p-3 text-xs whitespace-pre-wrap text-zinc-800 dark:text-zinc-200 max-h-48 overflow-y-auto">
                     {selectedRun.finalOutput}
                   </div>
                 </div>
@@ -279,13 +279,13 @@ export const WorkflowLogsApiTab: React.FC<WorkflowLogsApiTabProps> = ({
       {/* Right: BaaS REST API & Portable DSL Export / Import */}
       <div className="space-y-4">
         {/* BaaS Endpoint Card */}
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3">
+        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
                 Backend-as-a-Service REST API
               </h3>
-              <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-xs font-mono text-zinc-500 dark:text-zinc-400 mt-0.5">
                 POST /api/workflows/run
               </p>
             </div>
@@ -293,7 +293,7 @@ export const WorkflowLogsApiTab: React.FC<WorkflowLogsApiTabProps> = ({
               <button
                 type="button"
                 onClick={() => void handleCopy('curl', curlSnippet)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800"
               >
                 {copiedKey === 'curl' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
                 {copiedKey === 'curl' ? 'Copied' : 'Copy cURL'}
@@ -302,7 +302,7 @@ export const WorkflowLogsApiTab: React.FC<WorkflowLogsApiTabProps> = ({
                 type="button"
                 disabled={apiTesting}
                 onClick={() => void handleTestLiveBaaS()}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap"
               >
                 <Play className="w-3.5 h-3.5" />
                 {apiTesting ? 'Calling API…' : 'Test Live API'}
@@ -316,17 +316,17 @@ export const WorkflowLogsApiTab: React.FC<WorkflowLogsApiTabProps> = ({
             </p>
           )}
 
-          <pre className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3 text-[11px] font-mono text-slate-700 dark:text-slate-300 overflow-x-auto max-h-44">
+          <pre className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 p-3 text-xs font-mono text-zinc-700 dark:text-zinc-300 overflow-x-auto max-h-44">
             {curlSnippet}
           </pre>
         </div>
 
         {/* Portable DSL Export & Import */}
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3">
+        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              <Code2 className="w-4 h-4 text-slate-500 dark:text-slate-400" />
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+              <Code2 className="w-4 h-4 text-zinc-500 dark:text-zinc-400" />
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
                 Portable Workflow DSL (JSON)
               </h3>
             </div>
@@ -334,7 +334,7 @@ export const WorkflowLogsApiTab: React.FC<WorkflowLogsApiTabProps> = ({
               <button
                 type="button"
                 onClick={() => void handleCopy('dsl', dslJson)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-200"
               >
                 {copiedKey === 'dsl' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
                 {copiedKey === 'dsl' ? 'Copied' : 'Copy DSL'}
@@ -342,7 +342,7 @@ export const WorkflowLogsApiTab: React.FC<WorkflowLogsApiTabProps> = ({
               <button
                 type="button"
                 onClick={handleDownloadDsl}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-200"
               >
                 <Download className="w-3.5 h-3.5" />
                 Export
@@ -353,7 +353,7 @@ export const WorkflowLogsApiTab: React.FC<WorkflowLogsApiTabProps> = ({
           <form onSubmit={handleImportSubmit} className="space-y-2">
             <label
               htmlFor="dsl-import-input"
-              className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+              className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
             >
               Import Workflow DSL JSON
             </label>
@@ -363,7 +363,7 @@ export const WorkflowLogsApiTab: React.FC<WorkflowLogsApiTabProps> = ({
               value={importText}
               onChange={(e) => setImportText(e.target.value)}
               placeholder='Paste exported "kova.dify-dsl.v1" JSON here to clone or share pipelines…'
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100"
+              className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs font-mono text-zinc-900 dark:text-zinc-100"
             />
             {importFeedback && (
               <p
@@ -378,7 +378,7 @@ export const WorkflowLogsApiTab: React.FC<WorkflowLogsApiTabProps> = ({
             )}
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold"
             >
               <Upload className="w-3.5 h-3.5" />
               Import DSL Workflow

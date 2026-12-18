@@ -101,18 +101,18 @@ export function ErgoSetupPanel({
   return (
     <section
       aria-label="Amazon Ergo DIY Setup Guide"
-      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0B0F19] p-4 space-y-3.5"
+      className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-[#111114] p-4 space-y-3.5"
     >
       {/* Header & Model Specs */}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-0.5 min-w-[220px] flex-1">
           <div className="flex items-center gap-2">
             <Layers className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
-            <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+            <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
               Amazon Ergo 1.0 · DIY Setup &amp; Hosting Guide
             </h3>
           </div>
-          <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+          <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
             {ERGO_SPECS.totalParams} ({ERGO_SPECS.activeParams}) · {ERGO_SPECS.experts} · 1M context ·{' '}
             {ERGO_SPECS.weightsFootprintMxfp4} / {ERGO_SPECS.weightsFootprintBf16}
           </p>
@@ -123,7 +123,7 @@ export function ErgoSetupPanel({
             href={ERGO_PRODUCT_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-[#1D4ED8]/50 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA]"
+            className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:border-[#1D4ED8]/50 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA]"
           >
             AWS Ergo
             <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
@@ -132,7 +132,7 @@ export function ErgoSetupPanel({
             href={ERGO_HUGGINGFACE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-[#1D4ED8]/50 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA]"
+            className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:border-[#1D4ED8]/50 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA]"
           >
             Weights (HF)
             <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
@@ -158,11 +158,11 @@ export function ErgoSetupPanel({
               className={`px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
                 active
                   ? 'border-[#1D4ED8] bg-[#1D4ED8]/8 text-[#1D4ED8] dark:border-[#3B82F6] dark:bg-[#3B82F6]/15 dark:text-[#93C5FD]'
-                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700'
+                  : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-700'
               }`}
             >
-              <div className="text-[11px] font-semibold leading-tight">{item.shortTitle}</div>
-              <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate mt-0.5">
+              <div className="text-xs font-semibold leading-tight">{item.shortTitle}</div>
+              <div className="text-xs font-mono text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
                 {item.defaultBaseUrl.replace(/^https?:\/\//, '')}
               </div>
             </button>
@@ -171,17 +171,17 @@ export function ErgoSetupPanel({
       </div>
 
       {/* Selected Route Summary + 1-Click Apply & Config Download */}
-      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-3 space-y-2.5">
+      <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-3 space-y-2.5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="space-y-1 flex-1 min-w-[200px]">
-            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+            <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
               {route.title}
             </div>
-            <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+            <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
               {route.summary}
             </p>
-            <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 pt-0.5">
-              <Cpu className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+            <div className="inline-flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-300 pt-0.5">
+              <Cpu className="w-3.5 h-3.5 text-zinc-400 shrink-0" aria-hidden="true" />
               <span>{route.hardwareRequirement}</span>
             </div>
           </div>
@@ -190,9 +190,9 @@ export function ErgoSetupPanel({
             <button
               type="button"
               onClick={() => onApplyPreset(route.defaultBaseUrl, targetModelId)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                 isRouteActiveInDraft
-                  ? 'bg-emerald-600 text-white'
+                  ? 'bg-[#1D4ED8] text-white'
                   : 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white'
               }`}
             >
@@ -212,7 +212,7 @@ export function ErgoSetupPanel({
             <button
               type="button"
               onClick={handleDownloadConfig}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:border-[#1D4ED8]/50 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:border-[#1D4ED8]/50 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] cursor-pointer"
             >
               {downloadedFile === generatedFile.filename ? (
                 <>
@@ -235,22 +235,22 @@ export function ErgoSetupPanel({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <Terminal className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
-                <span className="text-[11px] font-semibold text-slate-900 dark:text-slate-100">
+                <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                   huggingface_hub 2.x Weight Downloader (Python snapshot_download)
                 </span>
               </div>
-              <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-700 dark:text-slate-300 cursor-pointer">
+              <label className="inline-flex items-center gap-1.5 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={includeHfToken}
                   onChange={(e) => setIncludeHfToken(e.target.checked)}
-                  className="rounded border-slate-300 text-[#1D4ED8] focus:ring-[#1D4ED8]"
+                  className="rounded border-zinc-300 text-[#1D4ED8] focus:ring-[#1D4ED8]"
                 />
                 Include HF_TOKEN (faster downloads)
               </label>
             </div>
 
-            <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+            <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
               In <code className="font-mono">huggingface_hub 2.x</code>,{' '}
               <code className="font-mono">huggingface_hub.cli.cli_utils</code> was removed. Use{' '}
               <code className="font-mono">snapshot_download()</code> directly in Python instead of legacy CLI wrappers:
@@ -264,10 +264,10 @@ export function ErgoSetupPanel({
                     key={variant.repoId}
                     type="button"
                     onClick={() => setSelectedRepoId(variant.repoId)}
-                    className={`px-2 py-1 rounded-md border text-[11px] font-medium transition-colors cursor-pointer ${
+                    className={`px-2 py-1 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
                       isSelected
                         ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
-                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-slate-300'
+                        : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:border-zinc-300'
                     }`}
                   >
                     {variant.precision} · {variant.sizeLabel}
@@ -277,7 +277,7 @@ export function ErgoSetupPanel({
             </div>
 
             <div className="space-y-1.5">
-              <div className="flex items-start justify-between gap-2 bg-slate-900 text-slate-100 rounded-lg px-2.5 py-2 text-[11px] font-mono">
+              <div className="flex items-start justify-between gap-2 bg-zinc-900 text-zinc-100 rounded-lg px-2.5 py-2 text-xs font-mono">
                 <code className="min-w-0 flex-1 whitespace-pre-wrap break-all leading-relaxed">
                   PowerShell: {psDownloadCmd}
                 </code>
@@ -285,7 +285,7 @@ export function ErgoSetupPanel({
                   type="button"
                   onClick={() => handleCopy('hf-ps', psDownloadCmd)}
                   aria-label="Copy PowerShell snapshot_download command"
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-sans font-medium rounded bg-slate-800 hover:bg-slate-700 text-slate-200 shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 text-xs font-sans font-medium rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 shrink-0 cursor-pointer"
                 >
                   {copiedKey === 'hf-ps' ? (
                     <>
@@ -301,7 +301,7 @@ export function ErgoSetupPanel({
                 </button>
               </div>
 
-              <div className="flex items-start justify-between gap-2 bg-slate-800 text-slate-100 rounded-lg px-2.5 py-2 text-[11px] font-mono">
+              <div className="flex items-start justify-between gap-2 bg-zinc-800 text-zinc-100 rounded-lg px-2.5 py-2 text-xs font-mono">
                 <code className="min-w-0 flex-1 whitespace-pre-wrap break-all leading-relaxed">
                   Linux/macOS: {unixDownloadCmd}
                 </code>
@@ -309,7 +309,7 @@ export function ErgoSetupPanel({
                   type="button"
                   onClick={() => handleCopy('hf-unix', unixDownloadCmd)}
                   aria-label="Copy Linux snapshot_download command"
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-sans font-medium rounded bg-slate-700 hover:bg-slate-600 text-slate-200 shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 text-xs font-sans font-medium rounded bg-zinc-700 hover:bg-zinc-600 text-zinc-200 shrink-0 cursor-pointer"
                 >
                   {copiedKey === 'hf-unix' ? (
                     <>
@@ -329,18 +329,18 @@ export function ErgoSetupPanel({
         )}
 
         {/* Ordered DIY Steps */}
-        <ol className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+        <ol className="space-y-2.5 pt-2 border-t border-zinc-100 dark:border-zinc-800">
           {route.steps.map((step) => (
             <li key={step.stepNumber} className="space-y-1">
-              <div className="text-[11px] font-semibold text-slate-900 dark:text-slate-100">
+              <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                 {step.title}
               </div>
-              <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
                 {step.detail}
               </p>
 
               {step.command && (
-                <div className="flex items-start justify-between gap-2 bg-slate-900 text-slate-100 rounded-lg px-2.5 py-2 text-[11px] font-mono">
+                <div className="flex items-start justify-between gap-2 bg-zinc-900 text-zinc-100 rounded-lg px-2.5 py-2 text-xs font-mono">
                   <code className="min-w-0 flex-1 whitespace-pre-wrap break-all leading-relaxed">
                     {step.command}
                   </code>
@@ -348,7 +348,7 @@ export function ErgoSetupPanel({
                     type="button"
                     onClick={() => handleCopy(`${route.id}-step-${step.stepNumber}`, step.command!)}
                     aria-label={`Copy command for step ${step.stepNumber}`}
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-sans font-medium rounded bg-slate-800 hover:bg-slate-700 text-slate-200 shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 text-xs font-sans font-medium rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 shrink-0 cursor-pointer"
                   >
                     {copiedKey === `${route.id}-step-${step.stepNumber}` ? (
                       <>
@@ -366,7 +366,7 @@ export function ErgoSetupPanel({
               )}
 
               {step.windowsCommand && (
-                <div className="flex items-start justify-between gap-2 bg-slate-800 text-slate-100 rounded-lg px-2.5 py-2 text-[11px] font-mono">
+                <div className="flex items-start justify-between gap-2 bg-zinc-800 text-zinc-100 rounded-lg px-2.5 py-2 text-xs font-mono">
                   <code className="min-w-0 flex-1 whitespace-pre-wrap break-all leading-relaxed">
                     PowerShell: {step.windowsCommand}
                   </code>
@@ -376,7 +376,7 @@ export function ErgoSetupPanel({
                       handleCopy(`${route.id}-win-${step.stepNumber}`, step.windowsCommand!)
                     }
                     aria-label={`Copy PowerShell command for step ${step.stepNumber}`}
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-sans font-medium rounded bg-slate-700 hover:bg-slate-600 text-slate-200 shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 text-xs font-sans font-medium rounded bg-zinc-700 hover:bg-zinc-600 text-zinc-200 shrink-0 cursor-pointer"
                   >
                     {copiedKey === `${route.id}-win-${step.stepNumber}` ? (
                       <>
@@ -394,7 +394,7 @@ export function ErgoSetupPanel({
               )}
 
               {step.note && (
-                <p className="text-[10px] font-mono text-slate-500 dark:text-slate-400 leading-relaxed break-all">
+                <p className="text-xs font-mono text-zinc-500 dark:text-zinc-400 leading-relaxed break-all">
                   {step.note}
                 </p>
               )}
@@ -402,11 +402,11 @@ export function ErgoSetupPanel({
           ))}
         </ol>
 
-        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-start gap-2 text-[11px] text-slate-600 dark:text-slate-400">
+        <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 flex items-start gap-2 text-xs text-zinc-600 dark:text-zinc-400">
           <Wrench className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0 mt-0.5" aria-hidden="true" />
           <span>
             Tool calls &amp; reasoning traces work automatically when vLLM uses{' '}
-            <code className="font-mono text-slate-800 dark:text-slate-200">
+            <code className="font-mono text-zinc-800 dark:text-zinc-200">
               --tool-call-parser ergo --reasoning-parser ergo
             </code>{' '}
             (or with SGLang / Bedrock LiteLLM out of the box).

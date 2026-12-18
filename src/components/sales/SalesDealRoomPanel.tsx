@@ -94,19 +94,19 @@ export function SalesDealRoomPanel({
   return (
     <div className="max-w-5xl space-y-6">
       {/* Header Summary Strip */}
-      <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="min-w-0 space-y-1">
-          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+          <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
             Deal Room &amp; Closing Desk — {lead.companyName}
           </h2>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
             <span>{lead.industry}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums">Fit {lead.fitScore}/100</span>
             {lead.estimatedDealValue && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
+                <span className="font-mono tabular-nums text-zinc-800 dark:text-zinc-200">
                   {lead.estimatedDealValue}
                 </span>
               </>
@@ -126,14 +126,14 @@ export function SalesDealRoomPanel({
           <button
             type="button"
             onClick={() => onUpdateStage(lead.id, 'meeting')}
-            className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap cursor-pointer"
+            className="px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap cursor-pointer"
           >
             Mark Meeting
           </button>
           <button
             type="button"
             onClick={() => onUpdateStage(lead.id, 'won')}
-            className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg whitespace-nowrap cursor-pointer"
+            className="px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg whitespace-nowrap cursor-pointer"
           >
             Mark Closed Won
           </button>
@@ -167,57 +167,57 @@ export function SalesDealRoomPanel({
         </div>
 
         {qual ? (
-          <div className="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="space-y-4 pt-2 border-t border-zinc-100 dark:border-zinc-800">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
-                <span className="text-slate-500 dark:text-slate-400">Qualification Score:</span>
-                <span className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                <span className="text-zinc-500 dark:text-zinc-400">Qualification Score:</span>
+                <span className="text-base font-bold font-mono tabular-nums text-zinc-900 dark:text-zinc-100">
                   {qual.overallScore}/100
                 </span>
-                <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
                 <span className={`font-semibold ${verdictStyle(qual.verdict).className}`}>
                   {verdictStyle(qual.verdict).label}
                 </span>
               </div>
-              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+              <span className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
                 Audited {qual.qualifiedAt.slice(0, 10)}
               </span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
               <div className="space-y-1">
-                <div className="font-semibold text-slate-900 dark:text-slate-100">Pain &amp; Business Need</div>
-                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">{qual.painAndNeed}</p>
+                <div className="font-semibold text-zinc-900 dark:text-zinc-100">Pain &amp; Business Need</div>
+                <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">{qual.painAndNeed}</p>
               </div>
               <div className="space-y-1">
-                <div className="font-semibold text-slate-900 dark:text-slate-100">Economic Buyer &amp; Authority</div>
-                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">{qual.economicBuyer}</p>
+                <div className="font-semibold text-zinc-900 dark:text-zinc-100">Economic Buyer &amp; Authority</div>
+                <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">{qual.economicBuyer}</p>
               </div>
               <div className="space-y-1">
-                <div className="font-semibold text-slate-900 dark:text-slate-100">Budget &amp; ROI Payback</div>
-                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">{qual.budgetAndRoi}</p>
+                <div className="font-semibold text-zinc-900 dark:text-zinc-100">Budget &amp; ROI Payback</div>
+                <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">{qual.budgetAndRoi}</p>
               </div>
               <div className="space-y-1">
-                <div className="font-semibold text-slate-900 dark:text-slate-100">Timeline &amp; Urgency</div>
-                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">{qual.timelineAndUrgency}</p>
+                <div className="font-semibold text-zinc-900 dark:text-zinc-100">Timeline &amp; Urgency</div>
+                <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">{qual.timelineAndUrgency}</p>
               </div>
               <div className="space-y-1">
-                <div className="font-semibold text-slate-900 dark:text-slate-100">Champion &amp; Multi-Threading Path</div>
-                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">{qual.championPath}</p>
+                <div className="font-semibold text-zinc-900 dark:text-zinc-100">Champion &amp; Multi-Threading Path</div>
+                <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">{qual.championPath}</p>
               </div>
               <div className="space-y-1">
-                <div className="font-semibold text-slate-900 dark:text-slate-100">Competitive Landscape</div>
-                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">{qual.competitiveLandscape}</p>
+                <div className="font-semibold text-zinc-900 dark:text-zinc-100">Competitive Landscape</div>
+                <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">{qual.competitiveLandscape}</p>
               </div>
             </div>
 
             {qual.riskFlags.length > 0 && (
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+              <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 space-y-1.5">
                 <div className="text-xs font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
                   <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
                   Deal Risk Flags
                 </div>
-                <ul className="list-disc pl-4 space-y-1 text-xs text-slate-600 dark:text-slate-400">
+                <ul className="list-disc pl-4 space-y-1 text-xs text-zinc-600 dark:text-zinc-400">
                   {qual.riskFlags.map((flag, i) => (
                     <li key={i}>{flag}</li>
                   ))}
@@ -225,9 +225,9 @@ export function SalesDealRoomPanel({
               </div>
             )}
 
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="text-xs text-slate-700 dark:text-slate-300">
-                <strong className="text-slate-900 dark:text-slate-100">Recommended Next Move: </strong>
+            <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="text-xs text-zinc-700 dark:text-zinc-300">
+                <strong className="text-zinc-900 dark:text-zinc-100">Recommended Next Move: </strong>
                 {qual.recommendedClosingMove}
               </div>
               {qual.verdict === 'disqualify' && lead.stage !== 'lost' && (
@@ -242,21 +242,21 @@ export function SalesDealRoomPanel({
             </div>
           </div>
         ) : (
-          <p className="text-xs text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 pt-2 border-t border-zinc-100 dark:border-zinc-800">
             Click <strong>Run Qualification</strong> to score {lead.companyName} across Pain, Economic Buyer, ROI Budget, Timeline, Champion Path, and Deal Risks.
           </p>
         )}
       </section>
 
       {/* SECTION 2: EXECUTIVE PROPOSAL, 3-TIER PRICING, MUTUAL ACTION PLAN & NEGOTIATION GUARDRAILS */}
-      <section className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-4">
+      <section className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] space-y-4">
         <div className="space-y-3">
           <div className="space-y-0.5">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
               <FileText className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
               Executive Proposal, 3-Tier Pricing &amp; Mutual Action Plan
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
               Generate a ready-to-send ROI proposal, Good / Better / Best pricing, milestone close plan, and negotiation guardrails for {offer.productName}.
             </p>
           </div>
@@ -267,13 +267,13 @@ export function SalesDealRoomPanel({
               value={proposalScopeInput}
               onChange={(e) => setProposalScopeInput(e.target.value)}
               placeholder="Optional scope or pricing note (e.g. 25 seats, annual pilot)…"
-              className="flex-1 min-w-[200px] max-w-md px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+              className="flex-1 min-w-[200px] max-w-md px-3 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
             />
             <button
               type="button"
               disabled={runningAction !== null}
               onClick={() => void onGenerateProposal(lead, proposalScopeInput.trim() || undefined)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
             >
               {runningAction === 'proposal' ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -286,10 +286,10 @@ export function SalesDealRoomPanel({
         </div>
 
         {proposal ? (
-          <div className="space-y-5 pt-3 border-t border-slate-100 dark:border-slate-800">
+          <div className="space-y-5 pt-3 border-t border-zinc-100 dark:border-zinc-800">
             {/* Proposal Header & Export Actions */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              <div className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
                 {proposal.title}
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -298,7 +298,7 @@ export function SalesDealRoomPanel({
                   onClick={() =>
                     handleCopy('proposal_md', formatProposalAsMarkdown(proposal, lead.companyName))
                   }
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap cursor-pointer"
                 >
                   {copiedKey === 'proposal_md' ? (
                     <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
@@ -310,7 +310,7 @@ export function SalesDealRoomPanel({
                 <button
                   type="button"
                   onClick={handleDownloadProposalMd}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
                   Download .md
@@ -329,29 +329,29 @@ export function SalesDealRoomPanel({
             {/* Executive Summary / Cost of Inaction / Proposed Solution */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
               <div className="space-y-1">
-                <div className="font-semibold text-slate-900 dark:text-slate-100">Executive Summary</div>
-                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                <div className="font-semibold text-zinc-900 dark:text-zinc-100">Executive Summary</div>
+                <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">
                   {proposal.executiveSummary}
                 </p>
               </div>
               <div className="space-y-1">
                 <div className="font-semibold text-amber-700 dark:text-amber-400">Cost of Inaction</div>
-                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">
                   {proposal.costOfInaction}
                 </p>
               </div>
               <div className="space-y-1">
-                <div className="font-semibold text-slate-900 dark:text-slate-100">Proposed Solution</div>
-                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                <div className="font-semibold text-zinc-900 dark:text-zinc-100">Proposed Solution</div>
+                <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">
                   {proposal.proposedSolution}
                 </p>
               </div>
               <div className="space-y-1">
                 <div className="font-semibold text-emerald-700 dark:text-emerald-400">Expected ROI &amp; Timeline</div>
-                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">
                   {proposal.expectedRoi}
                 </p>
-                <p className="text-slate-500 dark:text-slate-400 font-mono text-[11px] pt-1">
+                <p className="text-zinc-500 dark:text-zinc-400 font-mono text-xs pt-1">
                   {proposal.implementationTimeline}
                 </p>
               </div>
@@ -359,22 +359,22 @@ export function SalesDealRoomPanel({
 
             {/* 3-Tier Pricing Grid */}
             {proposal.pricingOptions.length > 0 && (
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+              <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 space-y-2.5">
+                <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                   Good / Better / Best Investment Options
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg">
+                <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-zinc-200 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-lg">
                   {proposal.pricingOptions.map((opt, idx) => (
                     <div key={idx} className="p-3.5 space-y-2">
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                           {opt.tierName}
                         </span>
                         <span className="text-xs font-bold font-mono tabular-nums text-[#1D4ED8] dark:text-[#60A5FA]">
                           {opt.price}
                         </span>
                       </div>
-                      <ul className="list-disc pl-4 space-y-1 text-xs text-slate-600 dark:text-slate-400">
+                      <ul className="list-disc pl-4 space-y-1 text-xs text-zinc-600 dark:text-zinc-400">
                         {opt.deliverables.map((d, di) => (
                           <li key={di}>{d}</li>
                         ))}
@@ -387,16 +387,16 @@ export function SalesDealRoomPanel({
 
             {/* Interactive Mutual Action Plan (MAP) */}
             {proposal.mutualActionPlan.length > 0 && (
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+              <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                     Mutual Action Plan (Close Checklist)
                   </div>
-                  <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                     {completedMapSteps}/{proposal.mutualActionPlan.length} complete
                   </span>
                 </div>
-                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
                   {proposal.mutualActionPlan.map((step, idx) => (
                     <label
                       key={idx}
@@ -406,19 +406,19 @@ export function SalesDealRoomPanel({
                         type="checkbox"
                         checked={Boolean(step.completed)}
                         onChange={() => onToggleMapStep(lead.id, idx)}
-                        className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-[#1D4ED8] focus:ring-[#1D4ED8]"
+                        className="mt-0.5 rounded border-zinc-300 dark:border-zinc-600 text-[#1D4ED8] focus:ring-[#1D4ED8]"
                       />
                       <div className="flex-1 min-w-0">
                         <span
                           className={
                             step.completed
-                              ? 'line-through text-slate-400 dark:text-slate-500'
-                              : 'text-slate-800 dark:text-slate-200'
+                              ? 'line-through text-zinc-400 dark:text-zinc-500'
+                              : 'text-zinc-800 dark:text-zinc-200'
                           }
                         >
                           {step.step}
                         </span>
-                        <span className="ml-2 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                        <span className="ml-2 text-xs font-mono text-zinc-500 dark:text-zinc-400">
                           {step.owner} · {step.targetWindow}
                         </span>
                       </div>
@@ -430,12 +430,12 @@ export function SalesDealRoomPanel({
 
             {/* Negotiation Guardrails */}
             {proposal.negotiationGuardrails.length > 0 && (
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
-                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                  <Scale className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+              <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 space-y-1.5">
+                <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
+                  <Scale className="w-3.5 h-3.5 text-zinc-500" aria-hidden="true" />
                   Negotiation Guardrails &amp; Give-Gets
                 </div>
-                <ul className="list-disc pl-4 space-y-1 text-xs text-slate-600 dark:text-slate-400">
+                <ul className="list-disc pl-4 space-y-1 text-xs text-zinc-600 dark:text-zinc-400">
                   {proposal.negotiationGuardrails.map((rule, i) => (
                     <li key={i}>{rule}</li>
                   ))}
@@ -444,21 +444,21 @@ export function SalesDealRoomPanel({
             )}
           </div>
         ) : (
-          <p className="text-xs text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 pt-2 border-t border-zinc-100 dark:border-zinc-800">
             Click <strong>Generate Proposal &amp; MAP</strong> to create a tailored executive business case, 3 pricing options, interactive close checklist, and proposal delivery email for {lead.companyName}.
           </p>
         )}
       </section>
 
       {/* SECTION 3: SPIN / CHALLENGER DISCOVERY & DEMO CALL PLAYBOOK */}
-      <section className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-4">
+      <section className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] space-y-4">
         <div className="space-y-3">
           <div className="space-y-0.5">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
               <PhoneCall className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
               Discovery &amp; Demo Call Playbook (SPIN / Challenger)
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
               Prepare your opener, diagnostic questions, outcome-first demo script, trial closes, and calendar lock-in before jumping on a call.
             </p>
           </div>
@@ -469,13 +469,13 @@ export function SalesDealRoomPanel({
               value={callFocusInput}
               onChange={(e) => setCallFocusInput(e.target.value)}
               placeholder="Optional stakeholder or focus (e.g. CFO ROI review, CTO demo)…"
-              className="flex-1 min-w-[200px] max-w-md px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+              className="flex-1 min-w-[200px] max-w-md px-3 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
             />
             <button
               type="button"
               disabled={runningAction !== null}
               onClick={() => void onGenerateCallPlaybook(lead, callFocusInput.trim() || undefined)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-zinc-800 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
             >
               {runningAction === 'call_prep' ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -488,10 +488,10 @@ export function SalesDealRoomPanel({
         </div>
 
         {callPlaybook ? (
-          <div className="space-y-4 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
+          <div className="space-y-4 pt-3 border-t border-zinc-100 dark:border-zinc-800 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-slate-700 dark:text-slate-300">
-                <strong className="text-slate-900 dark:text-slate-100">Objective: </strong>
+              <div className="text-zinc-700 dark:text-zinc-300">
+                <strong className="text-zinc-900 dark:text-zinc-100">Objective: </strong>
                 {callPlaybook.callObjective}
               </div>
               <button
@@ -509,7 +509,7 @@ export function SalesDealRoomPanel({
                   ].join('\n');
                   handleCopy('call_script', fullScript);
                 }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap cursor-pointer"
               >
                 {copiedKey === 'call_script' ? (
                   <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
@@ -521,18 +521,18 @@ export function SalesDealRoomPanel({
             </div>
 
             <div className="space-y-1">
-              <div className="font-semibold text-slate-900 dark:text-slate-100">Permission-Based Opener</div>
-              <p className="text-slate-700 dark:text-slate-300 italic leading-relaxed">
+              <div className="font-semibold text-zinc-900 dark:text-zinc-100">Permission-Based Opener</div>
+              <p className="text-zinc-700 dark:text-zinc-300 italic leading-relaxed">
                 “{callPlaybook.permissionOpener}”
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <div className="font-semibold text-slate-900 dark:text-slate-100">
+                <div className="font-semibold text-zinc-900 dark:text-zinc-100">
                   SPIN / Implication Discovery Questions
                 </div>
-                <ol className="list-decimal pl-4 space-y-1 text-slate-600 dark:text-slate-400 leading-relaxed">
+                <ol className="list-decimal pl-4 space-y-1 text-zinc-600 dark:text-zinc-400 leading-relaxed">
                   {callPlaybook.discoveryQuestions.map((q, i) => (
                     <li key={i}>{q}</li>
                   ))}
@@ -540,10 +540,10 @@ export function SalesDealRoomPanel({
               </div>
 
               <div className="space-y-1.5">
-                <div className="font-semibold text-slate-900 dark:text-slate-100">
+                <div className="font-semibold text-zinc-900 dark:text-zinc-100">
                   Outcome-First Demo Talk Track
                 </div>
-                <ol className="list-decimal pl-4 space-y-1 text-slate-600 dark:text-slate-400 leading-relaxed">
+                <ol className="list-decimal pl-4 space-y-1 text-zinc-600 dark:text-zinc-400 leading-relaxed">
                   {callPlaybook.demoTalkTrack.map((step, i) => (
                     <li key={i}>{step}</li>
                   ))}
@@ -551,18 +551,18 @@ export function SalesDealRoomPanel({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-zinc-100 dark:border-zinc-800">
               <div className="space-y-1.5">
-                <div className="font-semibold text-slate-900 dark:text-slate-100">Value Proof Points</div>
-                <ul className="list-disc pl-4 space-y-1 text-slate-600 dark:text-slate-400">
+                <div className="font-semibold text-zinc-900 dark:text-zinc-100">Value Proof Points</div>
+                <ul className="list-disc pl-4 space-y-1 text-zinc-600 dark:text-zinc-400">
                   {callPlaybook.valueProofPoints.map((pt, i) => (
                     <li key={i}>{pt}</li>
                   ))}
                 </ul>
               </div>
               <div className="space-y-1.5">
-                <div className="font-semibold text-slate-900 dark:text-slate-100">Trial Close Questions</div>
-                <ul className="list-disc pl-4 space-y-1 text-slate-600 dark:text-slate-400">
+                <div className="font-semibold text-zinc-900 dark:text-zinc-100">Trial Close Questions</div>
+                <ul className="list-disc pl-4 space-y-1 text-zinc-600 dark:text-zinc-400">
                   {callPlaybook.trialCloseQuestions.map((q, i) => (
                     <li key={i}>{q}</li>
                   ))}
@@ -570,13 +570,13 @@ export function SalesDealRoomPanel({
               </div>
             </div>
 
-            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-slate-700 dark:text-slate-300">
-              <strong className="text-slate-900 dark:text-slate-100">Next-Step Calendar Lock-In: </strong>
+            <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300">
+              <strong className="text-zinc-900 dark:text-zinc-100">Next-Step Calendar Lock-In: </strong>
               {callPlaybook.nextStepLockIn}
             </div>
           </div>
         ) : (
-          <p className="text-xs text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 pt-2 border-t border-zinc-100 dark:border-zinc-800">
             Click <strong>Generate Call Playbook</strong> to build a tailored discovery &amp; demo call script before speaking with {lead.companyName}.
           </p>
         )}

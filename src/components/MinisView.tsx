@@ -57,6 +57,7 @@ export function MinisView({
 }: MinisViewProps) {
   const [selectedId, setSelectedId] = useState<string>(() => minis[0]?.id ?? '');
   const [viewMode, setViewMode] = useState<'preview' | 'code'>('preview');
+  const [mobilePane, setMobilePane] = useState<'canvas' | 'library'>('canvas');
 
   // Create new Mini modal / composer state
   const [createOpen, setCreateOpen] = useState(false);
@@ -221,13 +222,42 @@ export function MinisView({
   };
 
   return (
-    <div className="h-full flex flex-col lg:flex-row min-h-0">
+    <div className="h-full flex flex-col lg:flex-row min-h-0 bg-[#FAFAFA] dark:bg-[#111114]">
+      <div className="lg:hidden shrink-0 flex items-center gap-1 p-1.5 bg-white dark:bg-[#18181B] border-b border-zinc-200 dark:border-zinc-800">
+        <button
+          type="button"
+          onClick={() => setMobilePane('canvas')}
+          className={`flex-1 py-1.5 px-2 text-xs font-semibold rounded-lg cursor-pointer ${
+            mobilePane === 'canvas'
+              ? 'bg-[#1D4ED8] text-white'
+              : 'text-zinc-600 dark:text-zinc-300'
+          }`}
+        >
+          Live Spark
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobilePane('library')}
+          className={`flex-1 py-1.5 px-2 text-xs font-semibold rounded-lg cursor-pointer ${
+            mobilePane === 'library'
+              ? 'bg-[#1D4ED8] text-white'
+              : 'text-zinc-600 dark:text-zinc-300'
+          }`}
+        >
+          Library ({sortedMinis.length})
+        </button>
+      </div>
+
       {/* Left Library Rail */}
-      <aside className="w-full lg:w-72 shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex flex-col max-h-56 lg:max-h-none">
-        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+      <aside
+        className={`${
+          mobilePane === 'library' ? 'flex flex-1 min-h-0' : 'hidden'
+        } lg:flex lg:flex-none w-full lg:w-72 shrink-0 lg:border-r border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] flex-col`}
+      >
+        <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <LayoutGrid className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
-            <span className="font-display text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+            <span className="font-display text-sm font-bold text-zinc-900 dark:text-zinc-100 truncate">
               Sparks Library
             </span>
           </div>
@@ -244,7 +274,7 @@ export function MinisView({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
+        <div className="flex-1 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/80">
           {sortedMinis.map((mini) => {
             const isSelected = mini.id === activeMini?.id;
             return (
@@ -253,7 +283,7 @@ export function MinisView({
                 className={`group flex items-start justify-between gap-2 px-4 py-3 transition-colors ${
                   isSelected
                     ? 'bg-[#1D4ED8]/8 dark:bg-[#3B82F6]/12'
-                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                    : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/50'
                 }`}
               >
                 <button
@@ -261,6 +291,7 @@ export function MinisView({
                   onClick={() => {
                     setSelectedId(mini.id);
                     setGenError(null);
+                    setMobilePane('canvas');
                   }}
                   className="flex-1 min-w-0 text-left cursor-pointer"
                 >
@@ -269,7 +300,7 @@ export function MinisView({
                       className={`text-xs font-semibold truncate ${
                         isSelected
                           ? 'text-[#1D4ED8] dark:text-[#93C5FD]'
-                          : 'text-slate-900 dark:text-slate-100'
+                          : 'text-zinc-900 dark:text-zinc-100'
                       }`}
                     >
                       {mini.name}
@@ -281,10 +312,10 @@ export function MinisView({
                       />
                     )}
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5 leading-snug">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 line-clamp-2 mt-0.5 leading-snug">
                     {mini.description}
                   </p>
-                  <div className="text-[10px] font-mono text-slate-400 mt-1">
+                  <div className="text-xs font-mono text-zinc-400 mt-1">
                     {mini.category}
                   </div>
                 </button>
@@ -294,7 +325,7 @@ export function MinisView({
                     type="button"
                     onClick={() => onTogglePin(mini.id)}
                     aria-label={mini.pinned ? `Unpin ${mini.name}` : `Pin ${mini.name}`}
-                    className="p-1 text-slate-400 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] rounded cursor-pointer"
+                    className="p-1 text-zinc-400 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] rounded cursor-pointer"
                   >
                     <Pin className="w-3 h-3" aria-hidden="true" />
                   </button>
@@ -302,7 +333,7 @@ export function MinisView({
                     type="button"
                     onClick={() => onDeleteMini(mini.id)}
                     aria-label={`Delete ${mini.name}`}
-                    className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded cursor-pointer"
+                    className="p-1 text-zinc-400 hover:text-red-600 dark:hover:text-red-400 rounded cursor-pointer"
                   >
                     <Trash2 className="w-3 h-3" aria-hidden="true" />
                   </button>
@@ -314,29 +345,33 @@ export function MinisView({
       </aside>
 
       {/* Main Sandboxed Mini Canvas */}
-      <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#F8F9FA] dark:bg-[#0B0F19]">
+      <div
+        className={`${
+          mobilePane === 'canvas' ? 'flex flex-1' : 'hidden'
+        } lg:flex flex-1 min-w-0 min-h-0 flex-col bg-[#FAFAFA] dark:bg-[#111114]`}
+      >
         {activeMini ? (
           <>
             {/* Canvas Header */}
-            <div className="px-4 sm:px-6 py-3 bg-white dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div className="px-4 sm:px-6 py-3 bg-white dark:bg-[#18181B] border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
               <div className="min-w-0">
-                <h1 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                <h1 className="font-display text-sm sm:text-base font-bold text-zinc-900 dark:text-zinc-100 truncate">
                   {activeMini.name}
                 </h1>
-                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
                   {activeMini.description} · Isolated offline sandbox
                 </p>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-50 dark:bg-slate-900">
+                <div className="inline-flex rounded-lg border border-zinc-200 dark:border-zinc-700 overflow-hidden bg-zinc-50 dark:bg-zinc-900">
                   <button
                     type="button"
                     onClick={() => setViewMode('preview')}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
                       viewMode === 'preview'
-                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold'
-                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-semibold'
+                        : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                     }`}
                   >
                     <Eye className="w-3.5 h-3.5" aria-hidden="true" />
@@ -347,8 +382,8 @@ export function MinisView({
                     onClick={() => setViewMode('code')}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
                       viewMode === 'code'
-                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold'
-                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-semibold'
+                        : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                     }`}
                   >
                     <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -359,7 +394,7 @@ export function MinisView({
                 <button
                   type="button"
                   onClick={handleExportHtml}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
                   Export HTML
@@ -385,7 +420,7 @@ export function MinisView({
             {/* Sandboxed Live Mini Viewport or Source Editor */}
             <div className="flex-1 min-h-0 p-4 sm:p-5 flex flex-col">
               {viewMode === 'preview' ? (
-                <div className="flex-1 min-h-[360px] bg-white border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs">
+                <div className="flex-1 min-h-[360px] bg-white border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden shadow-xs">
                   <iframe
                     key={`${activeMini.id}:${activeMini.updatedAt}`}
                     title={activeMini.name}
@@ -396,9 +431,9 @@ export function MinisView({
                   />
                 </div>
               ) : (
-                <div className="flex-1 min-h-[360px] flex flex-col bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                  <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-900/60">
-                    <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                <div className="flex-1 min-h-[360px] flex flex-col bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+                  <div className="px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2 bg-zinc-50 dark:bg-zinc-900/60">
+                    <span className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
                       Single-file HTML5 · Strict CSP enforced on render
                     </span>
                     <button
@@ -417,7 +452,7 @@ export function MinisView({
                       setCodeDirty(true);
                     }}
                     spellCheck={false}
-                    className="flex-1 w-full p-4 font-mono text-xs text-slate-800 dark:text-slate-200 bg-transparent focus:outline-none resize-none leading-relaxed"
+                    className="flex-1 w-full p-4 font-mono text-xs text-zinc-800 dark:text-zinc-200 bg-transparent focus:outline-none resize-none leading-relaxed"
                   />
                 </div>
               )}
@@ -426,14 +461,14 @@ export function MinisView({
             {/* Iterate / Refine Bar */}
             <form
               onSubmit={handleRefineMini}
-              className="px-4 sm:px-6 py-3 bg-white dark:bg-[#111827] border-t border-slate-200 dark:border-slate-800 flex items-center gap-2 shrink-0"
+              className="px-4 sm:px-6 py-3 bg-white dark:bg-[#18181B] border-t border-zinc-200 dark:border-zinc-800 flex items-center gap-2 shrink-0"
             >
               <input
                 type="text"
                 value={refinePrompt}
                 onChange={(e) => setRefinePrompt(e.target.value)}
                 placeholder={`Iterate on "${activeMini.name}" (e.g. add dark theme toggle, CSV export, or extra fields)...`}
-                className="flex-1 min-w-0 px-3 py-2 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30 focus:border-[#1D4ED8]"
+                className="flex-1 min-w-0 px-3 py-2 text-xs sm:text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30 focus:border-[#1D4ED8]"
               />
               <button
                 type="submit"
@@ -458,10 +493,10 @@ export function MinisView({
           <div className="flex-1 flex items-center justify-center p-6 text-center">
             <div className="max-w-sm space-y-3">
               <Sparkles className="w-7 h-7 text-[#1D4ED8] mx-auto" aria-hidden="true" />
-              <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+              <h2 className="font-display text-base font-bold text-zinc-900 dark:text-zinc-100">
                 Build your first Kova Spark
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 Describe any calculator, tracker, quiz, or interactive utility and Kova builds a live sandboxed Spark app in seconds.
               </p>
               <button
@@ -485,13 +520,13 @@ export function MinisView({
           aria-labelledby="build-mini-title"
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-lg bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="w-full max-w-lg bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-200 dark:border-zinc-800">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
                 <h2
                   id="build-mini-title"
-                  className="font-display text-sm font-bold text-slate-900 dark:text-slate-100"
+                  className="font-display text-sm font-bold text-zinc-900 dark:text-zinc-100"
                 >
                   Generate Instant Kova Spark
                 </h2>
@@ -501,7 +536,7 @@ export function MinisView({
                 disabled={isGenerating}
                 onClick={() => setCreateOpen(false)}
                 aria-label="Close Spark builder"
-                className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 rounded cursor-pointer"
+                className="p-1 text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 rounded cursor-pointer"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -518,7 +553,7 @@ export function MinisView({
               <div>
                 <label
                   htmlFor="mini-prompt-input"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5"
                 >
                   What interactive Spark should Kova build?
                 </label>
@@ -528,12 +563,12 @@ export function MinisView({
                   value={createPrompt}
                   onChange={(e) => setCreatePrompt(e.target.value)}
                   placeholder="Describe inputs, calculations, or interactions (e.g. an interactive study flashcard deck with spaced repetition score)..."
-                  className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30 focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30 focus:border-[#1D4ED8]"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
                   Quick ideas
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
@@ -543,7 +578,7 @@ export function MinisView({
                       type="button"
                       disabled={isGenerating}
                       onClick={() => setCreatePrompt(idea)}
-                      className="text-left px-2.5 py-2 text-xs text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-900/70 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg transition-colors cursor-pointer"
+                      className="text-left px-2.5 py-2 text-xs text-zinc-700 dark:text-zinc-300 bg-zinc-50 dark:bg-zinc-900/70 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-lg transition-colors cursor-pointer"
                     >
                       {idea}
                     </button>
@@ -556,7 +591,7 @@ export function MinisView({
                   type="button"
                   disabled={isGenerating}
                   onClick={() => setCreateOpen(false)}
-                  className="px-3.5 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                  className="px-3.5 py-2 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg cursor-pointer"
                 >
                   Cancel
                 </button>

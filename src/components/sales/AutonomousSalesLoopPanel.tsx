@@ -124,7 +124,7 @@ const INTENT_META: Record<
   },
   out_of_office: {
     label: 'Out of Office',
-    toneClass: 'text-slate-500 dark:text-slate-400',
+    toneClass: 'text-zinc-500 dark:text-zinc-400',
   },
   bounce: {
     label: 'Bounced (Suppressed)',
@@ -691,7 +691,7 @@ export function AutonomousSalesLoopPanel({
               className="rounded-lg border border-zinc-200/80 dark:border-white/[0.08] bg-zinc-50/70 dark:bg-[#111114] p-3 space-y-1"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-mono font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
+                <span className="text-xs font-mono font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
                   STEP {stage.step}
                 </span>
                 <ArrowRight className="w-3 h-3 text-zinc-400" aria-hidden="true" />
@@ -700,7 +700,7 @@ export function AutonomousSalesLoopPanel({
                 <span>{stage.title}</span>
                 <DetailHint title={`Step ${stage.step}: ${stage.title}`} detail={stage.detail} />
               </div>
-              <div className="pt-0.5 text-[11px] font-mono text-zinc-600 dark:text-zinc-400 truncate">
+              <div className="pt-0.5 text-xs font-mono text-zinc-600 dark:text-zinc-400 truncate">
                 {stage.status}
               </div>
             </div>
@@ -708,16 +708,16 @@ export function AutonomousSalesLoopPanel({
         </div>
 
         {/* Autonomous Mode & Action Controls */}
-        <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+        <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-[#0B0F19] shrink-0">
+            <div className="inline-flex rounded-lg border border-zinc-200 dark:border-zinc-700 p-0.5 bg-zinc-50 dark:bg-[#111114] shrink-0">
               <button
                 type="button"
                 onClick={() => setConfig((prev) => ({ ...prev, mode: 'auto_draft' }))}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                   config.mode === 'auto_draft'
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
                 Auto-Draft (Safe)
@@ -727,8 +727,8 @@ export function AutonomousSalesLoopPanel({
                 onClick={() => setConfig((prev) => ({ ...prev, mode: 'full_autopilot' }))}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                   config.mode === 'full_autopilot'
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    ? 'bg-[#1D4ED8] text-white shadow-xs'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
                 Full Autopilot (Auto-Reply)
@@ -740,7 +740,7 @@ export function AutonomousSalesLoopPanel({
                 type="button"
                 disabled={Boolean(runningCycle)}
                 onClick={() => void handleRunCycle(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-800 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap"
               >
                 {runningCycle === 'simulation' ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -768,55 +768,55 @@ export function AutonomousSalesLoopPanel({
 
           {/* Guardrails & Scheduling Settings */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-            <label className="flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-[#0B0F19] cursor-pointer">
+            <label className="flex items-center gap-2 p-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-[#111114] cursor-pointer">
               <input
                 type="checkbox"
                 checked={config.autoExtractD2CAssets}
                 onChange={(e) =>
                   setConfig((prev) => ({ ...prev, autoExtractD2CAssets: e.target.checked }))
                 }
-                className="rounded border-slate-300 text-[#1D4ED8]"
+                className="rounded border-zinc-300 text-[#1D4ED8]"
               />
-              <span className="text-slate-700 dark:text-slate-300">
+              <span className="text-zinc-700 dark:text-zinc-300">
                 Extract D2C links &amp; coupons
               </span>
             </label>
-            <label className="flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-[#0B0F19] cursor-pointer">
+            <label className="flex items-center gap-2 p-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-[#111114] cursor-pointer">
               <input
                 type="checkbox"
                 checked={config.autoSuppressOptOuts}
                 onChange={(e) =>
                   setConfig((prev) => ({ ...prev, autoSuppressOptOuts: e.target.checked }))
                 }
-                className="rounded border-slate-300 text-[#1D4ED8]"
+                className="rounded border-zinc-300 text-[#1D4ED8]"
               />
-              <span className="text-slate-700 dark:text-slate-300">
+              <span className="text-zinc-700 dark:text-zinc-300">
                 Auto-suppress opt-outs ({suppressedEmails.length})
               </span>
             </label>
-            <label className="flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-[#0B0F19] cursor-pointer">
+            <label className="flex items-center gap-2 p-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-[#111114] cursor-pointer">
               <input
                 type="checkbox"
                 checked={config.autoImportReferrals}
                 onChange={(e) =>
                   setConfig((prev) => ({ ...prev, autoImportReferrals: e.target.checked }))
                 }
-                className="rounded border-slate-300 text-[#1D4ED8]"
+                className="rounded border-zinc-300 text-[#1D4ED8]"
               />
-              <span className="text-slate-700 dark:text-slate-300">
+              <span className="text-zinc-700 dark:text-zinc-300">
                 Auto-add referred contacts
               </span>
             </label>
-            <label className="flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-[#0B0F19] cursor-pointer">
+            <label className="flex items-center gap-2 p-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-[#111114] cursor-pointer">
               <input
                 type="checkbox"
                 checked={config.enableAutoFollowUps}
                 onChange={(e) =>
                   setConfig((prev) => ({ ...prev, enableAutoFollowUps: e.target.checked }))
                 }
-                className="rounded border-slate-300 text-[#1D4ED8]"
+                className="rounded border-zinc-300 text-[#1D4ED8]"
               />
-              <span className="text-slate-700 dark:text-slate-300">
+              <span className="text-zinc-700 dark:text-zinc-300">
                 Day-{config.firstFollowUpDelayDays}/Day-{config.secondFollowUpDelayDays} follow-ups
               </span>
             </label>
@@ -824,7 +824,7 @@ export function AutonomousSalesLoopPanel({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
             <label className="block space-y-1">
-              <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
+              <span className="inline-flex items-center gap-0.5 text-xs font-medium text-zinc-600 dark:text-zinc-400">
                 <span>Demo Booking Link</span>
                 <DetailHint
                   title="Cal.com / Calendly Link"
@@ -840,7 +840,7 @@ export function AutonomousSalesLoopPanel({
               />
             </label>
             <label className="block space-y-1">
-              <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
+              <span className="inline-flex items-center gap-0.5 text-xs font-medium text-zinc-600 dark:text-zinc-400">
                 <span>Hot-Deal Alert Webhook</span>
                 <DetailHint
                   title="Optional Webhook URL"
@@ -862,13 +862,13 @@ export function AutonomousSalesLoopPanel({
       </div>
 
       {/* Section 2: Recommended Mail Stack Connector (Brevo + Zoho Mail + Webhook) */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-4">
+      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               Best Mail Architecture: Brevo + Zoho Mail Integration
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
               Pick the best sending + receiving stack for your volume. Brevo API + Zoho Mail IMAP gives 300/day free deliverability with reliable 2-way custom-domain reply sync.
             </p>
           </div>
@@ -901,16 +901,16 @@ export function AutonomousSalesLoopPanel({
                 className={`text-left p-3 rounded-lg border transition-colors cursor-pointer space-y-1 ${
                   active
                     ? 'border-[#1D4ED8] dark:border-[#60A5FA] bg-[#1D4ED8]/5 dark:bg-[#3B82F6]/10'
-                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-white dark:bg-[#0B0F19]'
+                    : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 bg-white dark:bg-[#111114]'
                 }`}
               >
-                <div className="text-[10px] font-mono font-semibold uppercase tracking-wide text-[#1D4ED8] dark:text-[#60A5FA]">
+                <div className="text-xs font-mono font-semibold uppercase tracking-wide text-[#1D4ED8] dark:text-[#60A5FA]">
                   {preset.tag}
                 </div>
-                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+                <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 leading-snug">
                   {preset.name}
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="text-xs text-zinc-500 dark:text-zinc-400">
                   {preset.monthlyCost}
                 </div>
               </button>
@@ -919,38 +919,38 @@ export function AutonomousSalesLoopPanel({
         </div>
 
         {/* Selected Preset Details */}
-        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-[#0B0F19] p-3.5 space-y-2.5 text-xs">
-          <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
+        <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-[#111114] p-3.5 space-y-2.5 text-xs">
+          <p className="text-zinc-700 dark:text-zinc-300 leading-relaxed">
             {selectedPreset.bestFor}
           </p>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
             <div>
-              <span className="text-slate-500 dark:text-slate-400">Outbound:</span>{' '}
-              <span className="font-medium text-slate-900 dark:text-slate-100">
+              <span className="text-zinc-500 dark:text-zinc-400">Outbound:</span>{' '}
+              <span className="font-medium text-zinc-900 dark:text-zinc-100">
                 {selectedPreset.outboundChannel}
               </span>
             </div>
             <div>
-              <span className="text-slate-500 dark:text-slate-400">Inbound Replies:</span>{' '}
-              <span className="font-medium text-slate-900 dark:text-slate-100">
+              <span className="text-zinc-500 dark:text-zinc-400">Inbound Replies:</span>{' '}
+              <span className="font-medium text-zinc-900 dark:text-zinc-100">
                 {selectedPreset.inboundChannel}
               </span>
             </div>
             <div>
-              <span className="text-slate-500 dark:text-slate-400">Daily Capacity:</span>{' '}
-              <span className="font-mono text-slate-900 dark:text-slate-100">
+              <span className="text-zinc-500 dark:text-zinc-400">Daily Capacity:</span>{' '}
+              <span className="font-mono text-zinc-900 dark:text-zinc-100">
                 {selectedPreset.dailyCapacity}
               </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-800">
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-zinc-200/70 dark:border-zinc-800">
+            <div className="flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-400 min-w-0">
               <Webhook className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
-              <span className="shrink-0 font-medium text-slate-700 dark:text-slate-300">
+              <span className="shrink-0 font-medium text-zinc-700 dark:text-zinc-300">
                 Brevo Inbound Webhook:
               </span>
-              <code className="font-mono text-[11px] truncate text-slate-800 dark:text-slate-200">
+              <code className="font-mono text-xs truncate text-zinc-800 dark:text-zinc-200">
                 {webhookUrl}
               </code>
             </div>
@@ -958,7 +958,7 @@ export function AutonomousSalesLoopPanel({
               <button
                 type="button"
                 onClick={() => handleCopy('webhook', webhookUrl)}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer"
               >
                 {copiedKey === 'webhook' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                 {copiedKey === 'webhook' ? 'Copied URL' : 'Copy Webhook URL'}
@@ -966,7 +966,7 @@ export function AutonomousSalesLoopPanel({
               <button
                 type="button"
                 onClick={() => setShowWebhookEnv((v) => !v)}
-                className="text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:underline cursor-pointer"
+                className="text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:underline cursor-pointer"
               >
                 {showWebhookEnv ? 'Hide Vercel Env' : 'View Vercel Env'}
               </button>
@@ -974,19 +974,19 @@ export function AutonomousSalesLoopPanel({
           </div>
 
           {showWebhookEnv && (
-            <div className="rounded-lg bg-slate-950 text-emerald-300 p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+            <div className="rounded-lg bg-zinc-950 text-emerald-300 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
                 <span>Paste in Vercel -&gt; Settings -&gt; Environment Variables (Production)</span>
                 <button
                   type="button"
                   onClick={() => handleCopy('env', selectedPreset.envSnippet)}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-slate-100 rounded cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-100 rounded cursor-pointer"
                 >
                   {copiedKey === 'env' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                   {copiedKey === 'env' ? 'Copied' : 'Copy'}
                 </button>
               </div>
-              <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">
+              <pre className="font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">
                 {selectedPreset.envSnippet}
               </pre>
             </div>
@@ -995,13 +995,13 @@ export function AutonomousSalesLoopPanel({
 
         {/* Optional Memory-Only Session BYOM Connection Tester */}
         {showByomTester && (
-          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-[#0B0F19] p-4 space-y-3">
+          <div className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-[#111114] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                   Live Brevo &amp; Zoho Mail Connection Tester (Memory-Only Session)
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
                   Credentials entered here stay strictly in browser memory for testing/running this session — never written to localStorage or server logs.
                 </p>
               </div>
@@ -1010,7 +1010,7 @@ export function AutonomousSalesLoopPanel({
                   type="button"
                   disabled={testingConn}
                   onClick={() => void handleTestMailConnection(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:bg-white dark:hover:bg-zinc-800 rounded-lg cursor-pointer"
                 >
                   Test Server Env Mail
                 </button>
@@ -1019,8 +1019,8 @@ export function AutonomousSalesLoopPanel({
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
               {/* Outbound Brevo / SMTP */}
-              <div className="space-y-2 p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]">
-                <div className="font-semibold text-slate-900 dark:text-slate-100">
+              <div className="space-y-2 p-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B]">
+                <div className="font-semibold text-zinc-900 dark:text-zinc-100">
                   Outbound (Brevo API or Zoho SMTP)
                 </div>
                 <input
@@ -1028,7 +1028,7 @@ export function AutonomousSalesLoopPanel({
                   value={byom.fromAddress}
                   onChange={(e) => setByom((p) => ({ ...p, fromAddress: e.target.value }))}
                   placeholder="From email: partnerships@yourdomain.com"
-                  className="w-full px-2.5 py-1.5 text-xs font-mono rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                 />
                 <input
                   type="password"
@@ -1036,7 +1036,7 @@ export function AutonomousSalesLoopPanel({
                   value={byom.brevoApiKey}
                   onChange={(e) => setByom((p) => ({ ...p, brevoApiKey: e.target.value }))}
                   placeholder="Brevo API Key (xkeysib-...) — optional if using Zoho SMTP"
-                  className="w-full px-2.5 py-1.5 text-xs font-mono rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                 />
                 <div className="grid grid-cols-3 gap-2">
                   <input
@@ -1044,7 +1044,7 @@ export function AutonomousSalesLoopPanel({
                     value={byom.smtpHost}
                     onChange={(e) => setByom((p) => ({ ...p, smtpHost: e.target.value }))}
                     placeholder="smtppro.zoho.in"
-                    className="col-span-2 px-2.5 py-1.5 text-xs font-mono rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                    className="col-span-2 px-2.5 py-1.5 text-xs font-mono rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                   />
                   <input
                     type="number"
@@ -1052,7 +1052,7 @@ export function AutonomousSalesLoopPanel({
                     onChange={(e) =>
                       setByom((p) => ({ ...p, smtpPort: Number(e.target.value) || 465 }))
                     }
-                    className="px-2.5 py-1.5 text-xs font-mono rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                    className="px-2.5 py-1.5 text-xs font-mono rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -1061,7 +1061,7 @@ export function AutonomousSalesLoopPanel({
                     value={byom.smtpUser}
                     onChange={(e) => setByom((p) => ({ ...p, smtpUser: e.target.value }))}
                     placeholder="Zoho SMTP email"
-                    className="px-2.5 py-1.5 text-xs font-mono rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                    className="px-2.5 py-1.5 text-xs font-mono rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                   />
                   <input
                     type="password"
@@ -1069,14 +1069,14 @@ export function AutonomousSalesLoopPanel({
                     value={byom.smtpPass}
                     onChange={(e) => setByom((p) => ({ ...p, smtpPass: e.target.value }))}
                     placeholder="Zoho App Password"
-                    className="px-2.5 py-1.5 text-xs font-mono rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                    className="px-2.5 py-1.5 text-xs font-mono rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                   />
                 </div>
               </div>
 
               {/* Inbound Zoho IMAP */}
-              <div className="space-y-2 p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]">
-                <div className="font-semibold text-slate-900 dark:text-slate-100">
+              <div className="space-y-2 p-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B]">
+                <div className="font-semibold text-zinc-900 dark:text-zinc-100">
                   Inbound Reply Sync (Zoho Mail IMAP)
                 </div>
                 <div className="grid grid-cols-3 gap-2">
@@ -1085,7 +1085,7 @@ export function AutonomousSalesLoopPanel({
                     value={byom.imapHost}
                     onChange={(e) => setByom((p) => ({ ...p, imapHost: e.target.value }))}
                     placeholder="imappro.zoho.in"
-                    className="col-span-2 px-2.5 py-1.5 text-xs font-mono rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                    className="col-span-2 px-2.5 py-1.5 text-xs font-mono rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                   />
                   <input
                     type="number"
@@ -1093,7 +1093,7 @@ export function AutonomousSalesLoopPanel({
                     onChange={(e) =>
                       setByom((p) => ({ ...p, imapPort: Number(e.target.value) || 993 }))
                     }
-                    className="px-2.5 py-1.5 text-xs font-mono rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                    className="px-2.5 py-1.5 text-xs font-mono rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                   />
                 </div>
                 <input
@@ -1101,7 +1101,7 @@ export function AutonomousSalesLoopPanel({
                   value={byom.imapUser}
                   onChange={(e) => setByom((p) => ({ ...p, imapUser: e.target.value }))}
                   placeholder="Zoho mailbox: partnerships@yourdomain.com"
-                  className="w-full px-2.5 py-1.5 text-xs font-mono rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                 />
                 <input
                   type="password"
@@ -1109,14 +1109,14 @@ export function AutonomousSalesLoopPanel({
                   value={byom.imapPass}
                   onChange={(e) => setByom((p) => ({ ...p, imapPass: e.target.value }))}
                   placeholder="Zoho App Password (same as SMTP)"
-                  className="w-full px-2.5 py-1.5 text-xs font-mono rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                 />
                 <div className="pt-1 flex justify-end">
                   <button
                     type="button"
                     disabled={testingConn}
                     onClick={() => void handleTestMailConnection(false)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white disabled:opacity-50 rounded-lg cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white disabled:opacity-50 rounded-lg cursor-pointer"
                   >
                     {testingConn ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -1141,8 +1141,8 @@ export function AutonomousSalesLoopPanel({
 
             {testResult && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-2.5 space-y-0.5">
-                  <div className="font-semibold text-slate-900 dark:text-slate-100 flex items-center justify-between">
+                <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-2.5 space-y-0.5">
+                  <div className="font-semibold text-zinc-900 dark:text-zinc-100 flex items-center justify-between">
                     <span>Outbound · {testResult.outbound.provider}</span>
                     <span
                       className={
@@ -1158,12 +1158,12 @@ export function AutonomousSalesLoopPanel({
                         : 'Skipped'}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400">
                     {testResult.outbound.detail}
                   </p>
                 </div>
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-2.5 space-y-0.5">
-                  <div className="font-semibold text-slate-900 dark:text-slate-100 flex items-center justify-between">
+                <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-2.5 space-y-0.5">
+                  <div className="font-semibold text-zinc-900 dark:text-zinc-100 flex items-center justify-between">
                     <span>Inbound · {testResult.inbound.provider}</span>
                     <span
                       className={
@@ -1179,7 +1179,7 @@ export function AutonomousSalesLoopPanel({
                         : 'Skipped'}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400">
                     {testResult.inbound.detail}
                   </p>
                 </div>
@@ -1191,14 +1191,14 @@ export function AutonomousSalesLoopPanel({
 
       {/* Section 3: Autonomous Action Feed & Extracted D2C Deal Assets */}
       {latestCycle ? (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-4">
+        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                 Latest Autonomous Cycle Report{' '}
                 {latestCycle.simulationMode ? '(End-to-End D2C Simulation)' : `(${latestCycle.inboxSource})`}
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
                 Completed {new Date(latestCycle.completedAt).toLocaleString()} · Mode: {latestCycle.mode}
               </p>
             </div>
@@ -1206,32 +1206,32 @@ export function AutonomousSalesLoopPanel({
 
           {/* KPI Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F19] px-3 py-2">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Replies Scanned</div>
-              <div className="text-base font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#111114] px-3 py-2">
+              <div className="text-xs text-zinc-500 dark:text-zinc-400">Replies Scanned</div>
+              <div className="text-base font-semibold font-mono tabular-nums text-zinc-900 dark:text-zinc-100">
                 {latestCycle.scannedInboxCount}
               </div>
             </div>
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F19] px-3 py-2">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Hot Deals</div>
+            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#111114] px-3 py-2">
+              <div className="text-xs text-zinc-500 dark:text-zinc-400">Hot Deals</div>
               <div className="text-base font-semibold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
                 {latestCycle.summary.hotDealsCount}
               </div>
             </div>
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F19] px-3 py-2">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">D2C Assets Extracted</div>
+            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#111114] px-3 py-2">
+              <div className="text-xs text-zinc-500 dark:text-zinc-400">D2C Assets Extracted</div>
               <div className="text-base font-semibold font-mono tabular-nums text-[#1D4ED8] dark:text-[#60A5FA]">
                 {latestCycle.summary.d2cAssetsExtractedCount}
               </div>
             </div>
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F19] px-3 py-2">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Follow-Ups</div>
-              <div className="text-base font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#111114] px-3 py-2">
+              <div className="text-xs text-zinc-500 dark:text-zinc-400">Follow-Ups</div>
+              <div className="text-base font-semibold font-mono tabular-nums text-zinc-900 dark:text-zinc-100">
                 {latestCycle.summary.followUpsSentCount + latestCycle.summary.followUpsDraftedCount}
               </div>
             </div>
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F19] px-3 py-2">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Opt-Outs Blocked</div>
+            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#111114] px-3 py-2">
+              <div className="text-xs text-zinc-500 dark:text-zinc-400">Opt-Outs Blocked</div>
               <div className="text-base font-semibold font-mono tabular-nums text-red-600 dark:text-red-400">
                 {latestCycle.summary.optOutsSuppressedCount}
               </div>
@@ -1249,12 +1249,12 @@ export function AutonomousSalesLoopPanel({
           {/* Processed Inbound Replies */}
           {latestCycle.processedReplies.length > 0 && (
             <div className="space-y-2">
-              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                <Inbox className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+              <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
+                <Inbox className="w-3.5 h-3.5 text-zinc-500" aria-hidden="true" />
                 Processed Inbound Replies ({latestCycle.processedReplies.length})
               </div>
 
-              <div className="rounded-lg border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800">
+              <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 divide-y divide-zinc-200 dark:divide-zinc-800">
                 {latestCycle.processedReplies.map((item) => {
                   const meta = INTENT_META[item.classification.intent];
                   const expanded = expandedReplyId === item.id;
@@ -1270,37 +1270,37 @@ export function AutonomousSalesLoopPanel({
                       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                         <div className="min-w-0 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                            <span className="font-semibold text-slate-900 dark:text-slate-100">
+                            <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                               {item.companyName}
                             </span>
-                            <span className="font-mono text-slate-500 dark:text-slate-400">
+                            <span className="font-mono text-zinc-500 dark:text-zinc-400">
                               {item.fromEmail}
                             </span>
-                            <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+                            <span className="text-zinc-300 dark:text-zinc-700" aria-hidden="true">·</span>
                             <span className={`font-semibold ${meta.toneClass}`}>
                               {meta.label}
                             </span>
-                            <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
-                            <span className="text-slate-600 dark:text-slate-400 capitalize">
+                            <span className="text-zinc-300 dark:text-zinc-700" aria-hidden="true">·</span>
+                            <span className="text-zinc-600 dark:text-zinc-400 capitalize">
                               CRM -&gt; {item.classification.recommendedStage}
                             </span>
                           </div>
-                          <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
+                          <div className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
                             {item.subject}
                           </div>
-                          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                          <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
                             {item.classification.summary}
                           </p>
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
                           {item.actionTaken === 'suppress_no_reply' ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                            <span className="inline-flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400">
                               <Ban className="w-3.5 h-3.5" aria-hidden="true" />
                               Suppressed (No Reply)
                             </span>
                           ) : item.sentMessageId ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
                               <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                               Auto-Sent
                             </span>
@@ -1309,7 +1309,7 @@ export function AutonomousSalesLoopPanel({
                               type="button"
                               disabled={Boolean(sendingActionIds[item.id])}
                               onClick={() => void handleSendDraftedReply(latestCycle.id, item)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap"
                             >
                               {sendingActionIds[item.id] ? (
                                 <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
@@ -1324,7 +1324,7 @@ export function AutonomousSalesLoopPanel({
                             <button
                               type="button"
                               onClick={() => setExpandedReplyId(expanded ? null : item.id)}
-                              className="text-[11px] font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer"
+                              className="text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer"
                             >
                               {expanded ? 'Hide Reply' : 'View Auto-Reply'}
                             </button>
@@ -1334,16 +1334,16 @@ export function AutonomousSalesLoopPanel({
 
                       {/* Extracted D2C Deal Assets */}
                       {hasAssets && (
-                        <div className="rounded-lg border border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/15 p-2.5 space-y-1.5 text-[11px]">
+                        <div className="rounded-lg border border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/15 p-2.5 space-y-1.5 text-xs">
                           <div className="font-semibold text-emerald-900 dark:text-emerald-300">
                             Extracted D2C / Deal Assets (Synced to CRM Notes)
                           </div>
-                          <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-slate-700 dark:text-slate-300">
+                          <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-zinc-700 dark:text-zinc-300">
                             {assets.couponCodes.length > 0 && (
                               <span className="inline-flex items-center gap-1">
                                 <Tag className="w-3 h-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                                 Coupon:{' '}
-                                <strong className="font-mono text-slate-900 dark:text-slate-100">
+                                <strong className="font-mono text-zinc-900 dark:text-zinc-100">
                                   {assets.couponCodes.join(', ')}
                                 </strong>
                               </span>
@@ -1351,7 +1351,7 @@ export function AutonomousSalesLoopPanel({
                             {assets.commissionRates.length > 0 && (
                               <span>
                                 Terms:{' '}
-                                <strong className="font-mono text-slate-900 dark:text-slate-100">
+                                <strong className="font-mono text-zinc-900 dark:text-zinc-100">
                                   {assets.commissionRates.join(', ')}
                                 </strong>
                               </span>
@@ -1360,7 +1360,7 @@ export function AutonomousSalesLoopPanel({
                               <span className="inline-flex items-center gap-1">
                                 <UserPlus className="w-3 h-3 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
                                 Referral Added:{' '}
-                                <strong className="font-mono text-slate-900 dark:text-slate-100">
+                                <strong className="font-mono text-zinc-900 dark:text-zinc-100">
                                   {assets.referralEmails.join(', ')}
                                 </strong>
                               </span>
@@ -1388,11 +1388,11 @@ export function AutonomousSalesLoopPanel({
 
                       {/* Autonomous Reply Preview */}
                       {expanded && item.replyBody && (
-                        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F19] p-3 space-y-1.5 text-xs">
-                          <div className="font-medium text-slate-900 dark:text-slate-100">
+                        <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#111114] p-3 space-y-1.5 text-xs">
+                          <div className="font-medium text-zinc-900 dark:text-zinc-100">
                             Subject: {item.replySubject}
                           </div>
-                          <pre className="font-sans text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
+                          <pre className="font-sans text-xs text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap leading-relaxed">
                             {item.replyBody}
                           </pre>
                         </div>
@@ -1406,11 +1406,11 @@ export function AutonomousSalesLoopPanel({
 
           {/* Automated Follow-Ups Queue */}
           {latestCycle.followUps.length > 0 && (
-            <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+            <div className="space-y-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+              <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                 Smart Follow-Up Queue ({latestCycle.followUps.length} silent leads)
               </div>
-              <div className="rounded-lg border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800">
+              <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 divide-y divide-zinc-200 dark:divide-zinc-800">
                 {latestCycle.followUps.map((fu) => (
                   <div
                     key={fu.id}
@@ -1418,22 +1418,22 @@ export function AutonomousSalesLoopPanel({
                   >
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-x-2">
-                        <span className="font-semibold text-slate-900 dark:text-slate-100">
+                        <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                           {fu.companyName}
                         </span>
-                        <span className="font-mono text-slate-500 dark:text-slate-400">
+                        <span className="font-mono text-zinc-500 dark:text-zinc-400">
                           {fu.contactEmail}
                         </span>
-                        <span className="text-slate-500 dark:text-slate-400 font-mono">
+                        <span className="text-zinc-500 dark:text-zinc-400 font-mono">
                           Follow-Up #{fu.touchNumber} ({fu.daysSinceLastOutbound}d silent)
                         </span>
                       </div>
-                      <div className="text-slate-600 dark:text-slate-400 truncate">
+                      <div className="text-zinc-600 dark:text-zinc-400 truncate">
                         {fu.subject} — {fu.body.replace(/\s+/g, ' ').slice(0, 120)}
                       </div>
                     </div>
                     {fu.status === 'sent' ? (
-                      <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 shrink-0">
+                      <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400 shrink-0">
                         Sent via {fu.provider}
                       </span>
                     ) : (
@@ -1441,7 +1441,7 @@ export function AutonomousSalesLoopPanel({
                         type="button"
                         disabled={Boolean(sendingActionIds[fu.id])}
                         onClick={() => void handleSendFollowUp(latestCycle.id, fu)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-md cursor-pointer shrink-0 whitespace-nowrap"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-md cursor-pointer shrink-0 whitespace-nowrap"
                       >
                         {sendingActionIds[fu.id] ? (
                           <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
@@ -1458,11 +1458,11 @@ export function AutonomousSalesLoopPanel({
           )}
         </div>
       ) : (
-        <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] p-6 text-center space-y-2">
-          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+        <div className="rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#18181B] p-6 text-center space-y-2">
+          <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
             Ready to test the full Research -&gt; Send -&gt; Receive -&gt; D2C Close loop
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-lg mx-auto">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-lg mx-auto">
             Click <strong>Simulate Full D2C Loop</strong> above to watch Agent Kova classify incoming D2C brand replies, extract product URLs &amp; coupon codes, block opt-outs, import referrals, queue Day-3 follow-ups, and update your CRM automatically.
           </p>
         </div>

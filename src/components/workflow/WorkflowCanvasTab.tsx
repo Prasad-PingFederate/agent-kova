@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -88,11 +88,11 @@ function statusDotClass(status: WorkflowNodeStatus): string {
     case 'completed':
       return 'bg-emerald-500';
     case 'skipped':
-      return 'bg-slate-400 dark:bg-slate-600';
+      return 'bg-zinc-400 dark:bg-zinc-600';
     case 'error':
       return 'bg-red-500';
     default:
-      return 'bg-slate-300 dark:bg-slate-700';
+      return 'bg-zinc-300 dark:bg-zinc-700';
   }
 }
 
@@ -125,7 +125,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
 }) => {
   const [selectedNodeId, setSelectedNodeId] = useState<string>(workflow.nodes[0]?.id ?? 'start');
   const [rightPanelMode, setRightPanelMode] = useState<'run' | 'inspect'>('run');
-  const [zoom, setZoom] = useState<number>(0.62);
+  const [zoom, setZoom] = useState<number>(0.82);
   const [connectTargetId, setConnectTargetId] = useState<string>('');
   const [connectHandle, setConnectHandle] = useState<'default' | 'true' | 'false'>('default');
   const [copiedOutput, setCopiedOutput] = useState<boolean>(false);
@@ -155,18 +155,28 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
 
   const startFields: StartInputField[] = startNode?.config.inputs ?? [];
 
-  // Compute canvas bounding size dynamically so every node fits comfortably
+  // Compute canvas bounding size dynamically so all nodes fit without excess right scroll overflow
   const canvasBounds = useMemo(() => {
-    const maxX = workflow.nodes.reduce((acc, n) => Math.max(acc, n.x + NODE_WIDTH + 60), 960);
-    const maxY = workflow.nodes.reduce((acc, n) => Math.max(acc, n.y + NODE_HEIGHT + 90), 400);
+    const maxX = workflow.nodes.reduce((acc, n) => Math.max(acc, n.x + NODE_WIDTH + 48), 960);
+    const maxY = workflow.nodes.reduce((acc, n) => Math.max(acc, n.y + NODE_HEIGHT + 72), 400);
     return { width: maxX, height: maxY };
   }, [workflow.nodes]);
 
   const handleFitView = () => {
-    const containerWidth = canvasScrollRef.current?.clientWidth ?? 780;
-    const fitted = Math.min(1.0, Math.max(0.5, Math.floor(((containerWidth - 24) / canvasBounds.width) * 100) / 100));
+    const containerWidth = canvasScrollRef.current?.clientWidth ?? 960;
+    const fitted = Math.min(1.0, Math.max(0.76, Math.floor(((containerWidth - 24) / canvasBounds.width) * 100) / 100));
     setZoom(fitted);
   };
+
+  useEffect(() => {
+    const el = canvasScrollRef.current;
+    if (!el) return;
+    const cw = el.clientWidth;
+    if (cw > 120) {
+      const fitted = Math.min(1.0, Math.max(0.78, Math.floor(((cw - 24) / canvasBounds.width) * 100) / 100));
+      setZoom(fitted);
+    }
+  }, [workflow.id, canvasBounds.width]);
 
   // Available upstream variable chips for quick insertion
   const availableVariableChips = useMemo(() => {
@@ -362,13 +372,13 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
   );
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_390px] gap-4 min-h-[600px]">
-      {/* Left: Visual DAG Canvas */}
-      <div className="flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] overflow-hidden">
+    <div className="space-y-4">
+      {/* Top: Full-Width Visual DAG Canvas */}
+      <div className="flex flex-col rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] overflow-hidden">
         {/* Canvas Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60">
-          <div className="flex items-center gap-1.5 overflow-x-auto">
-            <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-1 whitespace-nowrap shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#111114]/70">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            <span className="text-xs font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mr-1 whitespace-nowrap shrink-0">
               Add Node
             </span>
             {ADDABLE_NODE_TYPES.map((type) => (
@@ -376,7 +386,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                 key={type}
                 type="button"
                 onClick={() => handleAddNode(type)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-blue-400 dark:hover:border-blue-500 hover:text-blue-700 dark:hover:text-blue-300 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Plus className="w-3 h-3" />
                 {NODE_TYPE_META[type].shortLabel}
@@ -385,25 +395,25 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 mr-1">
+            <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400 mr-1">
               {workflow.nodes.length} nodes · {workflow.edges.length} edges
             </span>
             <button
               type="button"
               onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.1) * 100) / 100))}
               aria-label="Zoom out canvas"
-              className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="p-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
-            <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300 w-10 text-center">
+            <span className="text-xs font-mono tabular-nums text-zinc-600 dark:text-zinc-300 w-10 text-center">
               {Math.round(zoom * 100)}%
             </span>
             <button
               type="button"
               onClick={() => setZoom((z) => Math.min(1.25, Math.round((z + 0.1) * 100) / 100))}
               aria-label="Zoom in canvas"
-              className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="p-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
             >
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
@@ -411,7 +421,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
               type="button"
               onClick={handleFitView}
               aria-label="Fit workflow to view"
-              className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1"
+              className="px-2 py-1 rounded-md border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 inline-flex items-center gap-1"
             >
               <RotateCcw className="w-3 h-3" />
               Fit
@@ -423,7 +433,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
         <div
           ref={canvasScrollRef}
           data-testid="workflow-canvas-surface"
-          className="relative flex-1 overflow-auto bg-[#F8F9FA] dark:bg-[#0B0F19] min-h-[460px]"
+          className="relative flex-1 overflow-auto bg-[#FAFAFA] dark:bg-[#111114] min-h-[360px] sm:min-h-[420px]"
           style={{
             backgroundImage:
               'radial-gradient(circle, rgba(148, 163, 184, 0.28) 1px, transparent 1px)',
@@ -499,20 +509,20 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                       />
                       <circle cx={x2} cy={y2} r={3.5} fill={strokeColor} />
                       {src.type === 'ifelse' && (
-                        <g transform={`translate(${midX - 20}, ${midY - 9})`}>
+                        <g transform={`translate(${midX - 24}, ${midY - 10})`}>
                           <rect
-                            width="40"
-                            height="18"
+                            width="48"
+                            height="20"
                             rx="4"
                             fill={edge.sourceHandle === 'false' ? '#FEF3C7' : '#DBEAFE'}
                             stroke={edge.sourceHandle === 'false' ? '#F59E0B' : '#3B82F6'}
                             strokeWidth="1"
                           />
                           <text
-                            x="20"
-                            y="12.5"
+                            x="24"
+                            y="14"
                             textAnchor="middle"
-                            fontSize="9.5"
+                            fontSize="12"
                             fontWeight="600"
                             fill={edge.sourceHandle === 'false' ? '#92400E' : '#1D4ED8'}
                           >
@@ -549,22 +559,22 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                       setSelectedNodeId(node.id);
                       setRightPanelMode('inspect');
                     }}
-                    className={`absolute select-none cursor-grab active:cursor-grabbing rounded-lg border bg-white dark:bg-[#111827] p-3 transition-shadow ${
+                    className={`absolute select-none cursor-grab active:cursor-grabbing rounded-lg border bg-white dark:bg-[#18181B] p-3 transition-shadow ${
                       isSelected
                         ? 'border-blue-600 dark:border-blue-500 ring-2 ring-blue-500/20 shadow-md'
                         : status === 'completed'
                           ? 'border-emerald-500/70 dark:border-emerald-500/60 shadow-sm'
                           : status === 'error'
                             ? 'border-red-500 shadow-sm'
-                            : 'border-slate-200 dark:border-slate-700/90 hover:border-slate-300 dark:hover:border-slate-600 shadow-sm'
+                            : 'border-zinc-200 dark:border-zinc-700/90 hover:border-zinc-300 dark:hover:border-zinc-600 shadow-sm'
                     } ${status === 'skipped' ? 'opacity-55' : ''}`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <div className={`inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wide uppercase ${meta.accentText}`}>
+                      <div className={`inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide uppercase ${meta.accentText}`}>
                         {renderNodeIcon(node.type)}
                         <span>{meta.shortLabel}</span>
                       </div>
-                      <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                      <div className="inline-flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
                         <span className={`w-2 h-2 rounded-full ${statusDotClass(status)}`} />
                         <span>
                           {status === 'completed' && trace
@@ -581,12 +591,12 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                         setSelectedNodeId(node.id);
                         setRightPanelMode('inspect');
                       }}
-                      className="block w-full text-left text-sm font-semibold text-slate-900 dark:text-slate-100 truncate hover:text-blue-600 dark:hover:text-blue-400"
+                      className="block w-full text-left text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate hover:text-blue-600 dark:hover:text-blue-400"
                     >
                       {node.title}
                     </button>
 
-                    <div className="mt-1 text-xs text-slate-500 dark:text-slate-400 truncate">
+                    <div className="mt-1 text-xs text-zinc-500 dark:text-zinc-400 truncate">
                       {trace?.summary || node.subtitle || meta.description}
                     </div>
                   </div>
@@ -597,23 +607,23 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
         </div>
 
         {/* Bottom Canvas Hint Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 text-xs text-slate-500 dark:text-slate-400">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 text-xs text-zinc-500 dark:text-zinc-400">
           <span>Drag nodes to arrange · Click any node to edit prompts, RAG retrieval, or branch logic</span>
-          <span className="font-mono text-[11px]">Active LLM: {activeEngineLabel}</span>
+          <span className="font-mono text-xs">Active LLM: {activeEngineLabel}</span>
         </div>
       </div>
 
-      {/* Right: Test Run & Node Inspector Panel */}
-      <div className="flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] overflow-hidden">
+      {/* Bottom: Test Run & Node Inspector Panel */}
+      <div className="flex flex-col rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] overflow-hidden">
         {/* Mode Switcher */}
-        <div className="flex items-center border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 px-2 pt-2 gap-1">
+        <div className="flex items-center border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#111114] px-2 pt-2 gap-1">
           <button
             type="button"
             onClick={() => setRightPanelMode('run')}
-            className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-t-lg border-b-2 transition-colors whitespace-nowrap ${
+            className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-t-lg border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               rightPanelMode === 'run'
-                ? 'border-blue-600 text-blue-700 dark:text-blue-400 bg-white dark:bg-[#111827]'
-                : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                ? 'border-[#1D4ED8] text-[#1D4ED8] dark:text-[#60A5FA] bg-white dark:bg-[#18181B]'
+                : 'border-transparent text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
             }`}
           >
             <Play className="w-3.5 h-3.5" />
@@ -622,10 +632,10 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
           <button
             type="button"
             onClick={() => setRightPanelMode('inspect')}
-            className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-t-lg border-b-2 transition-colors whitespace-nowrap ${
+            className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-t-lg border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               rightPanelMode === 'inspect'
-                ? 'border-blue-600 text-blue-700 dark:text-blue-400 bg-white dark:bg-[#111827]'
-                : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                ? 'border-[#1D4ED8] text-[#1D4ED8] dark:text-[#60A5FA] bg-white dark:bg-[#18181B]'
+                : 'border-transparent text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -634,21 +644,21 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
         </div>
 
         {/* Panel Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4 max-h-[640px]">
+        <div className="p-4 space-y-4">
           {rightPanelMode === 'run' ? (
             <>
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                     Workflow Inputs
                   </h3>
-                  <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  <span className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
                     {startFields.length} field{startFields.length === 1 ? '' : 's'}
                   </span>
                 </div>
 
                 {startFields.length === 0 ? (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
                     No input fields defined on the Start node.
                   </p>
                 ) : (
@@ -659,10 +669,10 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                       <div key={field.key} className="space-y-1">
                         <label
                           htmlFor={inputId}
-                          className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                          className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
                         >
                           {field.label}
-                          <span className="ml-1.5 font-mono text-[11px] text-slate-400 dark:text-slate-500">
+                          <span className="ml-1.5 font-mono text-xs text-zinc-400 dark:text-zinc-500">
                             {field.key}
                           </span>
                         </label>
@@ -673,7 +683,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                             onChange={(e) =>
                               onChangeRunInputs({ ...runInputs, [field.key]: e.target.value })
                             }
-                            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
                           >
                             {field.options.map((opt) => (
                               <option key={opt} value={opt}>
@@ -690,7 +700,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                             onChange={(e) =>
                               onChangeRunInputs({ ...runInputs, [field.key]: e.target.value })
                             }
-                            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
                           />
                         ) : (
                           <input
@@ -701,7 +711,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                             onChange={(e) =>
                               onChangeRunInputs({ ...runInputs, [field.key]: e.target.value })
                             }
-                            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
                           />
                         )}
                       </div>
@@ -713,7 +723,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                   type="button"
                   disabled={isRunning}
                   onClick={onRunWorkflow}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white px-4 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-60 text-white px-4 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <Play className="w-4 h-4" />
                   {isRunning ? 'Executing Pipeline…' : 'Run Workflow'}
@@ -722,18 +732,18 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
 
               {/* Execution Result & Step Timeline */}
               {latestRun && latestRun.workflowId === workflow.id && (
-                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                       {latestRun.status === 'completed' ? 'Run Completed' : 'Run Failed'}
-                      <span className="ml-2 font-mono font-normal tabular-nums text-slate-500 dark:text-slate-400">
+                      <span className="ml-2 font-mono font-normal tabular-nums text-zinc-500 dark:text-zinc-400">
                         {latestRun.totalDurationMs}ms
                       </span>
                     </div>
                     <button
                       type="button"
                       onClick={handleCopyFinalOutput}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:text-blue-600 dark:hover:text-blue-400"
                     >
                       {copiedOutput ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
                       {copiedOutput ? 'Copied' : 'Copy Output'}
@@ -742,32 +752,32 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
 
                   <div
                     data-testid="workflow-final-output"
-                    className="rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-900/70 p-3 text-xs leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-wrap max-h-56 overflow-y-auto"
+                    className="rounded-lg border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50 dark:bg-zinc-900/70 p-3 text-xs leading-relaxed text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap max-h-56 overflow-y-auto"
                   >
                     {latestRun.finalOutput}
                   </div>
 
                   <div className="space-y-1.5">
-                    <h4 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                       Step Execution Trace
                     </h4>
-                    <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-800">
+                    <div className="divide-y divide-zinc-100 dark:divide-zinc-800 rounded-lg border border-zinc-200 dark:border-zinc-800">
                       {latestRun.nodeTraces.map((step) => (
                         <div key={step.nodeId} className="px-3 py-2 flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
                               <span className={`w-2 h-2 rounded-full shrink-0 ${statusDotClass(step.status)}`} />
-                              <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
+                              <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200 truncate">
                                 {step.title}
                               </span>
                             </div>
                             {step.summary && (
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
                                 {step.summary}
                               </p>
                             )}
                           </div>
-                          <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
+                          <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400 shrink-0">
                             {step.status === 'skipped' ? 'Skipped' : `${step.durationMs}ms`}
                           </span>
                         </div>
@@ -780,13 +790,13 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
           ) : selectedNode ? (
             <div className="space-y-4">
               {/* Node Header */}
-              <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-start justify-between gap-2 pb-3 border-b border-zinc-200 dark:border-zinc-800">
                 <div className="min-w-0">
-                  <div className={`inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider ${NODE_TYPE_META[selectedNode.type].accentText}`}>
+                  <div className={`inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider ${NODE_TYPE_META[selectedNode.type].accentText}`}>
                     {renderNodeIcon(selectedNode.type)}
                     {NODE_TYPE_META[selectedNode.type].label}
                   </div>
-                  <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
+                  <p className="text-xs font-mono text-zinc-500 dark:text-zinc-400 mt-0.5">
                     Node ID: {selectedNode.id}
                   </p>
                 </div>
@@ -795,7 +805,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                     type="button"
                     onClick={() => handleDeleteNode(selectedNode.id)}
                     aria-label={`Delete node ${selectedNode.title}`}
-                    className="p-1.5 rounded-md text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                    className="p-1.5 rounded-md text-zinc-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -807,7 +817,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                 <div>
                   <label
                     htmlFor="node-title-input"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                   >
                     Node Title
                   </label>
@@ -816,7 +826,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                     type="text"
                     value={selectedNode.title}
                     onChange={(e) => updateSelectedNode({ title: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100"
+                    className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-sm text-zinc-900 dark:text-zinc-100"
                   />
                 </div>
               </div>
@@ -824,7 +834,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
               {/* Upstream Variable Pool Reference */}
               {selectedNode.type !== 'start' && availableVariableChips.length > 0 && (
                 <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                     Available Upstream Variables (Click to Copy)
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -836,7 +846,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                           void navigator.clipboard?.writeText(chip);
                         }}
                         title="Copy variable placeholder"
-                        className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-[11px] font-mono text-blue-700 dark:text-blue-300 hover:border-blue-400"
+                        className="px-2 py-0.5 rounded border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/80 text-xs font-mono text-blue-700 dark:text-blue-300 hover:border-blue-400"
                       >
                         {chip}
                       </button>
@@ -849,7 +859,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
               {selectedNode.type === 'start' && (
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
                       Input Fields
                     </span>
                     <button
@@ -873,7 +883,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                   {(selectedNode.config.inputs ?? []).map((field, idx) => (
                     <div
                       key={`${field.key}-${idx}`}
-                      className="rounded-lg border border-slate-200 dark:border-slate-700 p-2.5 space-y-2 bg-slate-50/50 dark:bg-slate-900/40"
+                      className="rounded-lg border border-zinc-200 dark:border-zinc-700 p-2.5 space-y-2 bg-zinc-50/50 dark:bg-zinc-900/40"
                     >
                       <div className="grid grid-cols-2 gap-2">
                         <input
@@ -886,7 +896,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                             updateSelectedConfig({ inputs: next });
                           }}
                           placeholder="var_key"
-                          className="rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-mono text-slate-900 dark:text-slate-100"
+                          className="rounded border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1 text-xs font-mono text-zinc-900 dark:text-zinc-100"
                         />
                         <input
                           type="text"
@@ -898,7 +908,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                             updateSelectedConfig({ inputs: next });
                           }}
                           placeholder="Display label"
-                          className="rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
+                          className="rounded border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1 text-xs text-zinc-900 dark:text-zinc-100"
                         />
                       </div>
                       <div className="flex items-center gap-2">
@@ -912,7 +922,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                             updateSelectedConfig({ inputs: next });
                           }}
                           placeholder="Default value"
-                          className="flex-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
+                          className="flex-1 rounded border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1 text-xs text-zinc-900 dark:text-zinc-100"
                         />
                         <button
                           type="button"
@@ -921,7 +931,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                             updateSelectedConfig({ inputs: next });
                           }}
                           aria-label={`Remove input field ${field.label}`}
-                          className="p-1 text-slate-400 hover:text-red-500"
+                          className="p-1 text-zinc-400 hover:text-red-500"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -936,7 +946,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                   <div>
                     <label
                       htmlFor="rag-dataset-select"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                     >
                       Knowledge Base Dataset
                     </label>
@@ -944,7 +954,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                       id="rag-dataset-select"
                       value={selectedNode.config.datasetId ?? datasets[0]?.id ?? ''}
                       onChange={(e) => updateSelectedConfig({ datasetId: e.target.value })}
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-sm text-zinc-900 dark:text-zinc-100"
                     >
                       {datasets.map((ds) => (
                         <option key={ds.id} value={ds.id}>
@@ -956,7 +966,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                   <div>
                     <label
                       htmlFor="rag-query-template"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                     >
                       Query Template
                     </label>
@@ -965,14 +975,14 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                       rows={2}
                       value={selectedNode.config.queryTemplate ?? ''}
                       onChange={(e) => updateSelectedConfig({ queryTemplate: e.target.value })}
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
                       <label
                         htmlFor="rag-topk-input"
-                        className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                        className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                       >
                         Top-K Chunks
                       </label>
@@ -983,13 +993,13 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                         max={10}
                         value={selectedNode.config.topK ?? 3}
                         onChange={(e) => updateSelectedConfig({ topK: Number(e.target.value) || 3 })}
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm font-mono tabular-nums text-slate-900 dark:text-slate-100"
+                        className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-sm font-mono tabular-nums text-zinc-900 dark:text-zinc-100"
                       />
                     </div>
                     <div>
                       <label
                         htmlFor="rag-minscore-input"
-                        className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                        className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                       >
                         Min Score (0–1)
                       </label>
@@ -1001,7 +1011,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                         max={0.95}
                         value={selectedNode.config.minScore ?? 0.08}
                         onChange={(e) => updateSelectedConfig({ minScore: Number(e.target.value) || 0.08 })}
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm font-mono tabular-nums text-slate-900 dark:text-slate-100"
+                        className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-sm font-mono tabular-nums text-zinc-900 dark:text-zinc-100"
                       />
                     </div>
                   </div>
@@ -1013,7 +1023,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                   <div>
                     <label
                       htmlFor="http-url-template"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                     >
                       Public URL Template (GET, SSRF-Protected)
                     </label>
@@ -1023,13 +1033,13 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                       value={selectedNode.config.urlTemplate ?? ''}
                       onChange={(e) => updateSelectedConfig({ urlTemplate: e.target.value })}
                       placeholder="{{#start.website_url#}}"
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="http-maxchars"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                     >
                       Max Extracted Characters
                     </label>
@@ -1041,7 +1051,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                       step={200}
                       value={selectedNode.config.maxChars ?? 3200}
                       onChange={(e) => updateSelectedConfig({ maxChars: Number(e.target.value) || 3200 })}
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm font-mono tabular-nums text-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-sm font-mono tabular-nums text-zinc-900 dark:text-zinc-100"
                     />
                   </div>
                 </div>
@@ -1053,7 +1063,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                     <div>
                       <label
                         htmlFor="llm-engine-override"
-                        className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                        className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                       >
                         Model Engine
                       </label>
@@ -1065,7 +1075,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                             engineOverride: e.target.value as 'auto' | 'local' | 'cloud',
                           })
                         }
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                        className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-900 dark:text-zinc-100"
                       >
                         <option value="auto">Auto ({activeEngineLabel})</option>
                         <option value="local">Local LLM (Ollama)</option>
@@ -1075,7 +1085,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                     <div>
                       <label
                         htmlFor="llm-temp-input"
-                        className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                        className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                       >
                         Temperature ({selectedNode.config.temperature ?? 0.35})
                       </label>
@@ -1094,7 +1104,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                   <div>
                     <label
                       htmlFor="llm-system-prompt"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                     >
                       System Prompt
                     </label>
@@ -1103,13 +1113,13 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                       rows={3}
                       value={selectedNode.config.systemPrompt ?? ''}
                       onChange={(e) => updateSelectedConfig({ systemPrompt: e.target.value })}
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="llm-user-prompt"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                     >
                       User Prompt Template
                     </label>
@@ -1118,7 +1128,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                       rows={5}
                       value={selectedNode.config.userPrompt ?? ''}
                       onChange={(e) => updateSelectedConfig({ userPrompt: e.target.value })}
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
                     />
                   </div>
                 </div>
@@ -1129,7 +1139,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                   <div>
                     <label
                       htmlFor="ifelse-left"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                     >
                       Left Expression / Variable
                     </label>
@@ -1139,13 +1149,13 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                       value={selectedNode.config.leftTemplate ?? ''}
                       onChange={(e) => updateSelectedConfig({ leftTemplate: e.target.value })}
                       placeholder="{{#start.brand_tier#}}"
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="ifelse-op"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                     >
                       Operator
                     </label>
@@ -1155,7 +1165,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                       onChange={(e) =>
                         updateSelectedConfig({ operator: e.target.value as WorkflowConditionOperator })
                       }
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-sm text-zinc-900 dark:text-zinc-100"
                     >
                       <option value="contains">Contains</option>
                       <option value="not_contains">Does not contain</option>
@@ -1171,7 +1181,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                   <div>
                     <label
                       htmlFor="ifelse-right"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                     >
                       Comparison Value
                     </label>
@@ -1180,7 +1190,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                       type="text"
                       value={selectedNode.config.rightValue ?? ''}
                       onChange={(e) => updateSelectedConfig({ rightValue: e.target.value })}
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
                     />
                   </div>
                 </div>
@@ -1191,7 +1201,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                   <div>
                     <label
                       htmlFor="transform-op"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                     >
                       Deterministic Operation (Zero-Eval)
                     </label>
@@ -1203,7 +1213,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                           operation: e.target.value as WorkflowTransformOperation,
                         })
                       }
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-sm text-zinc-900 dark:text-zinc-100"
                     >
                       <option value="bullet_list">Format as Bullet List</option>
                       <option value="extract_json_path">Extract JSON Path</option>
@@ -1219,7 +1229,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                   <div>
                     <label
                       htmlFor="transform-input"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                      className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                     >
                       Input Template
                     </label>
@@ -1228,7 +1238,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                       rows={2}
                       value={selectedNode.config.inputTemplate ?? ''}
                       onChange={(e) => updateSelectedConfig({ inputTemplate: e.target.value })}
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                      className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
                     />
                   </div>
                   {(selectedNode.config.operation === 'extract_json_path' ||
@@ -1237,7 +1247,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                     <div>
                       <label
                         htmlFor="transform-expr"
-                        className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                        className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                       >
                         Path / Pattern / Math Formula
                       </label>
@@ -1247,7 +1257,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                         value={selectedNode.config.expression ?? ''}
                         onChange={(e) => updateSelectedConfig({ expression: e.target.value })}
                         placeholder="e.g. data.price or (1999 - 1499) / 1999 * 100"
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                        className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
                       />
                     </div>
                   )}
@@ -1258,7 +1268,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                 <div>
                   <label
                     htmlFor="template-body"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                   >
                     Template Body (Markdown / Text)
                   </label>
@@ -1267,7 +1277,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                     rows={6}
                     value={selectedNode.config.templateBody ?? ''}
                     onChange={(e) => updateSelectedConfig({ templateBody: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                    className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
                   />
                 </div>
               )}
@@ -1276,7 +1286,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                 <div>
                   <label
                     htmlFor="output-template"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                   >
                     Output Variable Template
                   </label>
@@ -1285,15 +1295,15 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                     rows={4}
                     value={selectedNode.config.outputTemplate ?? ''}
                     onChange={(e) => updateSelectedConfig({ outputTemplate: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100"
+                    className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-mono text-zinc-900 dark:text-zinc-100"
                   />
                 </div>
               )}
 
               {/* Outgoing Connections Editor */}
               {selectedNode.type !== 'output' && (
-                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
                     <Link2 className="w-3.5 h-3.5" />
                     Outgoing Connections
                   </div>
@@ -1304,9 +1314,9 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                         return (
                           <div
                             key={edge.id}
-                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs"
+                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 text-xs"
                           >
-                            <span className="truncate text-slate-700 dark:text-slate-200">
+                            <span className="truncate text-zinc-700 dark:text-zinc-200">
                               {selectedNode.type === 'ifelse'
                                 ? `${(edge.sourceHandle ?? 'true').toUpperCase()} → `
                                 : '→ '}
@@ -1316,7 +1326,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                               type="button"
                               onClick={() => handleRemoveEdge(edge.id)}
                               aria-label={`Remove edge to ${targetNode?.title ?? edge.target}`}
-                              className="text-slate-400 hover:text-red-500 shrink-0"
+                              className="text-zinc-400 hover:text-red-500 shrink-0"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1333,7 +1343,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                         onChange={(e) =>
                           setConnectHandle(e.target.value as 'default' | 'true' | 'false')
                         }
-                        className="rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                        className="rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs text-zinc-900 dark:text-zinc-100"
                       >
                         <option value="true">TRUE</option>
                         <option value="false">FALSE</option>
@@ -1343,7 +1353,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                       aria-label="Target node to connect"
                       value={connectTargetId}
                       onChange={(e) => setConnectTargetId(e.target.value)}
-                      className="flex-1 min-w-0 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                      className="flex-1 min-w-0 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs text-zinc-900 dark:text-zinc-100"
                     >
                       <option value="">Connect to node…</option>
                       {workflow.nodes
@@ -1358,7 +1368,7 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                       type="button"
                       onClick={handleAddEdge}
                       disabled={!connectTargetId}
-                      className="px-2.5 py-1.5 rounded-md bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 disabled:opacity-40 text-xs font-medium whitespace-nowrap"
+                      className="px-2.5 py-1.5 rounded-md bg-[#1D4ED8] hover:bg-[#1E40AF] text-white disabled:opacity-40 text-xs font-medium whitespace-nowrap"
                     >
                       Link
                     </button>

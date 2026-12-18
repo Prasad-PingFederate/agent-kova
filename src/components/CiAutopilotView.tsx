@@ -762,112 +762,120 @@ export function CiAutopilotView({
   }, [serverStatus, localLlmStatus]);
 
   return (
-    <div className="h-full overflow-y-auto px-4 sm:px-6 py-5 space-y-5 bg-[#F8F9FA] dark:bg-[#0B0F19]">
-      {/* Page Header & Secondary Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            CI Autopilot
-          </h1>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 max-w-xl">
-            24/7 cloud monitor &amp; self-healing QA agent for{' '}
-            <span className="font-mono font-medium text-slate-900 dark:text-slate-200">{repo.repoSlug}</span>{' '}
-            — tracks 2h GitHub Actions runs while your laptop sleeps and opens verified Draft PRs.
-          </p>
-        </div>
+      <div className="h-full overflow-y-auto px-4 sm:px-6 py-6 bg-[#FAFAFA] dark:bg-[#111114]">
+        <div className="max-w-6xl mx-auto space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="font-display text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+              CI Autopilot
+            </h1>
+            <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5 max-w-xl">
+              24/7 cloud monitor &amp; self-healing QA agent for{' '}
+              <span className="font-mono font-medium text-zinc-900 dark:text-zinc-200">{repo.repoSlug}</span>{' '}
+              — tracks long GitHub Actions runs while your laptop sleeps and opens verified Draft PRs.
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setConfigOpen((o) => !o)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Settings2 className="w-3.5 h-3.5" aria-hidden="true" />
-            {configOpen ? 'Hide Setup' : 'Repo Setup'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setYamlModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <FileCode2 className="w-3.5 h-3.5" aria-hidden="true" />
-            Companion YAML
-          </button>
-
-          <a
-            href="/ci-autopilot"
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
-          >
-            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-            Standalone App
-          </a>
-
-          <button
-            type="button"
-            onClick={handleSimulate2hRun}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <FlaskConical className="w-3.5 h-3.5" aria-hidden="true" />
-            Simulate Failed 2h Run
-          </button>
-
-          {serverStatus?.githubConfigured && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              disabled={isTriggering}
-              onClick={() => void handleTriggerRun()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+              onClick={() => setConfigOpen((o) => !o)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Play className="w-3.5 h-3.5" aria-hidden="true" />
-              {isTriggering ? 'Triggering…' : 'Trigger Live Run'}
+              <Settings2 className="w-3.5 h-3.5" aria-hidden="true" />
+              {configOpen ? 'Hide Setup' : 'Repo Setup'}
             </button>
-          )}
-        </div>
-      </div>
 
-      {/* Top 4-Card KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="p-4 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Active Runs</div>
-          <div className="font-mono tabular-nums text-2xl font-semibold text-slate-900 dark:text-slate-100 mt-1">
-            {kpis.activeRuns}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            Monitored in cloud
+            <button
+              type="button"
+              onClick={() => setYamlModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileCode2 className="w-3.5 h-3.5" aria-hidden="true" />
+              Companion YAML
+            </button>
+
+            <a
+              href="/ci-autopilot"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+              Standalone App
+            </a>
+
+            <button
+              type="button"
+              onClick={handleSimulate2hRun}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FlaskConical className="w-3.5 h-3.5" aria-hidden="true" />
+              Simulate Failed Run
+            </button>
+
+            {serverStatus?.githubConfigured && (
+              <button
+                type="button"
+                disabled={isTriggering}
+                onClick={() => void handleTriggerRun()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+              >
+                <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                {isTriggering ? 'Triggering…' : 'Trigger Live Run'}
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="p-4 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl">
-          <div className="text-xs text-slate-500 dark:text-slate-400">7d Pass &amp; Heal Rate</div>
-          <div className="font-mono tabular-nums text-2xl font-semibold text-emerald-700 dark:text-emerald-400 mt-1">
-            {kpis.passRatePct}%
+        {/* Top 4-Card KPI Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="p-4 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl">
+            <div className="text-xs text-zinc-500 dark:text-zinc-400">Active Runs</div>
+            <div className="font-mono tabular-nums text-2xl font-semibold text-zinc-900 dark:text-zinc-100 mt-1">
+              {kpis.activeRuns}
+            </div>
+            <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+              Monitored in cloud
+            </div>
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            Across {runs.length} tracked run{runs.length === 1 ? '' : 's'}
-          </div>
-        </div>
 
-        <div className="p-4 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Failures Auto-Healed</div>
-          <div className="font-mono tabular-nums text-2xl font-semibold text-slate-900 dark:text-slate-100 mt-1">
-            {kpis.autoHealedCount}
+          <div className="p-4 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl">
+            <div className="text-xs text-zinc-500 dark:text-zinc-400">7d Pass &amp; Heal Rate</div>
+            <div
+              className={`font-mono tabular-nums text-2xl font-semibold mt-1 ${
+                runs.length === 0
+                  ? 'text-zinc-500 dark:text-zinc-400 text-xl'
+                  : 'text-emerald-700 dark:text-emerald-400'
+              }`}
+            >
+              {runs.length === 0 ? 'No data yet' : `${kpis.passRatePct}%`}
+            </div>
+            <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+              {runs.length === 0
+                ? 'Trigger or sync runs to measure'
+                : `Across ${runs.length} tracked run${runs.length === 1 ? '' : 's'}`}
+            </div>
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            Engine: {CI_ENGINE_META[repo.engine].shortLabel}
-          </div>
-        </div>
 
-        <div className="p-4 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Open Auto-Fix PRs</div>
-          <div className="font-mono tabular-nums text-2xl font-semibold text-[#1D4ED8] dark:text-[#60A5FA] mt-1">
-            {kpis.openFixPrs}
+          <div className="p-4 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl">
+            <div className="text-xs text-zinc-500 dark:text-zinc-400">Failures Auto-Healed</div>
+            <div className="font-mono tabular-nums text-2xl font-semibold text-zinc-900 dark:text-zinc-100 mt-1">
+              {kpis.autoHealedCount}
+            </div>
+            <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+              Engine: {CI_ENGINE_META[repo.engine].shortLabel}
+            </div>
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            Draft PR safety default
+
+          <div className="p-4 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl">
+            <div className="text-xs text-zinc-500 dark:text-zinc-400">Open Auto-Fix PRs</div>
+            <div className="font-mono tabular-nums text-2xl font-semibold text-[#1D4ED8] dark:text-[#60A5FA] mt-1">
+              {kpis.openFixPrs}
+            </div>
+            <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+              Draft PR safety default
+            </div>
           </div>
         </div>
-      </div>
 
       {/* Inline Status Notice */}
       {notice && (
@@ -878,7 +886,7 @@ export function CiAutopilotView({
               ? 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-900/70 text-red-800 dark:text-red-200'
               : notice.kind === 'success'
                 ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900/70 text-emerald-800 dark:text-emerald-200'
-                : 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+                : 'bg-zinc-100 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200'
           }`}
         >
           <span>{notice.text}</span>
@@ -894,13 +902,13 @@ export function CiAutopilotView({
 
       {/* Repository, Engine & Notification Setup Panel */}
       {configOpen && (
-        <section className="p-5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+        <section className="p-5 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-200 dark:border-zinc-800">
             <div>
-              <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <h2 className="font-display text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                 Repository, AI Repair Engine &amp; Status Alerts
               </h2>
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400 mt-1">
                 {readinessItems.map((item, idx) => (
                   <span key={item.label} className="inline-flex items-center gap-1">
                     {idx > 0 && <span aria-hidden="true">·</span>}
@@ -916,7 +924,7 @@ export function CiAutopilotView({
               <button
                 type="button"
                 onClick={onOpenModelHub}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Cpu className="w-3.5 h-3.5" aria-hidden="true" />
                 Local Model Hub
@@ -925,7 +933,7 @@ export function CiAutopilotView({
                 type="button"
                 disabled={isTestingGitHub}
                 onClick={() => void handleTestGitHub()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
               >
                 <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                 {isTestingGitHub ? 'Testing…' : 'Test GitHub'}
@@ -934,7 +942,7 @@ export function CiAutopilotView({
                 type="button"
                 disabled={isSyncing}
                 onClick={() => void handleSyncRuns()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
                 {isSyncing ? 'Syncing…' : 'Sync Runs'}
@@ -943,7 +951,7 @@ export function CiAutopilotView({
                 type="button"
                 disabled={isSaving}
                 onClick={() => void handleSaveConfig()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-[#1D4ED8] hover:bg-slate-800 dark:hover:bg-[#1E40AF] rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
               >
                 <Save className="w-3.5 h-3.5" aria-hidden="true" />
                 {isSaving ? 'Saving…' : 'Save Config'}
@@ -953,7 +961,7 @@ export function CiAutopilotView({
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <label className="block space-y-1">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 GitHub Repository (owner/repo)
               </span>
               <input
@@ -961,12 +969,12 @@ export function CiAutopilotView({
                 value={repo.repoSlug}
                 onChange={(e) => setRepo((p) => ({ ...p, repoSlug: e.target.value }))}
                 placeholder="your-org/your-repo"
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                className="w-full px-3 py-2 text-xs font-mono bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
               />
             </label>
 
             <label className="block space-y-1">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 Target Branch
               </span>
               <input
@@ -974,12 +982,12 @@ export function CiAutopilotView({
                 value={repo.defaultBranch}
                 onChange={(e) => setRepo((p) => ({ ...p, defaultBranch: e.target.value }))}
                 placeholder="main"
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                className="w-full px-3 py-2 text-xs font-mono bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
               />
             </label>
 
             <label className="block space-y-1">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 Workflow File (.yml)
               </span>
               <input
@@ -987,12 +995,12 @@ export function CiAutopilotView({
                 value={repo.workflowFile}
                 onChange={(e) => setRepo((p) => ({ ...p, workflowFile: e.target.value }))}
                 placeholder="e2e-regression.yml"
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                className="w-full px-3 py-2 text-xs font-mono bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
               />
             </label>
 
             <label className="block space-y-1">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 Workflow Display Name
               </span>
               <input
@@ -1000,18 +1008,18 @@ export function CiAutopilotView({
                 value={repo.workflowName}
                 onChange={(e) => setRepo((p) => ({ ...p, workflowName: e.target.value }))}
                 placeholder="Full E2E & API Regression"
-                className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                className="w-full px-3 py-2 text-xs bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
               />
             </label>
 
             <label className="block space-y-1">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 AI Repair Engine (Auto / Local / API)
               </span>
               <select
                 value={repo.engine}
                 onChange={(e) => handleEngineChange(e.target.value as CiRepairEngine)}
-                className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                className="w-full px-3 py-2 text-xs bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
               >
                 {(Object.keys(CI_ENGINE_META) as CiRepairEngine[]).map((eng) => (
                   <option key={eng} value={eng}>
@@ -1022,7 +1030,7 @@ export function CiAutopilotView({
             </label>
 
             <label className="block space-y-1">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 Model ID
               </span>
               <input
@@ -1031,7 +1039,7 @@ export function CiAutopilotView({
                 value={repo.modelName}
                 onChange={(e) => setRepo((p) => ({ ...p, modelName: e.target.value }))}
                 placeholder={CI_ENGINE_META[repo.engine].defaultModel}
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                className="w-full px-3 py-2 text-xs font-mono bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
               />
               <datalist id="ci-engine-models">
                 {CI_ENGINE_META[repo.engine].suggestedModels.map((m) => (
@@ -1041,13 +1049,13 @@ export function CiAutopilotView({
             </label>
 
             <label className="block space-y-1">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 Delivery Safety Mode
               </span>
               <select
                 value={repo.deliveryMode}
                 onChange={(e) => setRepo((p) => ({ ...p, deliveryMode: e.target.value as CiDeliveryMode }))}
-                className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                className="w-full px-3 py-2 text-xs bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
               >
                 <option value="draft_pr">Draft Pull Request (Safe)</option>
                 <option value="branch_only">Push Fix Branch Only</option>
@@ -1056,7 +1064,7 @@ export function CiAutopilotView({
             </label>
 
             <label className="block space-y-1">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 Status Update Email
               </span>
               <input
@@ -1064,14 +1072,14 @@ export function CiAutopilotView({
                 value={repo.notifyEmail}
                 onChange={(e) => setRepo((p) => ({ ...p, notifyEmail: e.target.value }))}
                 placeholder="you@company.com"
-                className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                className="w-full px-3 py-2 text-xs bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
               />
             </label>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 pt-1 items-end">
             <label className="block space-y-1 md:col-span-2">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 Optional Slack / Teams / Webhook Alert URL (HTTPS)
               </span>
               <input
@@ -1079,14 +1087,14 @@ export function CiAutopilotView({
                 value={repo.slackWebhookUrl}
                 onChange={(e) => setRepo((p) => ({ ...p, slackWebhookUrl: e.target.value }))}
                 placeholder="https://hooks.slack.com/services/..."
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                className="w-full px-3 py-2 text-xs font-mono bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
               />
             </label>
 
-            <div className="flex items-center justify-between gap-3 px-3 py-2 bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-xs">
-              <span className="text-slate-600 dark:text-slate-300">
+            <div className="flex items-center justify-between gap-3 px-3 py-2 bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-xs">
+              <span className="text-zinc-600 dark:text-zinc-300">
                 Auto-route detected:{' '}
-                <strong className="text-slate-900 dark:text-slate-100">
+                <strong className="text-zinc-900 dark:text-zinc-100">
                   {serverStatus?.recommendedEngine
                     ? CI_ENGINE_META[serverStatus.recommendedEngine].shortLabel
                     : localLlmStatus === 'connected'
@@ -1098,7 +1106,7 @@ export function CiAutopilotView({
                 className={`w-4 h-4 shrink-0 ${
                   serverStatus?.recommendedEngine || localLlmStatus === 'connected'
                     ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-slate-400'
+                    : 'text-zinc-400'
                 }`}
                 aria-hidden="true"
               />
@@ -1108,20 +1116,20 @@ export function CiAutopilotView({
       )}
 
       {/* 2-Column Operations Desk */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch min-h-[520px]">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch lg:min-h-[520px]">
         {/* Left: Monitored Runs List */}
-        <div className="lg:col-span-4 flex flex-col bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-          <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
+        <div className="lg:col-span-4 flex flex-col bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+          <div className="p-3.5 border-b border-zinc-200 dark:border-zinc-800 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <h2 className="font-display text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                 Monitored Runs
               </h2>
-              <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+              <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                 {filteredRuns.length} shown
               </span>
             </div>
 
-            <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-900 rounded-lg">
               {(
                 [
                   { id: 'all', label: 'All' },
@@ -1136,8 +1144,8 @@ export function CiAutopilotView({
                   onClick={() => setFilterTab(tab.id)}
                   className={`flex-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                     filterTab === tab.id
-                      ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      ? 'bg-[#1D4ED8] text-white shadow-xs'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                   }`}
                 >
                   {tab.label}
@@ -1146,13 +1154,13 @@ export function CiAutopilotView({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/70">
+          <div className="lg:flex-1 lg:overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/70">
             {filteredRuns.length === 0 ? (
               <div className="p-6 text-center space-y-3">
-                <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
                   No runs in this view yet
                 </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
                   Trigger a live GitHub Actions workflow, sync existing runs from{' '}
                   <code className="font-mono">{repo.repoSlug}</code>, or run a realistic 1h 48m failed suite simulation.
                 </p>
@@ -1176,18 +1184,18 @@ export function CiAutopilotView({
                     className={`w-full text-left px-4 py-3 transition-colors cursor-pointer ${
                       isSelected
                         ? 'bg-[#1D4ED8]/8 dark:bg-[#3B82F6]/12'
-                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                        : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/50'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                         #{run.runNumber} · {run.workflowName}
                       </span>
-                      <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
+                      <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400 shrink-0">
                         {formatDurationCompact(run.durationSec)}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                    <div className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 mt-1">
                       <span className="font-mono">{run.branch}</span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono tabular-nums">{run.failures.length} failed</span>
@@ -1218,7 +1226,7 @@ export function CiAutopilotView({
         </div>
 
         {/* Right: Run Inspector */}
-        <div className="lg:col-span-8 min-h-[520px]">
+        <div className="lg:col-span-8 lg:min-h-[520px]">
           {selectedRun ? (
             <CiRunInspector
               run={selectedRun}
@@ -1232,12 +1240,12 @@ export function CiAutopilotView({
               onSendStatusUpdate={(r) => void handleSendStatusUpdate(r)}
             />
           ) : (
-            <div className="h-full flex flex-col items-center justify-center p-8 text-center bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl space-y-3">
-              <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+            <div className="h-full flex flex-col items-center justify-center p-8 text-center bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl space-y-3">
+              <h3 className="font-display text-base font-semibold text-zinc-900 dark:text-zinc-100">
                 Select or Simulate a Workflow Run
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md leading-relaxed">
-                Once a 1.5–2h GitHub Actions run completes in the cloud, Kova captures all failing Playwright, Cypress, Selenium, or unit test cases here and routes them to Claude, Antigravity, Local LLM, or your configured API keys.
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-md leading-relaxed">
+                Once a 1.5–2h GitHub Actions run completes in the cloud, Kova captures all failing Playwright, Cypress, Selenium, or unit test cases here and routes them to your configured AI repair engine.
               </p>
               <button
                 type="button"
@@ -1258,6 +1266,7 @@ export function CiAutopilotView({
         webhookUrl={webhookUrl}
         onClose={() => setYamlModalOpen(false)}
       />
+      </div>
     </div>
   );
 }

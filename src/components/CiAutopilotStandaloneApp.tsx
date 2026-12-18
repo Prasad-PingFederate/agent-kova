@@ -671,13 +671,13 @@ export function CiAutopilotStandaloneApp() {
       : 'Add Secret / CLI';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8F9FA] dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-[#FAFAFA] dark:bg-[#111114] text-zinc-900 dark:text-zinc-100">
       {/* Strict 3-Zone Top Bar Contract */}
-      <header className="h-14 sticky top-0 z-30 flex items-center justify-between gap-8 px-4 sm:px-6 bg-white dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800">
+      <header className="h-14 sticky top-0 z-30 flex items-center justify-between gap-8 px-4 sm:px-6 bg-white dark:bg-[#18181B] border-b border-zinc-200 dark:border-zinc-800">
         {/* Zone 1: Single-line Brand Wordmark */}
         <a
           href="/ci-autopilot"
-          className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0"
+          className="font-display text-base font-bold tracking-tight text-zinc-900 dark:text-zinc-100 whitespace-nowrap shrink-0"
         >
           CI Autopilot
         </a>
@@ -702,7 +702,7 @@ export function CiAutopilotStandaloneApp() {
                 className={`text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer py-1 ${
                   isActive
                     ? 'font-semibold text-[#1D4ED8] dark:text-[#60A5FA] underline underline-offset-8 decoration-2'
-                    : 'font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                    : 'font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
                 }`}
               >
                 {item.label}
@@ -730,13 +730,13 @@ export function CiAutopilotStandaloneApp() {
         {/* Workspace Utility Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3 min-w-0">
-            <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+            <label className="inline-flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
               <span className="whitespace-nowrap">Active Repo</span>
               <select
                 aria-label="Active monitored repository"
                 value={activeRepo.id}
                 onChange={(e) => setActiveRepoId(e.target.value)}
-                className="px-2.5 py-1.5 text-xs font-mono font-medium bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100"
+                className="px-2.5 py-1.5 text-xs font-mono font-medium bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-lg text-zinc-900 dark:text-zinc-100"
               >
                 {repos.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -745,8 +745,8 @@ export function CiAutopilotStandaloneApp() {
                 ))}
               </select>
             </label>
-            <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline">
-              Engine: <strong className="text-slate-900 dark:text-slate-200">{CI_ENGINE_META[activeRepo.engine].shortLabel}</strong>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400 hidden sm:inline">
+              Engine: <strong className="text-zinc-900 dark:text-zinc-200">{CI_ENGINE_META[activeRepo.engine].shortLabel}</strong>
             </span>
           </div>
 
@@ -754,7 +754,7 @@ export function CiAutopilotStandaloneApp() {
             <button
               type="button"
               onClick={handleSimulate2hRun}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FlaskConical className="w-3.5 h-3.5" aria-hidden="true" />
               Simulate Failed 2h Run
@@ -764,7 +764,7 @@ export function CiAutopilotStandaloneApp() {
               type="button"
               disabled={isSyncing}
               onClick={() => void handleSyncRuns()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
               {isSyncing ? 'Syncing…' : 'Sync Runs'}
@@ -774,7 +774,7 @@ export function CiAutopilotStandaloneApp() {
               type="button"
               onClick={() => setDarkMode((d) => !d)}
               aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
-              className="p-2 text-slate-600 dark:text-slate-300 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg cursor-pointer shrink-0"
+              className="p-2 text-zinc-600 dark:text-zinc-300 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg cursor-pointer shrink-0"
             >
               {darkMode ? <Sun className="w-3.5 h-3.5" aria-hidden="true" /> : <Moon className="w-3.5 h-3.5" aria-hidden="true" />}
             </button>
@@ -783,7 +783,7 @@ export function CiAutopilotStandaloneApp() {
               <button
                 type="button"
                 onClick={() => void signOutUser()}
-                className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-3 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Sign out ({user.email?.split('@')[0]})
               </button>
@@ -791,7 +791,7 @@ export function CiAutopilotStandaloneApp() {
               <button
                 type="button"
                 onClick={() => void signInWithGoogle()}
-                className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Cloud Sync Sign-In
               </button>
@@ -808,7 +808,7 @@ export function CiAutopilotStandaloneApp() {
                 ? 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-900/70 text-red-800 dark:text-red-200'
                 : notice.kind === 'success'
                   ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900/70 text-emerald-800 dark:text-emerald-200'
-                  : 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+                  : 'bg-zinc-100 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200'
             }`}
           >
             <span>{notice.text}</span>
@@ -826,56 +826,64 @@ export function CiAutopilotStandaloneApp() {
         {activeTab === 'runs' && (
           <div className="space-y-5">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-              <div className="p-4 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Active Runs</div>
-                <div className="font-mono tabular-nums text-2xl font-semibold text-slate-900 dark:text-slate-100 mt-1">
+              <div className="p-4 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl">
+                <div className="text-xs text-zinc-500 dark:text-zinc-400">Active Runs</div>
+                <div className="font-mono tabular-nums text-2xl font-semibold text-zinc-900 dark:text-zinc-100 mt-1">
                   {kpis.activeRuns}
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
                   Monitored 24/7
                 </div>
               </div>
-              <div className="p-4 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl">
-                <div className="text-xs text-slate-500 dark:text-slate-400">7d Pass &amp; Heal Rate</div>
-                <div className="font-mono tabular-nums text-2xl font-semibold text-emerald-700 dark:text-emerald-400 mt-1">
-                  {kpis.passRatePct}%
+              <div className="p-4 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl">
+                <div className="text-xs text-zinc-500 dark:text-zinc-400">7d Pass &amp; Heal Rate</div>
+                <div
+                  className={`font-mono tabular-nums text-2xl font-semibold mt-1 ${
+                    runs.length === 0
+                      ? 'text-zinc-500 dark:text-zinc-400 text-xl'
+                      : 'text-emerald-700 dark:text-emerald-400'
+                  }`}
+                >
+                  {runs.length === 0 ? 'No data yet' : `${kpis.passRatePct}%`}
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                  Across {runs.length} tracked run{runs.length === 1 ? '' : 's'}
+                <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                  {runs.length === 0
+                    ? 'Trigger or sync runs to measure'
+                    : `Across ${runs.length} tracked run${runs.length === 1 ? '' : 's'}`}
                 </div>
               </div>
-              <div className="p-4 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Failures Auto-Healed</div>
-                <div className="font-mono tabular-nums text-2xl font-semibold text-slate-900 dark:text-slate-100 mt-1">
+              <div className="p-4 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl">
+                <div className="text-xs text-zinc-500 dark:text-zinc-400">Failures Auto-Healed</div>
+                <div className="font-mono tabular-nums text-2xl font-semibold text-zinc-900 dark:text-zinc-100 mt-1">
                   {kpis.autoHealedCount}
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
                   Auto-route: {recommendedEngineLabel}
                 </div>
               </div>
-              <div className="p-4 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Open Auto-Fix PRs</div>
+              <div className="p-4 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl">
+                <div className="text-xs text-zinc-500 dark:text-zinc-400">Open Auto-Fix PRs</div>
                 <div className="font-mono tabular-nums text-2xl font-semibold text-[#1D4ED8] dark:text-[#60A5FA] mt-1">
                   {kpis.openFixPrs}
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
                   Draft PR safety default
                 </div>
               </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch min-h-[560px]">
-              <div className="lg:col-span-4 flex flex-col bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
+              <div className="lg:col-span-4 flex flex-col bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+                <div className="p-3.5 border-b border-zinc-200 dark:border-zinc-800 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <h1 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <h1 className="font-display text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                       Monitored Runs
                     </h1>
-                    <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                       {filteredRuns.length} shown
                     </span>
                   </div>
-                  <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg">
+                  <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800/80 rounded-lg">
                     {(
                       [
                         { id: 'all', label: 'All' },
@@ -890,8 +898,8 @@ export function CiAutopilotStandaloneApp() {
                         onClick={() => setFilterTab(tab.id)}
                         className={`flex-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                           filterTab === tab.id
-                            ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                            ? 'bg-white dark:bg-[#18181B] text-zinc-900 dark:text-zinc-100 shadow-xs'
+                            : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                         }`}
                       >
                         {tab.label}
@@ -900,13 +908,13 @@ export function CiAutopilotStandaloneApp() {
                   </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/70">
+                <div className="flex-1 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/70">
                   {filteredRuns.length === 0 ? (
                     <div className="p-6 text-center space-y-3">
-                      <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                      <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
                         No workflow runs captured yet
                       </p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
                         Use the Self-Host Runner with <code className="font-mono">gh auth login</code> for private repos, trigger a live GitHub Actions workflow, or run a 1h 48m failure simulation.
                       </p>
                       <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -921,7 +929,7 @@ export function CiAutopilotStandaloneApp() {
                         <button
                           type="button"
                           onClick={() => setActiveTab('runner')}
-                          className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap cursor-pointer"
+                          className="px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap cursor-pointer"
                         >
                           Setup Private Repo CLI
                         </button>
@@ -938,18 +946,18 @@ export function CiAutopilotStandaloneApp() {
                           className={`w-full text-left px-4 py-3 transition-colors cursor-pointer ${
                             isSelected
                               ? 'bg-[#1D4ED8]/8 dark:bg-[#3B82F6]/12'
-                              : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                              : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/50'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                               #{run.runNumber} · {run.workflowName}
                             </span>
-                            <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                            <span className="font-mono tabular-nums text-xs text-zinc-500 dark:text-zinc-400 shrink-0">
                               {formatDurationCompact(run.durationSec)}
                             </span>
                           </div>
-                          <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                          <div className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 mt-1">
                             <span className="font-mono truncate">{run.repoSlug}</span>
                             <span aria-hidden="true">·</span>
                             <span>{run.failures.length} failed</span>
@@ -997,11 +1005,11 @@ export function CiAutopilotStandaloneApp() {
                     onSendStatusUpdate={(r) => void handleSendStatusUpdate(r)}
                   />
                 ) : (
-                  <div className="h-full min-h-[380px] flex flex-col items-center justify-center text-center p-8 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl space-y-3">
-                    <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                  <div className="h-full min-h-[380px] flex flex-col items-center justify-center text-center p-8 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl space-y-3">
+                    <h2 className="font-display text-base font-semibold text-zinc-900 dark:text-zinc-100">
                       Ready to Monitor {activeRepo.repoSlug}
                     </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md leading-relaxed">
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-md leading-relaxed">
                       Trigger a GitHub Actions workflow, connect your private repo via the Self-Host Runner (<code className="font-mono">gh auth login</code>), or simulate a 1h 48m failed suite to inspect automated diagnosis, execution trace, and Draft PR diffs.
                     </p>
                   </div>
@@ -1051,13 +1059,13 @@ export function CiAutopilotStandaloneApp() {
 
         {/* TAB 4: SLEEP-PROOF GITHUB COMPANION YAML */}
         {activeTab === 'companion' && (
-          <section className="p-5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+          <section className="p-5 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-zinc-200 dark:border-zinc-800">
               <div>
-                <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                <h2 className="font-display text-base font-semibold text-zinc-900 dark:text-zinc-100">
                   Sleep-Proof GitHub Actions Companion Workflow
                 </h2>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 max-w-2xl">
+                <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1 max-w-2xl">
                   Commit <code className="font-mono">.github/workflows/ci-autopilot-healer.yml</code> to{' '}
                   <code className="font-mono">{activeRepo.repoSlug}</code>. GitHub wakes this workflow automatically after your 1.5–2h test suite finishes—even when your laptop is shut down—and sends a signed HMAC-SHA256 alert to CI Autopilot.
                 </p>
@@ -1070,7 +1078,7 @@ export function CiAutopilotStandaloneApp() {
                     setCopiedYaml(true);
                     setTimeout(() => setCopiedYaml(false), 1800);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap cursor-pointer"
                 >
                   {copiedYaml ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                   {copiedYaml ? 'Copied YAML' : 'Copy YAML'}
@@ -1094,12 +1102,12 @@ export function CiAutopilotStandaloneApp() {
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-lg">
+            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 rounded-lg">
               <div className="min-w-0">
-                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
                   Signed Webhook Endpoint (HMAC-SHA256)
                 </div>
-                <div className="font-mono text-xs text-slate-900 dark:text-slate-100 truncate">
+                <div className="font-mono text-xs text-zinc-900 dark:text-zinc-100 truncate">
                   {webhookUrl}
                 </div>
               </div>
@@ -1110,14 +1118,14 @@ export function CiAutopilotStandaloneApp() {
                   setCopiedUrl(true);
                   setTimeout(() => setCopiedUrl(false), 1800);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {copiedUrl ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                 {copiedUrl ? 'Copied' : 'Copy URL'}
               </button>
             </div>
 
-            <pre className="p-4 text-[11px] font-mono leading-relaxed text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto max-h-[540px]">
+            <pre className="p-4 text-xs font-mono leading-relaxed text-zinc-800 dark:text-zinc-200 bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 rounded-lg overflow-x-auto max-h-[540px]">
               {companionYaml}
             </pre>
           </section>
@@ -1125,20 +1133,20 @@ export function CiAutopilotStandaloneApp() {
       </main>
 
       {/* Quiet Footer */}
-      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] px-4 sm:px-6 py-3">
-        <div className="max-w-[1400px] mx-auto flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+      <footer className="border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] px-4 sm:px-6 py-3">
+        <div className="max-w-[1400px] mx-auto flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-500 dark:text-zinc-400">
           <span>CI Autopilot — Standalone Autonomous QA &amp; GitHub Actions Monitor</span>
           <div className="flex items-center gap-4">
             <button
               type="button"
               onClick={() => setModelHubOpen(true)}
-              className="hover:text-slate-900 dark:hover:text-slate-200 hover:underline underline-offset-2 cursor-pointer"
+              className="hover:text-zinc-900 dark:hover:text-zinc-200 hover:underline underline-offset-2 cursor-pointer"
             >
               Local Model Hub
             </button>
             <a
               href="/"
-              className="hover:text-slate-900 dark:hover:text-slate-200 hover:underline underline-offset-2"
+              className="hover:text-zinc-900 dark:hover:text-zinc-200 hover:underline underline-offset-2"
             >
               Main Workspace
             </a>

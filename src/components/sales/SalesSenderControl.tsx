@@ -83,8 +83,8 @@ export function SalesSenderControl({
           summary.mode === 'custom_domain'
             ? 'border-emerald-300 dark:border-emerald-800/80 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/50'
             : summary.mode === 'gmail'
-              ? 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800'
-              : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800'
+              ? 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800'
+              : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800'
         }`}
       >
         <Mail
@@ -103,14 +103,14 @@ export function SalesSenderControl({
         <div
           role="dialog"
           aria-label="Custom business email sender settings"
-          className="absolute left-0 mt-2 w-[356px] max-w-[calc(100vw-2rem)] z-40 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] shadow-xl p-4 space-y-3.5 text-left"
+          className="absolute left-0 mt-2 w-[356px] max-w-[calc(100vw-2rem)] z-40 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#18181B] shadow-xl p-4 space-y-3.5 text-left"
         >
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+              <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                 Outbound Business Email
               </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                 Connect any custom domain (Brevo, Resend, Zoho, Google Workspace, M365, Hostinger, or SMTP) or Gmail.
               </p>
             </div>
@@ -118,7 +118,7 @@ export function SalesSenderControl({
               type="button"
               onClick={() => setOpen(false)}
               aria-label="Close sender menu"
-              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded cursor-pointer"
+              className="p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 rounded cursor-pointer"
             >
               <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -135,18 +135,18 @@ export function SalesSenderControl({
                 className={`w-full text-left p-2.5 rounded-lg border transition-colors cursor-pointer ${
                   mailTransport === 'server_smtp'
                     ? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50/60 dark:bg-emerald-950/30'
-                    : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                    : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800/50'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate font-mono">
+                  <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate font-mono">
                     {mailStatus?.fromAddress || 'Custom Domain Sender'}
                   </span>
                   {mailTransport === 'server_smtp' && (
                     <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
                   )}
                 </div>
-                <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                <div className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
                   {mailStatus?.providerLabel} · Active for outreach &amp; autopilot
                 </div>
               </button>
@@ -161,31 +161,31 @@ export function SalesSenderControl({
                   className={`w-full text-left p-2.5 rounded-lg border transition-colors cursor-pointer ${
                     mailTransport === 'gmail'
                       ? 'border-[#1D4ED8] dark:border-[#3B82F6] bg-[#1D4ED8]/5 dark:bg-[#3B82F6]/10'
-                      : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                      : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800/50'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                       {userEmail || 'Connected Gmail'}
                     </span>
                     {mailTransport === 'gmail' && (
                       <Check className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
                     )}
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                     Gmail OAuth · Secondary sender
                   </div>
                 </button>
               )}
             </div>
           ) : (
-            <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 p-3 space-y-1.5">
-              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+            <div className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/70 p-3 space-y-1.5">
+              <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                 Use Your Own Domain Mailbox
               </div>
-              <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
                 Verify DNS live (MX, SPF, DMARC) and generate ready-to-paste setup config for any domain like{' '}
-                <span className="font-mono text-slate-800 dark:text-slate-200">sales@yourcompany.com</span>.
+                <span className="font-mono text-zinc-800 dark:text-zinc-200">sales@yourcompany.com</span>.
               </p>
             </div>
           )}
@@ -202,12 +202,12 @@ export function SalesSenderControl({
             {serverConfigured ? 'Manage Custom Domains & DNS' : 'Connect Any Custom Domain'}
           </button>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-zinc-100 dark:border-zinc-800">
             <button
               type="button"
               disabled={refreshing}
               onClick={() => void onRefreshStatus()}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50 rounded-lg cursor-pointer"
             >
               {refreshing ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -223,7 +223,7 @@ export function SalesSenderControl({
                 setOpen(false);
                 onOpenAutopilot();
               }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" aria-hidden="true" />
               {serverConfigured ? 'Send Test Email' : 'Daily Autopilot'}
@@ -231,8 +231,8 @@ export function SalesSenderControl({
           </div>
 
           {!gmailConnected && onRequestGoogleSignIn && (
-            <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+            <div className="pt-2.5 border-t border-zinc-100 dark:border-zinc-800 space-y-2">
+              <div className="text-xs text-zinc-500 dark:text-zinc-400">
                 {serverConfigured ? 'Optional backup sender:' : 'Or connect Gmail instead:'}
               </div>
               <GoogleSignInButton

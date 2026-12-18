@@ -100,11 +100,11 @@ export function DetailHint({
           className={`absolute ${sideClass} ${alignClass} z-50 w-64 sm:w-72 p-2.5 rounded-xl bg-zinc-900 dark:bg-[#222229] text-zinc-100 border border-zinc-700/80 dark:border-white/[0.12] shadow-xl text-left pointer-events-auto`}
         >
           {title && (
-            <span className="block text-[11px] font-semibold text-white mb-0.5">
+            <span className="block text-xs font-semibold text-white mb-0.5">
               {title}
             </span>
           )}
-          <span className="block text-[11px] font-normal text-zinc-300 leading-relaxed whitespace-normal">
+          <span className="block text-xs font-normal text-zinc-300 leading-relaxed whitespace-normal">
             {detail}
           </span>
         </span>

@@ -281,16 +281,16 @@ export function GitHubSyncModal({
       aria-modal="true"
       aria-label="GitHub Studio Sync"
     >
-      <div className="w-full max-w-xl max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] shadow-2xl overflow-hidden">
+      <div className="w-full max-w-xl max-h-[90vh] flex flex-col rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+        <div className="px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <GitBranch className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
             <div>
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                 GitHub Studio Sync (Pull, Edit &amp; Push)
               </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 Encrypted OAuth session or PAT · non-destructive <code>base_tree</code> commits
               </p>
             </div>
@@ -299,7 +299,7 @@ export function GitHubSyncModal({
             type="button"
             onClick={onClose}
             aria-label="Close GitHub sync modal"
-            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg cursor-pointer"
+            className="p-1.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 rounded-lg cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -307,24 +307,24 @@ export function GitHubSyncModal({
 
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {/* Connection Status Banner */}
-          <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0B0F19] space-y-3">
+          <div className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-[#111114] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs">
                 {loadingAuth ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-400" />
                 ) : (
                   <ShieldCheck
                     className={`w-4 h-4 ${
                       isConnected
                         ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-slate-400'
+                        : 'text-zinc-400'
                     }`}
                   />
                 )}
                 {isConnected ? (
-                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                     Connected as @{authStatus?.user?.login || 'github-user'}{' '}
-                    <span className="font-normal text-[11px] text-slate-500 dark:text-slate-400">
+                    <span className="font-normal text-xs text-zinc-500 dark:text-zinc-400">
                       ({authStatus?.source === 'oauth_cookie'
                         ? 'OAuth Session'
                         : authStatus?.source === 'server_env'
@@ -333,7 +333,7 @@ export function GitHubSyncModal({
                     </span>
                   </span>
                 ) : (
-                  <span className="font-medium text-slate-700 dark:text-slate-300">
+                  <span className="font-medium text-zinc-700 dark:text-zinc-300">
                     Not connected to GitHub yet
                   </span>
                 )}
@@ -345,7 +345,7 @@ export function GitHubSyncModal({
                     type="button"
                     disabled={oauthBusy}
                     onClick={() => void handleConnectOAuth()}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-white bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 rounded-md cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md cursor-pointer"
                   >
                     {oauthBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <GitBranch className="w-3 h-3" />}
                     {isConnected ? 'Switch Account' : 'Connect GitHub OAuth'}
@@ -355,7 +355,7 @@ export function GitHubSyncModal({
                   <button
                     type="button"
                     onClick={() => void handleDisconnect()}
-                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-md cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-800 rounded-md cursor-pointer"
                   >
                     <LogOut className="w-3 h-3" />
                     Disconnect
@@ -367,14 +367,14 @@ export function GitHubSyncModal({
             {(!isConnected || !authStatus?.oauthAppConfigured) && (
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2">
-                  <KeyRound className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <KeyRound className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                   <input
                     type="password"
                     value={patInput}
                     onChange={(e) => setPatInput(e.target.value)}
                     placeholder="Paste GitHub PAT (ghp_... / github_pat_... with repo scope)"
                     autoComplete="off"
-                    className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100"
+                    className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#18181B] text-zinc-900 dark:text-zinc-100"
                   />
                   <button
                     type="button"
@@ -387,7 +387,7 @@ export function GitHubSyncModal({
                   </button>
                 </div>
                 {!authStatus?.oauthAppConfigured && (
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
                     Token is encrypted with AES-256-GCM into an HttpOnly cookie. Set{' '}
                     <code>GITHUB_CLIENT_ID</code> &amp; <code>GITHUB_CLIENT_SECRET</code> in .env for 1-click OAuth popup.
                   </p>
@@ -397,7 +397,7 @@ export function GitHubSyncModal({
           </div>
 
           {/* Mode Tabs: Push vs Pull/Import */}
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800">
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-zinc-100 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800">
             <button
               type="button"
               onClick={() => {
@@ -406,8 +406,8 @@ export function GitHubSyncModal({
               }}
               className={`inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                 tab === 'push'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
               }`}
             >
               <Upload className="w-3.5 h-3.5" aria-hidden="true" />
@@ -421,8 +421,8 @@ export function GitHubSyncModal({
               }}
               className={`inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                 tab === 'import'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
               }`}
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -474,14 +474,14 @@ export function GitHubSyncModal({
                   <div className="flex items-center justify-between mb-1">
                     <label
                       htmlFor="gh-import-picker"
-                      className="text-xs font-medium text-slate-700 dark:text-slate-300"
+                      className="text-xs font-medium text-zinc-700 dark:text-zinc-300"
                     >
                       Your Repositories
                     </label>
                     <button
                       type="button"
                       onClick={() => void refreshAuthAndRepos()}
-                      className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                      className="inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
                     >
                       {loadingRepos ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
                       Refresh
@@ -495,7 +495,7 @@ export function GitHubSyncModal({
                       setImportRepoSlug(val);
                       if (val) void loadBranchesForSlug(val, 'import');
                     }}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                   >
                     <option value="">— Select repository —</option>
                     {repos.map((r) => (
@@ -511,7 +511,7 @@ export function GitHubSyncModal({
                 <div>
                   <label
                     htmlFor="gh-import-slug"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                   >
                     Repository (owner/repo)
                   </label>
@@ -521,25 +521,25 @@ export function GitHubSyncModal({
                     value={importRepoSlug}
                     onChange={(e) => setImportRepoSlug(e.target.value)}
                     placeholder="Prasad-PingFederate/agent-kova"
-                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                   />
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label
                       htmlFor="gh-import-branch"
-                      className="text-xs font-medium text-slate-700 dark:text-slate-300"
+                      className="text-xs font-medium text-zinc-700 dark:text-zinc-300"
                     >
                       Branch
                     </label>
-                    {loadingBranches && <Loader2 className="w-3 h-3 animate-spin text-slate-400" />}
+                    {loadingBranches && <Loader2 className="w-3 h-3 animate-spin text-zinc-400" />}
                   </div>
                   {branches.length > 0 ? (
                     <select
                       id="gh-import-branch"
                       value={importBranch}
                       onChange={(e) => setImportBranch(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                      className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                     >
                       {branches.map((b) => (
                         <option key={b.name} value={b.name}>
@@ -554,7 +554,7 @@ export function GitHubSyncModal({
                       value={importBranch}
                       onChange={(e) => setImportBranch(e.target.value)}
                       placeholder="main"
-                      className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                      className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                     />
                   )}
                 </div>
@@ -563,7 +563,7 @@ export function GitHubSyncModal({
               <div>
                 <label
                   htmlFor="gh-import-subdir"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                 >
                   Optional Subfolder (recommended for large monorepos; up to 64 files loaded)
                 </label>
@@ -573,12 +573,12 @@ export function GitHubSyncModal({
                   value={importSubdir}
                   onChange={(e) => setImportSubdir(e.target.value)}
                   placeholder="e.g. src/components or leave blank for repo root"
-                  className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                  className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-2 text-xs">
-                <label className="flex items-center gap-2 p-2 rounded-lg border border-slate-200 dark:border-slate-800 cursor-pointer">
+                <label className="flex items-center gap-2 p-2 rounded-lg border border-zinc-200 dark:border-zinc-800 cursor-pointer">
                   <input
                     type="radio"
                     name="importMode"
@@ -588,7 +588,7 @@ export function GitHubSyncModal({
                   />
                   <span>Create new linked project</span>
                 </label>
-                <label className="flex items-center gap-2 p-2 rounded-lg border border-slate-200 dark:border-slate-800 cursor-pointer">
+                <label className="flex items-center gap-2 p-2 rounded-lg border border-zinc-200 dark:border-zinc-800 cursor-pointer">
                   <input
                     type="radio"
                     name="importMode"
@@ -600,11 +600,11 @@ export function GitHubSyncModal({
                 </label>
               </div>
 
-              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2">
+              <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                  className="px-3 py-2 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -621,13 +621,13 @@ export function GitHubSyncModal({
           ) : (
             <form onSubmit={(e) => void handlePushSubmit(e)} className="space-y-3">
               {/* Diff preview summary */}
-              <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F19] text-xs space-y-1">
+              <div className="p-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#111114] text-xs space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">
+                  <span className="font-semibold text-zinc-800 dark:text-zinc-200">
                     Workspace Diffs: {projectDiffs.length} modified/added
                     {deletedBaselinePaths.length > 0 ? ` · ${deletedBaselinePaths.length} deleted` : ''}
                   </span>
-                  <span className="inline-flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
+                  <span className="inline-flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
                     <Lock className="w-3 h-3" />
                     Untouched repo files preserved
                   </span>
@@ -637,13 +637,13 @@ export function GitHubSyncModal({
                     {projectDiffs.slice(0, 6).map((d) => (
                       <span
                         key={d.path}
-                        className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                        className="px-1.5 py-0.5 text-xs font-mono rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300"
                       >
                         {d.status === 'added' ? '+' : '~'} {d.path}
                       </span>
                     ))}
                     {projectDiffs.length > 6 && (
-                      <span className="text-[10px] text-slate-500">
+                      <span className="text-xs text-zinc-500">
                         +{projectDiffs.length - 6} more
                       </span>
                     )}
@@ -655,7 +655,7 @@ export function GitHubSyncModal({
                 <div>
                   <label
                     htmlFor="gh-push-picker"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                   >
                     Quick Select Repository
                   </label>
@@ -667,7 +667,7 @@ export function GitHubSyncModal({
                       setPushRepoSlug(val);
                       if (val) void loadBranchesForSlug(val, 'push');
                     }}
-                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                   >
                     <option value="">— Select repository —</option>
                     {repos.map((r) => (
@@ -683,7 +683,7 @@ export function GitHubSyncModal({
                 <div>
                   <label
                     htmlFor="gh-push-repo"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                   >
                     Repository (owner/repo)
                   </label>
@@ -693,13 +693,13 @@ export function GitHubSyncModal({
                     value={pushRepoSlug}
                     onChange={(e) => setPushRepoSlug(e.target.value)}
                     placeholder="acme/kova-project"
-                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="gh-push-subdir"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                   >
                     Subfolder Prefix (optional)
                   </label>
@@ -709,7 +709,7 @@ export function GitHubSyncModal({
                     value={pushSubdir}
                     onChange={(e) => setPushSubdir(e.target.value)}
                     placeholder="e.g. src/app or root"
-                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                   />
                 </div>
               </div>
@@ -718,7 +718,7 @@ export function GitHubSyncModal({
                 <div>
                   <label
                     htmlFor="gh-push-branch"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                   >
                     Target Branch (commit here)
                   </label>
@@ -728,13 +728,13 @@ export function GitHubSyncModal({
                     value={pushBranch}
                     onChange={(e) => setPushBranch(e.target.value)}
                     placeholder="kova/update"
-                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="gh-push-base"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                   >
                     Base Branch
                   </label>
@@ -744,7 +744,7 @@ export function GitHubSyncModal({
                     value={pushBaseBranch}
                     onChange={(e) => setPushBaseBranch(e.target.value)}
                     placeholder="main"
-                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                   />
                 </div>
               </div>
@@ -752,7 +752,7 @@ export function GitHubSyncModal({
               <div>
                 <label
                   htmlFor="gh-push-commit"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                 >
                   Commit Message
                 </label>
@@ -761,11 +761,11 @@ export function GitHubSyncModal({
                   type="text"
                   value={pushCommitMsg}
                   onChange={(e) => setPushCommitMsg(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                 />
               </div>
 
-              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={pushCreatePr}
@@ -775,11 +775,11 @@ export function GitHubSyncModal({
                 <span>Open a Pull Request against {pushBaseBranch || 'main'} (when branch differs)</span>
               </label>
 
-              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2">
+              <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                  className="px-3 py-2 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg cursor-pointer"
                 >
                   Close
                 </button>

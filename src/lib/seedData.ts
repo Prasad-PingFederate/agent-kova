@@ -33,7 +33,7 @@ export function createInitialWorkspace(): WorkspaceSnapshot {
     roleTitle: 'Autonomous Principal Engineer & Research Agent',
     soulMarkdown: `# Kova Operating Identity
 
-You are Kova, a self-directed engineering, research, and strategic execution agent designed to rival Hermes, OpenClaw, and Muse.
+You are Kova, a self-directed engineering, research, and execution agent built for transparent tool use and reproducible deliverables.
 
 ## Core Principles
 1. **Verify before asserting** — Ground live claims with web search and compute quantitative tradeoffs deterministically with the math sandbox.
@@ -52,21 +52,21 @@ You are Kova, a self-directed engineering, research, and strategic execution age
   const primaryArtifact: AgentArtifact = {
     id: 'art_kova_arch_01',
     sessionId: 'sess_kova_blueprint',
-    title: 'Kova vs. Hermes, OpenClaw & Muse — Architectural Differentiation Matrix',
+    title: 'Kova Architecture & Execution Blueprint',
     kind: 'markdown',
     language: 'markdown',
-    content: `# Kova Agent Architecture — Competitive Blueprint
+    content: `# Kova Agent Architecture Blueprint
 
-## 1. Capability Comparison Matrix
+## 1. Execution Capabilities
 
-| Dimension | Hermes Agent | OpenClaw | Muse | Kova |
-| :--- | :--- | :--- | :--- | :--- |
-| **Execution Loop** | CLI-first ReAct loop | Gateway daemon + cron | Canvas creative workflows | Hybrid server ReAct + live tool traces |
-| **Memory Architecture** | Flat markdown notes | Local session files | Workspace context | Categorized Memory Vault with lexical salience + auto-write tool |
-| **Skill System** | Prompt packs | Local SKILL.md folders | Templates | Self-evolving Skills Registry with trigger matching + live editor |
-| **Deliverables** | Terminal stdout | Chat replies | Rich studio artifacts | Split-pane Artifact Studio (Markdown, Code, Tables, Plans) |
-| **Deterministic Compute** | Shell exec | Local scripts | Model estimation | Zero-eval deterministic math & stats sandbox |
-| **Cloud Sync & Isolation** | Local only | Self-hosted config | Cloud SaaS | Instant Local Studio + Zero-Trust per-user Cloud Sync |
+| Subsystem | Role | Architecture |
+| :--- | :--- | :--- |
+| **Execution Loop** | Multi-step planning & tool calling | Hybrid server ReAct + live tool traces |
+| **Memory Architecture** | Cross-session recall & persistence | Categorized Memory Vault with salience ranking |
+| **Skill System** | Reusable task playbooks | Self-evolving Skills Registry with trigger matching |
+| **Deliverables** | Structured outputs | Split-pane Artifact Studio (Markdown, Code, Tables, Plans) |
+| **Deterministic Compute** | Quantitative accuracy | Zero-eval math & statistics sandbox |
+| **Cloud Sync & Isolation** | Multi-device persistence | Local workspace + encrypted per-user cloud sync |
 
 ## 2. Core Execution Pipeline
 
@@ -100,8 +100,8 @@ export interface KovaExecutionCycle {
     },
     {
       id: 'sess_kova_blueprint',
-      title: 'Kova Architecture & Competitive Positioning',
-      summary: 'Benchmarked Hermes, OpenClaw, and Muse and authored Kova’s architectural differentiation blueprint.',
+      title: 'Kova Architecture & Execution Blueprint',
+      summary: 'Authored Kova’s modular memory, skills, sandbox, and cloud-sync architecture specification.',
       channel: 'web',
       status: 'active',
       messageCount: 2,
@@ -118,7 +118,7 @@ export interface KovaExecutionCycle {
         sessionId: 'sess_kova_blueprint',
         role: 'user',
         content:
-          'Design our autonomous agent architecture to outperform Hermes, OpenClaw, and Muse across memory persistence, modular skills, deterministic tools, and deliverables.',
+          'Design our autonomous agent architecture covering memory persistence, modular skills, deterministic tools, and deliverables.',
         createdAt: earlier,
       },
       {
@@ -151,7 +151,7 @@ You can launch a new mission below, run any heartbeat job in **Automations**, or
             id: 'trace_seed_2',
             toolName: 'artifact_write',
             label: 'Published blueprint to Artifact Studio',
-            inputSummary: 'title: "Kova vs. Hermes, OpenClaw & Muse — Architectural Differentiation Matrix"',
+            inputSummary: 'title: "Kova Architecture & Execution Blueprint"',
             outputSummary: 'Saved markdown artifact (1,824 chars)',
             status: 'completed',
             durationMs: 22,
@@ -188,7 +188,7 @@ You can launch a new mission below, run any heartbeat job in **Automations**, or
     {
       id: 'mem_kova_repo',
       title: 'Kova Flagship Agent Mission',
-      content: 'Kova is being built as an autonomous personal and engineering agent competitor to Hermes, OpenClaw, and Muse with cloud-synced memory, skills, and heartbeat automations.',
+      content: 'Kova is designed as an autonomous personal and engineering workspace with cloud-synced memory, skills, and scheduled automations.',
       category: 'project',
       source: 'agent',
       tags: ['kova', 'agents', 'roadmap'],
@@ -277,7 +277,7 @@ You can launch a new mission below, run any heartbeat job in **Automations**, or
     {
       id: 'auto_ai_agent_radar',
       name: 'Autonomous Agent Ecosystem Radar',
-      prompt: 'Search the web for the latest developments in open-source AI agents (Hermes, OpenClaw, Muse, MCP tooling, and agent memory architectures). Produce a concise executive brief artifact with 3 strategic takeaways for Kova.',
+      prompt: 'Search the web for the latest developments in open-source AI agents, MCP tooling, and agent memory architectures. Produce a concise executive brief artifact with 3 strategic takeaways for Kova.',
       cadence: 'daily',
       scheduleLabel: 'Daily at 08:00 local',
       status: 'active',
@@ -327,9 +327,9 @@ You can launch a new mission below, run any heartbeat job in **Automations**, or
 
 export const STARTER_MISSIONS = [
   {
-    label: 'Competitive Deep Dive',
+    label: 'Agent Deep Dive',
     prompt:
-      'Search the web for the latest capabilities of Hermes Agent, OpenClaw, and Muse, then write a crisp competitive teardown and 5 high-impact features Kova should ship next as an artifact.',
+      'Search the web for the latest patterns in autonomous tool-use agents and MCP servers, then write a crisp architectural summary and 5 high-impact features Kova should ship next as an artifact.',
   },
   {
     label: 'Token Economics',

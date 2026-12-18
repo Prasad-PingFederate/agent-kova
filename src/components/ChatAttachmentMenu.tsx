@@ -118,7 +118,7 @@ export function ChatAttachmentTrigger({
             menuPlacement === 'bottom' ? 'top-full mt-2' : 'bottom-full mb-2'
           }`}
         >
-          <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2.5 px-0.5">
+          <div className="text-xs font-semibold text-zinc-600 dark:text-zinc-300 mb-2.5 px-0.5">
             Add
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -129,9 +129,9 @@ export function ChatAttachmentTrigger({
                 setMenuOpen(false);
                 fileInputRef.current?.click();
               }}
-              className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-white/8 dark:hover:bg-white/14 text-left text-xs font-medium text-slate-900 dark:text-slate-100 transition-colors cursor-pointer whitespace-nowrap"
+              className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200/80 dark:bg-white/8 dark:hover:bg-white/14 text-left text-xs font-medium text-zinc-900 dark:text-zinc-100 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Upload className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" aria-hidden="true" />
+              <Upload className="w-4 h-4 text-zinc-600 dark:text-zinc-300 shrink-0" aria-hidden="true" />
               <span>Upload files</span>
             </button>
 
@@ -142,7 +142,7 @@ export function ChatAttachmentTrigger({
                 setMenuOpen(false);
                 imageInputRef.current?.click();
               }}
-              className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-white/8 dark:hover:bg-white/14 text-left text-xs font-medium text-slate-900 dark:text-slate-100 transition-colors cursor-pointer whitespace-nowrap"
+              className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200/80 dark:bg-white/8 dark:hover:bg-white/14 text-left text-xs font-medium text-zinc-900 dark:text-zinc-100 transition-colors cursor-pointer whitespace-nowrap"
             >
               <ImageIcon className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
               <span>Upload image</span>
@@ -155,13 +155,13 @@ export function ChatAttachmentTrigger({
                 setMenuOpen(false);
                 setCameraOpen(true);
               }}
-              className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-white/8 dark:hover:bg-white/14 text-left text-xs font-medium text-slate-900 dark:text-slate-100 transition-colors cursor-pointer whitespace-nowrap"
+              className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200/80 dark:bg-white/8 dark:hover:bg-white/14 text-left text-xs font-medium text-zinc-900 dark:text-zinc-100 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Camera className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" aria-hidden="true" />
+              <Camera className="w-4 h-4 text-zinc-600 dark:text-zinc-300 shrink-0" aria-hidden="true" />
               <span>Camera</span>
             </button>
           </div>
-          <p className="mt-2.5 px-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+          <p className="mt-2.5 px-0.5 text-xs text-zinc-500 dark:text-zinc-400">
             Images, PDFs, code, CSV/JSON &amp; audio · Paste or drag &amp; drop anytime
           </p>
         </div>
@@ -288,11 +288,11 @@ function CameraCaptureModal({
       aria-labelledby="camera-modal-title"
       className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
     >
-      <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+      <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-200 dark:border-zinc-800">
           <h3
             id="camera-modal-title"
-            className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2"
+            className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2"
           >
             <Camera className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
             Capture Photo
@@ -301,7 +301,7 @@ function CameraCaptureModal({
             type="button"
             aria-label="Close camera modal"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -322,7 +322,7 @@ function CameraCaptureModal({
             className="hidden"
           />
 
-          <div className="aspect-video w-full rounded-xl bg-slate-950 border border-slate-800 overflow-hidden flex items-center justify-center relative">
+          <div className="aspect-video w-full rounded-xl bg-zinc-950 border border-zinc-800 overflow-hidden flex items-center justify-center relative">
             <video
               ref={videoRef}
               playsInline
@@ -330,14 +330,14 @@ function CameraCaptureModal({
               className={`w-full h-full object-cover ${cameraState === 'ready' ? 'block' : 'hidden'}`}
             />
             {cameraState === 'starting' && (
-              <div className="flex flex-col items-center gap-2 text-xs text-slate-300">
+              <div className="flex flex-col items-center gap-2 text-xs text-zinc-300">
                 <Loader2 className="w-5 h-5 animate-spin text-[#60A5FA]" aria-hidden="true" />
                 <span>Starting camera…</span>
               </div>
             )}
             {cameraState === 'unavailable' && (
               <div className="px-6 text-center space-y-2">
-                <p className="text-xs text-slate-300 leading-relaxed">
+                <p className="text-xs text-zinc-300 leading-relaxed">
                   {cameraError || 'Camera is not available on this device.'}
                 </p>
                 <button
@@ -356,7 +356,7 @@ function CameraCaptureModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
             >
               Cancel
             </button>
@@ -397,16 +397,16 @@ export function ComposerAttachmentList({
       {attachments.map((att) => (
         <div
           key={att.id}
-          className="group relative inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pr-7 pl-1.5 py-1.5 max-w-[220px]"
+          className="group relative inline-flex items-center gap-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 pr-7 pl-1.5 py-1.5 max-w-[220px]"
         >
           {att.kind === 'image' && (att.previewDataUrl || att.base64Data) ? (
             <img
               src={att.previewDataUrl || `data:${att.mimeType};base64,${att.base64Data}`}
               alt={att.name}
-              className="w-8 h-8 rounded object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+              className="w-8 h-8 rounded object-cover border border-zinc-200 dark:border-zinc-700 shrink-0"
             />
           ) : (
-            <div className="w-8 h-8 rounded bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0">
+            <div className="w-8 h-8 rounded bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-600 dark:text-zinc-300 shrink-0">
               {att.kind === 'text' ? (
                 <FileCode2 className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
               ) : (
@@ -416,10 +416,10 @@ export function ComposerAttachmentList({
           )}
 
           <div className="min-w-0">
-            <div className="text-[11px] font-medium text-slate-800 dark:text-slate-100 truncate">
+            <div className="text-xs font-medium text-zinc-800 dark:text-zinc-100 truncate">
               {att.name}
             </div>
-            <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+            <div className="text-xs text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
               {formatAttachmentSize(att.sizeBytes)}
             </div>
           </div>
@@ -428,7 +428,7 @@ export function ComposerAttachmentList({
             type="button"
             aria-label={`Remove ${att.name}`}
             onClick={() => onRemove(att.id)}
-            className="absolute top-1 right-1 p-0.5 rounded text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="absolute top-1 right-1 p-0.5 rounded text-zinc-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
           >
             <X className="w-3 h-3" aria-hidden="true" />
           </button>
@@ -471,7 +471,7 @@ export function MessageAttachmentChips({
           )}
           <div className="min-w-0">
             <div className="text-xs font-medium truncate">{att.name}</div>
-            <div className="text-[10px] text-slate-300 font-mono tabular-nums">
+            <div className="text-xs text-zinc-300 font-mono tabular-nums">
               {formatAttachmentSize(att.sizeBytes)}
             </div>
           </div>

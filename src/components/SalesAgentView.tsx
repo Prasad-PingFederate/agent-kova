@@ -219,7 +219,7 @@ function stageTextClass(stage: SalesStage): string {
     case 'lost':
       return 'text-red-600 dark:text-red-400';
     default:
-      return 'text-slate-600 dark:text-slate-400';
+      return 'text-zinc-600 dark:text-zinc-400';
   }
 }
 
@@ -247,7 +247,9 @@ export function SalesAgentView({
   const lastTabByStageRef = useRef<Partial<Record<SalesStageId, WorkspaceTab>>>({});
 
   // Pipeline rail, discovery drawer & interactive filters
-  const [pipelineOpen, setPipelineOpen] = useState(true);
+  const [pipelineOpen, setPipelineOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
+  );
   const [discoveryOpen, setDiscoveryOpen] = useState(() => loadStoredLeads().length === 0);
   const [statFilter, setStatFilter] = useState<PipelineStatFilter>('all');
   const [selectedIndustryId, setSelectedIndustryId] = useState('any');
@@ -778,7 +780,7 @@ export function SalesAgentView({
     const newTouch: SalesOutreachTouch = {
       id: touchId,
       channel: 'email',
-      label: 'CrewAI SDR Draft',
+      label: 'Agent SDR Draft',
       dayOffset: 0,
       subject,
       body,
@@ -1844,12 +1846,12 @@ export function SalesAgentView({
     statFilter !== 'all' || stageFilter !== 'all' || searchFilter.trim().length > 0;
 
   return (
-    <div className="h-full flex flex-col lg:flex-row min-h-0 bg-[#FAFAFA] dark:bg-[#111114]">
+    <div className="h-full overflow-y-auto lg:overflow-hidden flex flex-col lg:flex-row min-h-0 bg-[#FAFAFA] dark:bg-[#111114]">
       {/* Left Rail: Interactive Pipeline Menu, Collapsible Discovery, Lead Queue */}
       {pipelineOpen && (
         <aside
           id="sales-pipeline-sidebar"
-          className="w-full lg:w-[312px] max-h-[46vh] lg:max-h-none shrink-0 flex flex-col min-h-0 border-b lg:border-b-0 lg:border-r border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B]"
+          className="w-full lg:w-[312px] shrink-0 flex flex-col min-h-0 border-b lg:border-b-0 lg:border-r border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#16161B]"
         >
           {/* Interactive Pipeline Filter Bar */}
           <div
@@ -1876,7 +1878,7 @@ export function SalesAgentView({
                     {item.value}
                   </div>
                   <div
-                    className={`text-[11px] leading-tight mt-0.5 ${
+                    className={`text-xs leading-tight mt-0.5 ${
                       active
                         ? 'font-semibold text-zinc-900 dark:text-zinc-100'
                         : 'text-zinc-500 dark:text-zinc-400'
@@ -1891,7 +1893,7 @@ export function SalesAgentView({
 
           {/* Weighted Revenue Forecast Strip (when priced deals exist) */}
           {forecast.pricedDealCount > 0 && (
-            <div className="px-3.5 py-1.5 border-b border-zinc-200/80 dark:border-white/[0.08] bg-zinc-50/80 dark:bg-white/[0.02] flex items-center justify-between gap-2 text-[11px]">
+            <div className="px-3.5 py-1.5 border-b border-zinc-200/80 dark:border-white/[0.08] bg-zinc-50/80 dark:bg-white/[0.02] flex items-center justify-between gap-2 text-xs">
               <div className="min-w-0 truncate">
                 <span className="text-zinc-500 dark:text-zinc-400">Pipeline </span>
                 <span className="font-mono font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
@@ -1939,7 +1941,7 @@ export function SalesAgentView({
                 aria-label="Filter by CRM stage"
                 value={stageFilter}
                 onChange={(e) => setStageFilter(e.target.value as 'all' | SalesStage)}
-                className="px-1.5 py-1 text-[11px] rounded-md border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#111114] text-zinc-700 dark:text-zinc-200"
+                className="px-1.5 py-1 text-xs rounded-md border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#111114] text-zinc-700 dark:text-zinc-200"
               >
                 <option value="all">All Stages</option>
                 {SALES_STAGES.map((s) => (
@@ -1965,7 +1967,7 @@ export function SalesAgentView({
                 type="button"
                 aria-expanded={discoveryOpen}
                 onClick={() => setDiscoveryOpen((v) => !v)}
-                className={`flex-1 inline-flex items-center justify-between gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-md border transition-colors cursor-pointer ${
+                className={`flex-1 inline-flex items-center justify-between gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border transition-colors cursor-pointer ${
                   discoveryOpen
                     ? 'border-blue-500/40 bg-blue-500/10 text-[#1D4ED8] dark:text-[#60A5FA]'
                     : 'border-zinc-200 dark:border-white/[0.1] text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-white/[0.05]'
@@ -1989,7 +1991,7 @@ export function SalesAgentView({
                     setStageFilter('all');
                     setSearchFilter('');
                   }}
-                  className="px-2 py-1 text-[11px] font-medium text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 rounded-md hover:bg-zinc-100 dark:hover:bg-white/[0.06] cursor-pointer whitespace-nowrap"
+                  className="px-2 py-1 text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 rounded-md hover:bg-zinc-100 dark:hover:bg-white/[0.06] cursor-pointer whitespace-nowrap"
                 >
                   Reset
                 </button>
@@ -2017,7 +2019,7 @@ export function SalesAgentView({
                     aria-label="Number of leads to discover"
                     value={prospectCount}
                     onChange={(e) => setProspectCount(Number(e.target.value))}
-                    className="text-[11px] font-mono bg-white dark:bg-[#16161B] border border-zinc-200 dark:border-white/[0.1] rounded px-1.5 py-0.5 text-zinc-700 dark:text-zinc-200"
+                    className="text-xs font-mono bg-white dark:bg-[#16161B] border border-zinc-200 dark:border-white/[0.1] rounded px-1.5 py-0.5 text-zinc-700 dark:text-zinc-200"
                   >
                     <option value={3}>3 leads</option>
                     <option value={5}>5 leads</option>
@@ -2101,7 +2103,7 @@ export function SalesAgentView({
                   <button
                     type="submit"
                     disabled={runningAction !== null || !directUrlInput.trim()}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
                   >
                     {runningAction === 'research' ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -2167,14 +2169,14 @@ export function SalesAgentView({
                         <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                           {lead.companyName}
                         </span>
-                        <span className="text-[11px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400 shrink-0">
+                        <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400 shrink-0">
                           {lead.fitScore}%
                         </span>
                       </div>
-                      <div className="text-[11px] font-mono text-zinc-600 dark:text-zinc-400 truncate">
+                      <div className="text-xs font-mono text-zinc-600 dark:text-zinc-400 truncate">
                         {lead.contactEmail || 'No email found yet'}
                       </div>
-                      <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                      <div className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
                         <span className={`font-medium ${stageTextClass(lead.stage)}`}>
                           {SALES_STAGES.find((s) => s.id === lead.stage)?.label ?? lead.stage}
                         </span>
@@ -2233,7 +2235,7 @@ export function SalesAgentView({
                   <PanelLeftOpen className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
                 )}
                 <span>Pipeline</span>
-                <span className="font-mono tabular-nums text-[11px] text-zinc-500 dark:text-zinc-400">
+                <span className="font-mono tabular-nums text-xs text-zinc-500 dark:text-zinc-400">
                   {metrics.total}
                 </span>
               </button>
@@ -2261,7 +2263,7 @@ export function SalesAgentView({
                     >
                       <span>{stage.shortLabel}</span>
                       {stage.id === 'close' && metrics.replied > 0 && (
-                        <span className="font-mono text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                        <span className="font-mono text-xs font-semibold text-amber-600 dark:text-amber-400">
                           {metrics.replied}
                         </span>
                       )}
@@ -2271,7 +2273,7 @@ export function SalesAgentView({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
               <SalesSenderControl
                 mailStatus={mailStatus}
                 mailTransport={mailTransport}
@@ -2334,7 +2336,7 @@ export function SalesAgentView({
               <div
                 role="tablist"
                 aria-label={`${activeStage.shortLabel} views`}
-                className="flex items-center gap-1 overflow-x-auto no-scrollbar"
+                className="flex flex-wrap items-center gap-1"
               >
                 {activeStage.tabs.map((tab) => {
                   const active = activeTab === tab.id;
@@ -2384,7 +2386,7 @@ export function SalesAgentView({
                     ? `Inspect ${selectedLead.companyName} dossier`
                     : 'Open pipeline sidebar'
                 }
-                className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 truncate max-w-[320px] cursor-pointer"
+                className="hidden sm:inline-flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 truncate max-w-[320px] cursor-pointer"
               >
                 <span className="font-medium text-zinc-700 dark:text-zinc-300 truncate">
                   {selectedLead.companyName}
@@ -2407,7 +2409,7 @@ export function SalesAgentView({
               <strong className="font-semibold">Authorize domain for Gmail Sign-In:</strong>{' '}
               {authDomainIssue.message}
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
               {authDomainIssue.hostname && (
                 <button
                   type="button"
@@ -2416,7 +2418,7 @@ export function SalesAgentView({
                     setDomainCopied(true);
                     setTimeout(() => setDomainCopied(false), 1800);
                   }}
-                  className="px-2.5 py-1 text-[11px] font-medium border border-amber-400/70 dark:border-amber-700 rounded-md hover:bg-amber-100 dark:hover:bg-amber-900/40 cursor-pointer whitespace-nowrap"
+                  className="px-2.5 py-1 text-xs font-medium border border-amber-400/70 dark:border-amber-700 rounded-md hover:bg-amber-100 dark:hover:bg-amber-900/40 cursor-pointer whitespace-nowrap"
                 >
                   {domainCopied ? 'Copied' : `Copy ${authDomainIssue.hostname}`}
                 </button>
@@ -2426,7 +2428,7 @@ export function SalesAgentView({
                   href={authDomainIssue.consoleUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-md whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-md whitespace-nowrap"
                 >
                   Open Firebase Settings
                   <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -2447,13 +2449,13 @@ export function SalesAgentView({
             }`}
           >
             <span className="leading-snug line-clamp-2">{statusNotice.text}</span>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
               {!statusNotice.ok && /app\.brevo\.com\/security\/authorised_ips/i.test(statusNotice.text) && (
                 <a
                   href="https://app.brevo.com/security/authorised_ips"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-red-600 hover:bg-red-700 text-white rounded-md whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white rounded-md whitespace-nowrap"
                 >
                   Fix in Brevo Security
                   <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -2472,7 +2474,7 @@ export function SalesAgentView({
         )}
 
         {/* Scrollable Workspace Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 space-y-5">
+        <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto px-4 sm:px-6 py-5 space-y-5">
           {/* Today's Priority Sales Actions */}
           {nextActions.length > 0 &&
             activeTab !== 'offer' &&
@@ -2523,7 +2525,7 @@ export function SalesAgentView({
                     >
                       <div className="min-w-0 flex items-center gap-2">
                         <span
-                          className={`font-mono text-[10px] font-semibold uppercase shrink-0 ${
+                          className={`font-mono text-xs font-semibold uppercase shrink-0 ${
                             act.priority === 'urgent'
                               ? 'text-red-600 dark:text-red-400'
                               : act.priority === 'high'
@@ -3171,12 +3173,12 @@ export function SalesAgentView({
           {activeTab === 'research' && selectedLead && (
             <div className="max-w-5xl space-y-6">
               {/* Lead Header & Actions */}
-              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-4">
+              <div className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] space-y-4">
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                        <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                        <h2 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
                           {selectedLead.companyName}
                         </h2>
                         <a
@@ -3189,7 +3191,7 @@ export function SalesAgentView({
                           <ExternalLink className="w-3 h-3" aria-hidden="true" />
                         </a>
                       </div>
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
                         <span>{selectedLead.industry}</span>
                         <span aria-hidden="true">·</span>
                         <span>{selectedLead.location}</span>
@@ -3213,7 +3215,7 @@ export function SalesAgentView({
                           stage: e.target.value as SalesStage,
                         }))
                       }
-                      className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-800 dark:text-slate-200 shrink-0"
+                      className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-800 dark:text-zinc-200 shrink-0"
                     >
                       {SALES_STAGES.map((s) => (
                         <option key={s.id} value={s.id}>
@@ -3228,7 +3230,7 @@ export function SalesAgentView({
                       type="button"
                       disabled={runningAction !== null}
                       onClick={() => void handleFindEmailsForLead(selectedLead)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50 rounded-lg whitespace-nowrap cursor-pointer"
                     >
                       {runningAction === 'find_emails' ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -3242,7 +3244,7 @@ export function SalesAgentView({
                       type="button"
                       disabled={runningAction !== null}
                       onClick={() => void handleResearchLead(selectedLead)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50 rounded-lg whitespace-nowrap cursor-pointer"
                     >
                       {runningAction === 'research' ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -3256,7 +3258,7 @@ export function SalesAgentView({
                       type="button"
                       disabled={runningAction !== null}
                       onClick={() => void handleGenerateOutreach(selectedLead)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50 rounded-lg whitespace-nowrap cursor-pointer"
                     >
                       {runningAction === 'outreach' ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -3284,11 +3286,11 @@ export function SalesAgentView({
                 </div>
 
                 {/* Contact Email & Discovered Business Emails */}
-                <div className="pt-4 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div className="space-y-1">
                     <label
                       htmlFor="lead-contact-email"
-                      className="block text-[11px] font-medium text-slate-500 dark:text-slate-400"
+                      className="block text-xs font-medium text-zinc-500 dark:text-zinc-400"
                     >
                       Primary Business Email
                     </label>
@@ -3303,13 +3305,13 @@ export function SalesAgentView({
                         }))
                       }
                       placeholder="sales@company.com"
-                      className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
                   <div className="space-y-1">
                     <label
                       htmlFor="lead-contact-name"
-                      className="block text-[11px] font-medium text-slate-500 dark:text-slate-400"
+                      className="block text-xs font-medium text-zinc-500 dark:text-zinc-400"
                     >
                       Decision Maker / Contact Name
                     </label>
@@ -3324,13 +3326,13 @@ export function SalesAgentView({
                         }))
                       }
                       placeholder="e.g. Jordan Lee, VP Operations"
-                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
                   <div className="space-y-1">
                     <label
                       htmlFor="lead-deal-value"
-                      className="block text-[11px] font-medium text-slate-500 dark:text-slate-400"
+                      className="block text-xs font-medium text-zinc-500 dark:text-zinc-400"
                     >
                       Estimated Deal Value
                     </label>
@@ -3345,7 +3347,7 @@ export function SalesAgentView({
                         }))
                       }
                       placeholder="e.g. $1,500/mo"
-                      className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
                 </div>
@@ -3353,7 +3355,7 @@ export function SalesAgentView({
                 {/* Discovered Public Emails Picker */}
                 {(selectedLead.discoveredEmails?.length ?? 0) > 0 && (
                   <div className="pt-2 space-y-2">
-                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
                       Discovered Business Emails ({selectedLead.discoveredEmails!.length}) — click any address to use as recipient
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -3374,12 +3376,12 @@ export function SalesAgentView({
                             className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono rounded-md border transition-colors cursor-pointer ${
                               isPrimary
                                 ? 'border-[#1D4ED8] bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-[#93C5FD]'
-                                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F19] text-slate-700 dark:text-slate-300 hover:border-slate-400'
+                                : 'border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-[#111114] text-zinc-700 dark:text-zinc-300 hover:border-zinc-400'
                             }`}
                           >
                             {isPrimary && <Check className="w-3 h-3" aria-hidden="true" />}
                             <span>{item.email}</span>
-                            <span className="text-[10px] font-sans text-slate-500 dark:text-slate-400">
+                            <span className="text-xs font-sans text-zinc-500 dark:text-zinc-400">
                               ({item.sourceType})
                             </span>
                           </button>
@@ -3394,26 +3396,26 @@ export function SalesAgentView({
               {selectedLead.dossier ? (
                 <div className="space-y-5">
                   {/* How Our Product Helps Them */}
-                  <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-3">
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <div className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] space-y-3">
+                    <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                       Company Overview &amp; How {offer.productName} Helps Them
                     </h3>
-                    <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                    <p className="text-sm text-zinc-700 dark:text-zinc-300 leading-relaxed">
                       {selectedLead.dossier.summary}
                     </p>
                     {selectedLead.dossier.howWeHelp && (
-                      <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
+                      <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800">
                         <div className="text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA] mb-1">
                           Product Fit &amp; Value Angle
                         </div>
-                        <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
+                        <p className="text-sm text-zinc-800 dark:text-zinc-200 leading-relaxed">
                           {selectedLead.dossier.howWeHelp}
                         </p>
                       </div>
                     )}
                     {selectedLead.dossier.recommendedHook && (
-                      <div className="pt-2 text-xs text-slate-600 dark:text-slate-400">
-                        <strong className="text-slate-900 dark:text-slate-100">Opening Hook: </strong>
+                      <div className="pt-2 text-xs text-zinc-600 dark:text-zinc-400">
+                        <strong className="text-zinc-900 dark:text-zinc-100">Opening Hook: </strong>
                         {selectedLead.dossier.recommendedHook}
                       </div>
                     )}
@@ -3421,21 +3423,21 @@ export function SalesAgentView({
 
                   {/* Good Points vs Gaps */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-2.5">
+                    <div className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] space-y-2.5">
                       <h3 className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">
                         Strengths Observed (Good Points)
                       </h3>
-                      <ul className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300 list-disc pl-4 leading-relaxed">
+                      <ul className="space-y-1.5 text-xs text-zinc-700 dark:text-zinc-300 list-disc pl-4 leading-relaxed">
                         {selectedLead.dossier.goodPoints.map((pt, idx) => (
                           <li key={idx}>{pt}</li>
                         ))}
                       </ul>
                     </div>
-                    <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-2.5">
+                    <div className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] space-y-2.5">
                       <h3 className="text-sm font-semibold text-amber-700 dark:text-amber-400">
                         Gaps &amp; Buying Opportunities
                       </h3>
-                      <ul className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300 list-disc pl-4 leading-relaxed">
+                      <ul className="space-y-1.5 text-xs text-zinc-700 dark:text-zinc-300 list-disc pl-4 leading-relaxed">
                         {selectedLead.dossier.gapsAndCons.map((gap, idx) => (
                           <li key={idx}>{gap}</li>
                         ))}
@@ -3444,10 +3446,10 @@ export function SalesAgentView({
                   </div>
 
                   {/* Objection Playbook */}
-                  <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-3">
+                  <div className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                        <ShieldAlert className="w-4 h-4 text-slate-500" aria-hidden="true" />
+                      <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
+                        <ShieldAlert className="w-4 h-4 text-zinc-500" aria-hidden="true" />
                         Objection Handling Playbook
                       </h3>
                       <div className="flex gap-1.5">
@@ -3457,13 +3459,13 @@ export function SalesAgentView({
                           value={customObjectionInput}
                           onChange={(e) => setCustomObjectionInput(e.target.value)}
                           placeholder="Ask a specific objection…"
-                          className="px-2.5 py-1 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100"
+                          className="px-2.5 py-1 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100"
                         />
                         <button
                           type="button"
                           disabled={runningAction !== null}
                           onClick={() => void handleGenerateObjections(selectedLead)}
-                          className="px-3 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap cursor-pointer"
+                          className="px-3 py-1 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap cursor-pointer"
                         >
                           Refresh Counters
                         </button>
@@ -3471,31 +3473,31 @@ export function SalesAgentView({
                     </div>
 
                     {selectedLead.dossier.objections.length > 0 ? (
-                      <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                      <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
                         {selectedLead.dossier.objections.map((obj, idx) => (
                           <div key={idx} className="py-2.5 space-y-1 text-xs">
-                            <div className="font-semibold text-slate-900 dark:text-slate-100">
+                            <div className="font-semibold text-zinc-900 dark:text-zinc-100">
                               “{obj.objection}”
                             </div>
-                            <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                            <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">
                               {obj.rebuttal}
                             </p>
                           </div>
                         ))}
                       </div>
                     ) : (
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
                         Click Refresh Counters to prepare tailored rebuttals for {selectedLead.companyName}.
                       </p>
                     )}
                   </div>
                 </div>
               ) : (
-                <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-3">
-                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <div className="p-6 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] space-y-3">
+                  <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                     Buying Signal
                   </div>
-                  <p className="text-sm text-slate-600 dark:text-slate-400">
+                  <p className="text-sm text-zinc-600 dark:text-zinc-400">
                     {selectedLead.buyingSignalSummary}
                   </p>
                   <div className="flex flex-wrap gap-2 pt-1">
@@ -3517,7 +3519,7 @@ export function SalesAgentView({
                             `Offer: ${offer.productName} (${offer.productUrl || 'N/A'}) — ${offer.valueProposition}`,
                           )
                         }
-                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg cursor-pointer whitespace-nowrap"
                       >
                         Deep Dive in Workspace
                       </button>
@@ -3527,11 +3529,11 @@ export function SalesAgentView({
               )}
 
               {/* Rep Notes & Follow-Up */}
-              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-3">
+              <div className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label
                     htmlFor="sales-rep-notes"
-                    className="text-sm font-semibold text-slate-900 dark:text-slate-100"
+                    className="text-sm font-semibold text-zinc-900 dark:text-zinc-100"
                   >
                     Deal Notes &amp; Next Follow-Up
                   </label>
@@ -3546,12 +3548,12 @@ export function SalesAgentView({
                           nextFollowUpDate: e.target.value,
                         }))
                       }
-                      className="px-2 py-1 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-800 dark:text-slate-200"
+                      className="px-2 py-1 text-xs font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-800 dark:text-zinc-200"
                     />
                     <button
                       type="button"
                       onClick={() => handleScheduleFollowUp(selectedLead)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap cursor-pointer"
                     >
                       <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
                       Schedule Follow-Up
@@ -3566,7 +3568,7 @@ export function SalesAgentView({
                     updateLead(selectedLead.id, (prev) => ({ ...prev, notes: e.target.value }))
                   }
                   placeholder="Record pricing discussed, decision-maker notes, or custom requirements…"
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                 />
               </div>
             </div>
@@ -3576,16 +3578,16 @@ export function SalesAgentView({
           {activeTab === 'outreach' && selectedLead && (
             <div className="max-w-5xl space-y-5">
               {/* Outreach Controls Bar */}
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex flex-wrap items-center justify-between gap-3">
+              <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <label htmlFor="sales-tone-select" className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <label htmlFor="sales-tone-select" className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Tone
                   </label>
                   <select
                     id="sales-tone-select"
                     value={tone}
                     onChange={(e) => setTone(e.target.value as OutreachTone)}
-                    className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-800 dark:text-slate-200"
+                    className="px-2.5 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-800 dark:text-zinc-200"
                   >
                     <option value="consultative">Consultative</option>
                     <option value="direct">Direct &amp; Short</option>
@@ -3613,7 +3615,7 @@ export function SalesAgentView({
                 <div className="flex flex-wrap items-center gap-2">
                   <label
                     htmlFor="sales-mail-transport"
-                    className="text-xs font-medium text-slate-600 dark:text-slate-400"
+                    className="text-xs font-medium text-zinc-600 dark:text-zinc-400"
                   >
                     Mail Sender
                   </label>
@@ -3621,7 +3623,7 @@ export function SalesAgentView({
                     id="sales-mail-transport"
                     value={mailTransport}
                     onChange={(e) => setMailTransport(e.target.value as 'server_smtp' | 'gmail')}
-                    className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-800 dark:text-slate-200"
+                    className="px-2.5 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-800 dark:text-zinc-200"
                   >
                     <option value="server_smtp">
                       {mailStatus?.configured
@@ -3653,9 +3655,9 @@ export function SalesAgentView({
               </div>
 
               {/* Live Editable Email Composer */}
-              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-4">
+              <div className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                     Send Email to {selectedLead.companyName}
                   </h3>
                   {activeTouch?.sentAt && (
@@ -3670,7 +3672,7 @@ export function SalesAgentView({
                   <div className="space-y-1">
                     <label
                       htmlFor="outreach-to-email"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                      className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
                     >
                       Recipient Business Email
                     </label>
@@ -3686,13 +3688,13 @@ export function SalesAgentView({
                         }));
                       }}
                       placeholder="sales@company.com"
-                      className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
                   <div className="space-y-1">
                     <label
                       htmlFor="outreach-subject"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                      className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
                     >
                       Email Subject
                     </label>
@@ -3702,7 +3704,7 @@ export function SalesAgentView({
                       value={composeSubject}
                       onChange={(e) => setComposeSubject(e.target.value)}
                       placeholder={`Quick idea for ${selectedLead.companyName}`}
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
                 </div>
@@ -3710,7 +3712,7 @@ export function SalesAgentView({
                 <div className="space-y-1">
                   <label
                     htmlFor="outreach-body"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
                   >
                     Email Message (Editable)
                   </label>
@@ -3720,7 +3722,7 @@ export function SalesAgentView({
                     value={composeBody}
                     onChange={(e) => setComposeBody(e.target.value)}
                     placeholder={`Click "Generate Personalized Pitch" above or write your message explaining how ${offer.productName} helps ${selectedLead.companyName}…`}
-                    className="w-full px-3 py-2.5 text-xs leading-relaxed rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                    className="w-full px-3 py-2.5 text-xs leading-relaxed rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                   />
                 </div>
 
@@ -3732,7 +3734,7 @@ export function SalesAgentView({
                         handleCopyText('composer', `Subject: ${composeSubject}\n\n${composeBody}`)
                       }
                       disabled={!composeBody.trim()}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 rounded-lg cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 rounded-lg cursor-pointer whitespace-nowrap"
                     >
                       {copiedId === 'composer' ? (
                         <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
@@ -3750,7 +3752,7 @@ export function SalesAgentView({
                       })}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap"
                     >
                       <Mail className="w-3.5 h-3.5" aria-hidden="true" />
                       Open Gmail Web
@@ -3762,7 +3764,7 @@ export function SalesAgentView({
                         subject: composeSubject,
                         body: composeBody,
                       })}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap"
                     >
                       Mail App
                     </a>
@@ -3772,7 +3774,7 @@ export function SalesAgentView({
                     type="button"
                     onClick={handleRequestSendSingle}
                     disabled={!composeBody.trim() || !composeSubject.trim()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-40 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5" aria-hidden="true" />
                     Send via {mailTransport === 'server_smtp' ? (mailStatus?.configured ? mailStatus.providerLabel : 'Server Mail') : 'Gmail'}
@@ -3783,10 +3785,10 @@ export function SalesAgentView({
               {/* Multi-Touch Sequence List */}
               {selectedLead.outreachSequence.length > 0 && (
                 <div className="space-y-2.5">
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                     Generated Multi-Touch Sequence ({selectedLead.outreachSequence.length})
                   </h3>
-                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-[#111827] divide-y divide-slate-200 dark:divide-slate-800">
+                  <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl bg-white dark:bg-[#18181B] divide-y divide-zinc-200 dark:divide-zinc-800">
                     {selectedLead.outreachSequence.map((touch) => {
                       const isCurrent = touch.id === selectedTouchId;
                       return (
@@ -3798,16 +3800,16 @@ export function SalesAgentView({
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2 text-xs">
-                              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                              <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                                 {touch.label}
                               </span>
-                              <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
-                              <span className="font-mono text-slate-500 dark:text-slate-400">
+                              <span className="text-zinc-300 dark:text-zinc-700" aria-hidden="true">·</span>
+                              <span className="font-mono text-zinc-500 dark:text-zinc-400">
                                 Day {touch.dayOffset}
                               </span>
                               {touch.sentAt && (
                                 <>
-                                  <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+                                  <span className="text-zinc-300 dark:text-zinc-700" aria-hidden="true">·</span>
                                   <span className="text-emerald-700 dark:text-emerald-400 font-medium">
                                     Sent
                                   </span>
@@ -3838,18 +3840,18 @@ export function SalesAgentView({
                                     touch.subject ? `${touch.subject}\n\n${touch.body}` : touch.body,
                                   )
                                 }
-                                className="px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer whitespace-nowrap"
+                                className="px-2.5 py-1 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer whitespace-nowrap"
                               >
                                 {copiedId === touch.id ? 'Copied' : 'Copy'}
                               </button>
                             </div>
                           </div>
                           {touch.subject && (
-                            <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
+                            <div className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
                               Subject: {touch.subject}
                             </div>
                           )}
-                          <p className="text-xs text-slate-600 dark:text-slate-400 whitespace-pre-wrap leading-relaxed">
+                          <p className="text-xs text-zinc-600 dark:text-zinc-400 whitespace-pre-wrap leading-relaxed">
                             {touch.body}
                           </p>
                         </div>

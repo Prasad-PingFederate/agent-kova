@@ -276,7 +276,7 @@ export function GoogleWorkspaceView({
     <div className="h-full overflow-y-auto px-4 sm:px-6 py-5">
       <div className="max-w-6xl mx-auto space-y-4">
         {/* Sub-Navigation Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3">
           <div role="tablist" aria-label="Google Workspace apps" className="flex flex-wrap items-center gap-1">
             {[
               { id: 'tasks' as const, label: 'Google Tasks', icon: CheckSquare },
@@ -296,7 +296,7 @@ export function GoogleWorkspaceView({
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] dark:bg-[#3B82F6]/15 dark:text-[#93C5FD] font-semibold'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100'
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -306,7 +306,7 @@ export function GoogleWorkspaceView({
             })}
           </div>
           {googleAccessToken && subTab !== 'tasks' && (
-            <span className="text-xs text-slate-500 dark:text-slate-400">
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">
               All sends, edits, and deletions require your confirmation
             </span>
           )}
@@ -339,12 +339,12 @@ export function GoogleWorkspaceView({
 
         {/* DISCONNECTED STATE FOR GMAIL / DRIVE / CALENDAR */}
         {subTab !== 'tasks' && !googleAccessToken && (
-          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center space-y-4">
+          <div className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-8 text-center space-y-4">
             <div className="space-y-1.5 max-w-md mx-auto">
-              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
+              <h2 className="font-display text-lg font-bold text-zinc-900 dark:text-zinc-100">
                 Connect Google Workspace
               </h2>
-              <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+              <p className="text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed">
                 Sign in with Google to read and send Gmail, browse and save Google Drive docs, manage Calendar events, and sync Google Tasks.
               </p>
             </div>
@@ -370,18 +370,18 @@ export function GoogleWorkspaceView({
                 className="flex items-center gap-2 flex-1 min-w-[240px]"
               >
                 <div className="relative flex-1 max-w-md">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                  <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
                   <input
                     type="text"
                     value={gmailQuery}
                     onChange={(e) => setGmailQuery(e.target.value)}
                     placeholder="Search Gmail (e.g. from:client, invoice, is:unread)..."
-                    className="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg"
+                    className="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-lg"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="px-3 py-2 text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                  className="px-3 py-2 text-xs font-medium bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
                 >
                   Search
                 </button>
@@ -389,7 +389,7 @@ export function GoogleWorkspaceView({
                   type="button"
                   onClick={() => void loadEmails(googleAccessToken, gmailQuery)}
                   aria-label="Refresh Gmail inbox"
-                  className="p-2 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] cursor-pointer"
+                  className="p-2 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] cursor-pointer"
                 >
                   <RefreshCw className={`w-4 h-4 ${loadingEmails ? 'animate-spin' : ''}`} aria-hidden="true" />
                 </button>
@@ -420,7 +420,7 @@ export function GoogleWorkspaceView({
                   }
                   setPendingMutation({ kind: 'send_email', ...checked.data });
                 }}
-                className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3"
+                className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 space-y-3"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <input
@@ -429,7 +429,7 @@ export function GoogleWorkspaceView({
                     value={emailTo}
                     onChange={(e) => setEmailTo(e.target.value)}
                     placeholder="Recipient email (e.g. alex@company.com)"
-                    className="px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    className="px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
                   />
                   <input
                     type="text"
@@ -437,7 +437,7 @@ export function GoogleWorkspaceView({
                     value={emailSubject}
                     onChange={(e) => setEmailSubject(e.target.value)}
                     placeholder="Email subject"
-                    className="px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    className="px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
                   />
                 </div>
                 <textarea
@@ -446,13 +446,13 @@ export function GoogleWorkspaceView({
                   value={emailBody}
                   onChange={(e) => setEmailBody(e.target.value)}
                   placeholder="Write your email message..."
-                  className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  className="w-full px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
                 />
                 <div className="flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setComposeOpen(false)}
-                    className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    className="px-3 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -468,14 +468,14 @@ export function GoogleWorkspaceView({
             )}
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <div className="lg:col-span-5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 max-h-[520px] overflow-y-auto">
+              <div className="lg:col-span-5 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl divide-y divide-zinc-100 dark:divide-zinc-800 max-h-[520px] overflow-y-auto">
                 {loadingEmails && emails.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-slate-500">
+                  <div className="p-8 text-center text-xs text-zinc-500">
                     <Loader2 className="w-4 h-4 animate-spin mx-auto mb-2" aria-hidden="true" />
                     Loading inbox…
                   </div>
                 ) : emails.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-slate-500">
+                  <div className="p-8 text-center text-xs text-zinc-500">
                     No matching Gmail messages found.
                   </div>
                 ) : (
@@ -487,23 +487,23 @@ export function GoogleWorkspaceView({
                       className={`w-full text-left px-4 py-3 transition-colors cursor-pointer ${
                         msg.id === selectedEmail?.id
                           ? 'bg-[#1D4ED8]/8 dark:bg-[#3B82F6]/15'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                          : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/50'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        <span className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                           {msg.from}
                         </span>
                         {msg.unread && (
-                          <span className="text-[11px] font-semibold text-[#1D4ED8] dark:text-[#60A5FA] shrink-0">
+                          <span className="text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA] shrink-0">
                             Unread
                           </span>
                         )}
                       </div>
-                      <div className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate mt-0.5">
+                      <div className="text-xs font-medium text-zinc-800 dark:text-zinc-200 truncate mt-0.5">
                         {msg.subject}
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                      <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
                         {msg.snippet}
                       </div>
                     </button>
@@ -511,15 +511,15 @@ export function GoogleWorkspaceView({
                 )}
               </div>
 
-              <div className="lg:col-span-7 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-5">
+              <div className="lg:col-span-7 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5">
                 {selectedEmail ? (
                   <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
+                    <div className="flex items-start justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-3">
                       <div className="min-w-0 space-y-0.5">
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                        <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
                           {selectedEmail.subject}
                         </h3>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400">
                           From {selectedEmail.from} · {selectedEmail.date}
                         </p>
                       </div>
@@ -537,12 +537,12 @@ export function GoogleWorkspaceView({
                         <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     </div>
-                    <pre className="text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words font-sans leading-relaxed max-h-[380px] overflow-y-auto">
+                    <pre className="text-xs text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap break-words font-sans leading-relaxed max-h-[380px] overflow-y-auto">
                       {selectedEmail.bodyText || selectedEmail.snippet}
                     </pre>
                   </div>
                 ) : (
-                  <div className="py-16 text-center text-xs text-slate-500">
+                  <div className="py-16 text-center text-xs text-zinc-500">
                     Select an email to read or draft a reply with Kova.
                   </div>
                 )}
@@ -563,18 +563,18 @@ export function GoogleWorkspaceView({
                 className="flex items-center gap-2 flex-1 min-w-[240px]"
               >
                 <div className="relative flex-1 max-w-md">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                  <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
                   <input
                     type="text"
                     value={driveQuery}
                     onChange={(e) => setDriveQuery(e.target.value)}
                     placeholder="Search Google Drive files & Docs..."
-                    className="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg"
+                    className="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-lg"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="px-3 py-2 text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
+                  className="px-3 py-2 text-xs font-medium bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg cursor-pointer"
                 >
                   Search
                 </button>
@@ -582,7 +582,7 @@ export function GoogleWorkspaceView({
                   type="button"
                   onClick={() => void loadDrive(googleAccessToken, driveQuery)}
                   aria-label="Refresh Drive files"
-                  className="p-2 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] cursor-pointer"
+                  className="p-2 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] cursor-pointer"
                 >
                   <RefreshCw className={`w-4 h-4 ${loadingDrive ? 'animate-spin' : ''}`} aria-hidden="true" />
                 </button>
@@ -613,7 +613,7 @@ export function GoogleWorkspaceView({
                     convertToGoogleDoc: newFileAsDoc,
                   });
                 }}
-                className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3"
+                className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 space-y-3"
               >
                 <div className="flex flex-wrap items-center gap-3">
                   <input
@@ -622,9 +622,9 @@ export function GoogleWorkspaceView({
                     value={newFileName}
                     onChange={(e) => setNewFileName(e.target.value)}
                     placeholder="Document title (e.g. Sprint Plan Q4)"
-                    className="flex-1 min-w-[200px] px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    className="flex-1 min-w-[200px] px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
                   />
-                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                  <label className="inline-flex items-center gap-1.5 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={newFileAsDoc}
@@ -639,13 +639,13 @@ export function GoogleWorkspaceView({
                   value={newFileContent}
                   onChange={(e) => setNewFileContent(e.target.value)}
                   placeholder="Write content to store in Google Drive..."
-                  className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  className="w-full px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
                 />
                 <div className="flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setCreateDriveOpen(false)}
-                    className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 rounded-lg cursor-pointer"
+                    className="px-3 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 rounded-lg cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -660,14 +660,14 @@ export function GoogleWorkspaceView({
             )}
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <div className="lg:col-span-5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 max-h-[520px] overflow-y-auto">
+              <div className="lg:col-span-5 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl divide-y divide-zinc-100 dark:divide-zinc-800 max-h-[520px] overflow-y-auto">
                 {loadingDrive && driveFiles.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-slate-500">
+                  <div className="p-8 text-center text-xs text-zinc-500">
                     <Loader2 className="w-4 h-4 animate-spin mx-auto mb-2" aria-hidden="true" />
                     Loading Drive files…
                   </div>
                 ) : driveFiles.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-slate-500">No Drive files found.</div>
+                  <div className="p-8 text-center text-xs text-zinc-500">No Drive files found.</div>
                 ) : (
                   driveFiles.map((file) => (
                     <div
@@ -675,7 +675,7 @@ export function GoogleWorkspaceView({
                       className={`flex items-center justify-between gap-2 px-4 py-3 ${
                         selectedDriveFile?.id === file.id
                           ? 'bg-[#1D4ED8]/8 dark:bg-[#3B82F6]/15'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                          : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/50'
                       }`}
                     >
                       <button
@@ -686,13 +686,13 @@ export function GoogleWorkspaceView({
                         {file.isFolder ? (
                           <FolderOpen className="w-4 h-4 text-[#1D4ED8] shrink-0" aria-hidden="true" />
                         ) : (
-                          <FileText className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
+                          <FileText className="w-4 h-4 text-zinc-400 shrink-0" aria-hidden="true" />
                         )}
                         <div className="min-w-0">
-                          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                             {file.name}
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          <div className="text-xs text-zinc-500 dark:text-zinc-400">
                             {formatDriveMimeLabel(file.mimeType)}
                             {file.sizeBytes ? ` · ${formatBytes(file.sizeBytes)}` : ''}
                           </div>
@@ -702,7 +702,7 @@ export function GoogleWorkspaceView({
                         type="button"
                         onClick={() => setPendingMutation({ kind: 'delete_drive', file })}
                         aria-label={`Delete ${file.name}`}
-                        className="p-1.5 text-slate-400 hover:text-red-600 rounded-md cursor-pointer shrink-0"
+                        className="p-1.5 text-zinc-400 hover:text-red-600 rounded-md cursor-pointer shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
@@ -711,15 +711,15 @@ export function GoogleWorkspaceView({
                 )}
               </div>
 
-              <div className="lg:col-span-7 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-5">
+              <div className="lg:col-span-7 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5">
                 {selectedDriveFile ? (
                   <div className="space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3">
                       <div className="min-w-0">
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                        <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 truncate">
                           {selectedDriveFile.name}
                         </h3>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400">
                           {formatDriveMimeLabel(selectedDriveFile.mimeType)}
                         </p>
                       </div>
@@ -729,7 +729,7 @@ export function GoogleWorkspaceView({
                             href={selectedDriveFile.webViewLink}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800"
                           >
                             Open
                             <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -752,18 +752,18 @@ export function GoogleWorkspaceView({
                     </div>
 
                     {loadingDrivePreview ? (
-                      <div className="py-12 text-center text-xs text-slate-500">
+                      <div className="py-12 text-center text-xs text-zinc-500">
                         <Loader2 className="w-4 h-4 animate-spin mx-auto mb-2" aria-hidden="true" />
                         Exporting preview…
                       </div>
                     ) : (
-                      <pre className="text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words font-mono leading-relaxed max-h-[380px] overflow-y-auto">
+                      <pre className="text-xs text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap break-words font-mono leading-relaxed max-h-[380px] overflow-y-auto">
                         {drivePreviewText || '(Empty document)'}
                       </pre>
                     )}
                   </div>
                 ) : (
-                  <div className="py-16 text-center text-xs text-slate-500">
+                  <div className="py-16 text-center text-xs text-zinc-500">
                     Select any Google Doc, Sheet, or file to read or analyze with Kova.
                   </div>
                 )}
@@ -776,7 +776,7 @@ export function GoogleWorkspaceView({
         {subTab === 'calendar' && googleAccessToken && (
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
                 Upcoming Google Calendar Events
               </h2>
               <div className="flex items-center gap-2">
@@ -784,7 +784,7 @@ export function GoogleWorkspaceView({
                   type="button"
                   onClick={() => void loadCalendar(googleAccessToken)}
                   aria-label="Refresh Calendar"
-                  className="p-2 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] cursor-pointer"
+                  className="p-2 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] cursor-pointer"
                 >
                   <RefreshCw className={`w-4 h-4 ${loadingCalendar ? 'animate-spin' : ''}`} aria-hidden="true" />
                 </button>
@@ -825,7 +825,7 @@ export function GoogleWorkspaceView({
                     location: eventLocation.trim() || undefined,
                   });
                 }}
-                className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3"
+                className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 space-y-3"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <input
@@ -834,14 +834,14 @@ export function GoogleWorkspaceView({
                     value={eventSummary}
                     onChange={(e) => setEventSummary(e.target.value)}
                     placeholder="Event title"
-                    className="sm:col-span-2 px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    className="sm:col-span-2 px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
                   />
                   <input
                     type="date"
                     required
                     value={eventDate}
                     onChange={(e) => setEventDate(e.target.value)}
-                    className="px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    className="px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
                   />
                   <div className="flex items-center gap-1.5">
                     <input
@@ -849,15 +849,15 @@ export function GoogleWorkspaceView({
                       required
                       value={eventStart}
                       onChange={(e) => setEventStart(e.target.value)}
-                      className="flex-1 px-2 py-2 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                      className="flex-1 px-2 py-2 text-xs bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
                     />
-                    <span className="text-xs text-slate-400">–</span>
+                    <span className="text-xs text-zinc-400">–</span>
                     <input
                       type="time"
                       required
                       value={eventEnd}
                       onChange={(e) => setEventEnd(e.target.value)}
-                      className="flex-1 px-2 py-2 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                      className="flex-1 px-2 py-2 text-xs bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
                     />
                   </div>
                 </div>
@@ -867,21 +867,21 @@ export function GoogleWorkspaceView({
                     value={eventLocation}
                     onChange={(e) => setEventLocation(e.target.value)}
                     placeholder="Location or video link (optional)"
-                    className="px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    className="px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
                   />
                   <input
                     type="text"
                     value={eventDesc}
                     onChange={(e) => setEventDesc(e.target.value)}
                     placeholder="Agenda / notes (optional)"
-                    className="px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    className="px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
                   />
                 </div>
                 <div className="flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setCreateEventOpen(false)}
-                    className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 rounded-lg cursor-pointer"
+                    className="px-3 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 rounded-lg cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -895,22 +895,22 @@ export function GoogleWorkspaceView({
               </form>
             )}
 
-            <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl divide-y divide-zinc-100 dark:divide-zinc-800">
               {loadingCalendar && events.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-500">
+                <div className="p-8 text-center text-xs text-zinc-500">
                   <Loader2 className="w-4 h-4 animate-spin mx-auto mb-2" aria-hidden="true" />
                   Loading Calendar…
                 </div>
               ) : events.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-500">No upcoming events found.</div>
+                <div className="p-8 text-center text-xs text-zinc-500">No upcoming events found.</div>
               ) : (
                 events.map((ev) => (
                   <div key={ev.id} className="flex items-center justify-between gap-3 px-4 py-3">
                     <div className="min-w-0 space-y-0.5">
-                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                         {ev.summary}
                       </div>
-                      <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                      <div className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
                         {ev.startIso ? new Date(ev.startIso).toLocaleString() : 'All day'}
                         {ev.location ? ` · ${ev.location}` : ''}
                       </div>
@@ -932,7 +932,7 @@ export function GoogleWorkspaceView({
                         type="button"
                         onClick={() => setPendingMutation({ kind: 'delete_event', event: ev })}
                         aria-label={`Delete event ${ev.summary}`}
-                        className="p-1.5 text-slate-400 hover:text-red-600 rounded-md cursor-pointer"
+                        className="p-1.5 text-zinc-400 hover:text-red-600 rounded-md cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>

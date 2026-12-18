@@ -32,7 +32,7 @@ interface CiRunInspectorProps {
 }
 
 const STATUS_META: Record<CiRunStatus, { label: string; toneClass: string }> = {
-  queued: { label: 'Queued', toneClass: 'text-slate-600 dark:text-slate-300' },
+  queued: { label: 'Queued', toneClass: 'text-zinc-600 dark:text-zinc-300' },
   in_progress: { label: 'Monitoring in Cloud', toneClass: 'text-amber-700 dark:text-amber-400' },
   retrying_flaky: { label: 'Retrying Flaky Jobs', toneClass: 'text-amber-700 dark:text-amber-400' },
   analyzing: { label: 'Failures Captured', toneClass: 'text-red-700 dark:text-red-400' },
@@ -73,13 +73,13 @@ export function CiRunInspector({
   };
 
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+    <div className="flex flex-col h-full bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
       {/* Inspector Header */}
-      <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 space-y-3">
+      <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100 font-semibold">
+            <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+              <span className="font-mono tabular-nums text-zinc-900 dark:text-zinc-100 font-semibold">
                 #{run.runNumber}
               </span>
               <span aria-hidden="true">·</span>
@@ -89,10 +89,10 @@ export function CiRunInspector({
               <span aria-hidden="true">·</span>
               <span className={`font-semibold ${statusInfo.toneClass}`}>{statusInfo.label}</span>
             </div>
-            <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100 mt-1">
+            <h3 className="font-display text-base font-semibold text-zinc-900 dark:text-zinc-100 mt-1">
               {run.workflowName}
             </h3>
-            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 truncate">
+            <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5 truncate">
               <span className="font-mono">{run.commitSha.slice(0, 8)}</span> —{' '}
               {run.commitMessage || 'GitHub Actions workflow execution'}
             </p>
@@ -104,7 +104,7 @@ export function CiRunInspector({
                 type="button"
                 disabled={isRetrying || isHealing}
                 onClick={() => onRetryFlaky(run)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200/80 dark:hover:bg-zinc-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isRetrying ? 'animate-spin' : ''}`} aria-hidden="true" />
                 {isRetrying ? 'Retrying…' : 'Retry Flaky Jobs'}
@@ -115,7 +115,7 @@ export function CiRunInspector({
               type="button"
               disabled={isNotifying}
               onClick={() => onSendStatusUpdate(run)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               <Bell className="w-3.5 h-3.5" aria-hidden="true" />
               {isNotifying ? 'Sending…' : 'Send Update'}
@@ -128,7 +128,7 @@ export function CiRunInspector({
                 onClick={() => onHealRun(run)}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
                   run.fixAttempt
-                    ? 'text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    ? 'text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                     : 'text-white bg-[#1D4ED8] hover:bg-[#1E40AF]'
                 }`}
               >
@@ -144,31 +144,31 @@ export function CiRunInspector({
         </div>
 
         {/* Key Run Telemetry Row */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400 pt-1">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400 pt-1">
           <span>
             Duration:{' '}
-            <strong className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
+            <strong className="font-mono tabular-nums text-zinc-900 dark:text-zinc-100">
               {formatDurationCompact(run.durationSec)}
             </strong>
           </span>
           <span aria-hidden="true">·</span>
           <span>
             Failures:{' '}
-            <strong className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
+            <strong className="font-mono tabular-nums text-zinc-900 dark:text-zinc-100">
               {run.failures.length}
             </strong>
           </span>
           <span aria-hidden="true">·</span>
           <span>
             Flaky Retries:{' '}
-            <strong className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
+            <strong className="font-mono tabular-nums text-zinc-900 dark:text-zinc-100">
               {run.flakyRetriesUsed}
             </strong>
           </span>
           <span aria-hidden="true">·</span>
           <span>
             Selected Model:{' '}
-            <strong className="font-mono text-slate-900 dark:text-slate-100">
+            <strong className="font-mono text-zinc-900 dark:text-zinc-100">
               {selectedModel || CI_ENGINE_META[selectedEngine].defaultModel}
             </strong>
           </span>
@@ -190,25 +190,25 @@ export function CiRunInspector({
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800">
+      <div className="flex-1 overflow-y-auto divide-y divide-zinc-200 dark:divide-zinc-800">
         {/* Top Priority Section When Healed: AI Proof-of-Work Trace & Draft PR Delivery */}
         {run.fixAttempt && (
           <section className="p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <GitPullRequest className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <h4 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                   Autonomous Fix &amp; Draft PR
                 </h4>
               </div>
-              <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+              <span className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
                 {CI_ENGINE_META[run.fixAttempt.engine].shortLabel} · {run.fixAttempt.modelUsed}
               </span>
             </div>
 
-            <div className="p-3.5 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-lg space-y-2">
+            <div className="p-3.5 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 rounded-lg space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-medium text-slate-900 dark:text-slate-100">
+                <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
                   Branch: <code className="font-mono">{run.fixAttempt.branchName}</code>
                   {run.fixAttempt.prNumber ? (
                     <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
@@ -229,8 +229,8 @@ export function CiRunInspector({
                   </a>
                 )}
               </div>
-              <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                <strong className="text-slate-900 dark:text-slate-100">Root Cause: </strong>
+              <p className="text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                <strong className="text-zinc-900 dark:text-zinc-100">Root Cause: </strong>
                 {run.fixAttempt.rootCauseSummary}
               </p>
               <p className="text-xs text-emerald-700 dark:text-emerald-400">
@@ -242,28 +242,28 @@ export function CiRunInspector({
             {/* Dynamic Agent Proof-of-Work Steps */}
             {run.fixAttempt.proofSteps.length > 0 && (
               <div className="space-y-2">
-                <h5 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <h5 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
                   Agent Execution Trace ({run.fixAttempt.proofSteps.length} steps)
                 </h5>
                 <ol className="space-y-1.5 text-xs">
                   {run.fixAttempt.proofSteps.map((step, idx) => (
                     <li
                       key={step.id}
-                      className="flex items-start gap-2.5 py-1.5 border-b border-slate-100 dark:border-slate-800/70 last:border-b-0"
+                      className="flex items-start gap-2.5 py-1.5 border-b border-zinc-100 dark:border-zinc-800/70 last:border-b-0"
                     >
-                      <span className="font-mono tabular-nums text-[11px] text-slate-400 w-5 shrink-0 pt-0.5">
+                      <span className="font-mono tabular-nums text-xs text-zinc-400 w-5 shrink-0 pt-0.5">
                         {String(idx + 1).padStart(2, '0')}.
                       </span>
                       <div className="min-w-0 flex-1">
-                        <div className="font-medium text-slate-900 dark:text-slate-100">
+                        <div className="font-medium text-zinc-900 dark:text-zinc-100">
                           {step.title}
                         </div>
-                        <p className="text-slate-600 dark:text-slate-400 mt-0.5 break-words">
+                        <p className="text-zinc-600 dark:text-zinc-400 mt-0.5 break-words">
                           {step.detail}
                         </p>
                       </div>
                       <span
-                        className={`text-[11px] font-medium shrink-0 ${
+                        className={`text-xs font-medium shrink-0 ${
                           step.status === 'failed'
                             ? 'text-red-600 dark:text-red-400'
                             : 'text-emerald-700 dark:text-emerald-400'
@@ -280,24 +280,24 @@ export function CiRunInspector({
             {/* Patched Files Unified Diff */}
             {run.fixAttempt.patchedFiles.length > 0 && (
               <div className="space-y-2.5">
-                <h5 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <h5 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
                   Patched Files ({run.fixAttempt.patchedFiles.length})
                 </h5>
                 {run.fixAttempt.patchedFiles.map((file) => (
                   <div
                     key={file.path}
-                    className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden"
+                    className="border border-zinc-200 dark:border-zinc-800 rounded-lg overflow-hidden"
                   >
-                    <div className="px-3.5 py-2 bg-slate-50 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
+                    <div className="px-3.5 py-2 bg-zinc-50 dark:bg-zinc-900/70 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">
                         {file.path}
                       </span>
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      <span className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
                         {file.summary}
                       </span>
                     </div>
                     {file.diffPreview && (
-                      <pre className="p-3 text-[11px] font-mono leading-relaxed text-slate-800 dark:text-slate-200 bg-white dark:bg-[#0B0F19] overflow-x-auto">
+                      <pre className="p-3 text-xs font-mono leading-relaxed text-zinc-800 dark:text-zinc-200 bg-white dark:bg-[#111114] overflow-x-auto">
                         {file.diffPreview}
                       </pre>
                     )}
@@ -311,12 +311,12 @@ export function CiRunInspector({
         {/* Section 1: Triage Assessment & Jobs */}
         <section className="p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <h4 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               Pipeline Jobs &amp; Triage Decision
             </h4>
-            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+            <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
               Recommended:{' '}
-              <strong className="text-slate-900 dark:text-slate-100">
+              <strong className="text-zinc-900 dark:text-zinc-100">
                 {triage.recommendedAction === 'retry_flaky'
                   ? 'Retry Flaky Jobs First'
                   : triage.recommendedAction === 'ai_fix'
@@ -326,27 +326,27 @@ export function CiRunInspector({
             </span>
           </div>
 
-          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+          <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
             {triage.rationale}
           </p>
 
           {run.jobs.length > 0 && (
-            <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-lg">
+            <div className="overflow-x-auto border border-zinc-200 dark:border-zinc-800 rounded-lg">
               <table className="w-full text-xs text-left">
                 <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400">
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 text-zinc-500 dark:text-zinc-400">
                     <th className="py-2 px-3 font-medium">Job</th>
                     <th className="py-2 px-3 font-medium">Outcome</th>
                     <th className="py-2 px-3 font-medium text-right">Duration</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
                   {run.jobs.map((job) => (
                     <tr key={job.id}>
                       <td className="py-2 px-3">
-                        <div className="font-medium text-slate-900 dark:text-slate-100">{job.name}</div>
+                        <div className="font-medium text-zinc-900 dark:text-zinc-100">{job.name}</div>
                         {job.failedSteps.length > 0 && (
-                          <div className="text-[11px] text-red-600 dark:text-red-400 mt-0.5">
+                          <div className="text-xs text-red-600 dark:text-red-400 mt-0.5">
                             Failed: {job.failedSteps.join(' · ')}
                           </div>
                         )}
@@ -368,7 +368,7 @@ export function CiRunInspector({
                               : job.status}
                         </span>
                       </td>
-                      <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                      <td className="py-2 px-3 text-right font-mono tabular-nums text-zinc-600 dark:text-zinc-300">
                         {formatDurationCompact(job.durationSec)}
                       </td>
                     </tr>
@@ -382,20 +382,20 @@ export function CiRunInspector({
         {/* Section 2: Parsed Failing Test Cases */}
         <section className="p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <h4 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               Captured Failing Test Cases ({run.failures.length})
             </h4>
-            <span className="text-xs text-slate-500 dark:text-slate-400">
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">
               Playwright · Cypress · Selenium/JUnit · Jest/Vitest · Pytest
             </span>
           </div>
 
           {run.failures.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
               No test failures recorded for this run.
             </p>
           ) : (
-            <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg">
+            <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-lg">
               {run.failures.map((failure) => {
                 const isExpanded = Boolean(expandedFailureIds[failure.id]);
                 return (
@@ -408,15 +408,15 @@ export function CiRunInspector({
                         className="flex items-start gap-2 text-left min-w-0 cursor-pointer"
                       >
                         {isExpanded ? (
-                          <ChevronDown className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
+                          <ChevronDown className="w-4 h-4 text-zinc-400 mt-0.5 shrink-0" />
                         ) : (
-                          <ChevronRight className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
+                          <ChevronRight className="w-4 h-4 text-zinc-400 mt-0.5 shrink-0" />
                         )}
                         <div className="min-w-0">
-                          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                             {failure.testName}
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
+                          <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 font-mono">
                             {failure.filePath}
                             {failure.lineNumber ? `:${failure.lineNumber}` : ''} ·{' '}
                             {failure.framework.replace('_', '/')} ·{' '}
@@ -439,7 +439,7 @@ export function CiRunInspector({
                     </p>
 
                     {isExpanded && failure.stackExcerpt && (
-                      <pre className="ml-6 mt-2 p-3 text-[11px] font-mono leading-relaxed text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 rounded-md overflow-x-auto">
+                      <pre className="ml-6 mt-2 p-3 text-xs font-mono leading-relaxed text-zinc-700 dark:text-zinc-300 bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 rounded-md overflow-x-auto">
                         {failure.stackExcerpt}
                       </pre>
                     )}
@@ -452,11 +452,11 @@ export function CiRunInspector({
 
         {/* Section 4: Milestone Status Updates Sent */}
         <section className="p-5 space-y-2.5">
-          <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          <h4 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
             Status Updates Sent to You ({run.notifications.length})
           </h4>
           {run.notifications.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
               Status updates are dispatched automatically when runs trigger, retry flaky jobs, open Draft PRs, or need escalation.
             </p>
           ) : (
@@ -464,13 +464,13 @@ export function CiRunInspector({
               {run.notifications.map((note) => (
                 <div
                   key={note.id}
-                  className="flex items-start justify-between gap-3 text-xs py-2 border-b border-slate-100 dark:border-slate-800/70 last:border-b-0"
+                  className="flex items-start justify-between gap-3 text-xs py-2 border-b border-zinc-100 dark:border-zinc-800/70 last:border-b-0"
                 >
                   <div className="min-w-0">
-                    <div className="text-slate-900 dark:text-slate-100 font-medium">
+                    <div className="text-zinc-900 dark:text-zinc-100 font-medium">
                       {note.summary}
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                       {note.channel} · {note.target} ·{' '}
                       <span className="font-mono tabular-nums">
                         {new Date(note.timestamp).toLocaleTimeString([], {
@@ -481,7 +481,7 @@ export function CiRunInspector({
                     </div>
                   </div>
                   <span
-                    className={`text-[11px] font-medium shrink-0 ${
+                    className={`text-xs font-medium shrink-0 ${
                       note.status === 'failed'
                         ? 'text-red-600 dark:text-red-400'
                         : note.status === 'skipped'

@@ -58,9 +58,9 @@ function KindIcon({ kind }: { kind: LiveBuildStep['kind'] }) {
     case 'search':
       return <Globe className="w-3 h-3 text-sky-600 dark:text-sky-400 shrink-0" aria-hidden="true" />;
     case 'read':
-      return <Search className="w-3 h-3 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />;
+      return <Search className="w-3 h-3 text-zinc-500 dark:text-zinc-400 shrink-0" aria-hidden="true" />;
     default:
-      return <Wrench className="w-3 h-3 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />;
+      return <Wrench className="w-3 h-3 text-zinc-500 dark:text-zinc-400 shrink-0" aria-hidden="true" />;
   }
 }
 
@@ -118,17 +118,17 @@ export function LiveThinkingCard({
               <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                 {activePhase}
               </span>
-              <span className="text-[11px] font-mono tabular-nums text-zinc-400 dark:text-zinc-500 shrink-0">
+              <span className="text-xs font-mono tabular-nums text-zinc-400 dark:text-zinc-500 shrink-0">
                 {elapsedSec}s
               </span>
               {activity.tokensPerSec ? (
-                <span className="text-[11px] font-mono tabular-nums text-emerald-600 dark:text-emerald-400 shrink-0">
+                <span className="text-xs font-mono tabular-nums text-emerald-600 dark:text-emerald-400 shrink-0">
                   {activity.tokensPerSec} tok/s
                 </span>
               ) : null}
             </div>
             {activity.model ? (
-              <div className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500 truncate">
+              <div className="text-xs font-mono text-zinc-400 dark:text-zinc-500 truncate">
                 {activity.model}
               </div>
             ) : null}
@@ -139,7 +139,7 @@ export function LiveThinkingCard({
           <button
             type="button"
             onClick={onStop}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-700 dark:hover:text-red-300 hover:border-red-300 dark:hover:border-red-800 shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-700 dark:hover:text-red-300 hover:border-red-300 dark:hover:border-red-800 shrink-0 cursor-pointer"
           >
             <Square className="w-3 h-3 fill-current" aria-hidden="true" />
             Stop
@@ -154,7 +154,7 @@ export function LiveThinkingCard({
             type="button"
             aria-expanded={thinkingOpen}
             onClick={() => setThinkingOpen((v) => !v)}
-            className="w-full flex items-center justify-between gap-2 px-3 py-2 text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100/70 dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100/70 dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
           >
             <span className="inline-flex items-center gap-1.5">
               <Brain className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
@@ -186,21 +186,21 @@ export function LiveThinkingCard({
             type="button"
             aria-expanded={stepsOpen}
             onClick={() => setStepsOpen((v) => !v)}
-            className="w-full flex items-center justify-between gap-2 px-3 py-2 text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100/70 dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100/70 dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
           >
             <span className="inline-flex items-center gap-1.5">
               <Hammer className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
               <span>Building &amp; Actions</span>
               {hasSteps && (
-                <span className="font-mono font-normal tabular-nums text-slate-400 dark:text-slate-500">
+                <span className="font-mono font-normal tabular-nums text-zinc-400 dark:text-zinc-500">
                   {completedCount}/{activity.steps.length}
                 </span>
               )}
             </span>
             {stepsOpen ? (
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+              <ChevronDown className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
             ) : (
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+              <ChevronRight className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
             )}
           </button>
 
@@ -232,7 +232,7 @@ export function LiveThinkingCard({
                     return (
                       <span
                         key={file.path}
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-mono ${tone}`}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-mono ${tone}`}
                       >
                         {icon}
                         <span className="opacity-70">{verb}</span>
@@ -258,22 +258,22 @@ export function LiveThinkingCard({
                             <span
                               className={
                                 step.status === 'running'
-                                  ? 'font-medium text-slate-900 dark:text-slate-100 truncate'
-                                  : 'text-slate-700 dark:text-slate-300 truncate'
+                                  ? 'font-medium text-zinc-900 dark:text-zinc-100 truncate'
+                                  : 'text-zinc-700 dark:text-zinc-300 truncate'
                               }
                             >
                               {step.label}
                             </span>
                           </div>
                           {step.detail ? (
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                            <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
                               {step.detail}
                             </div>
                           ) : null}
                         </div>
                       </div>
                       {step.durationMs !== undefined && step.status !== 'running' ? (
-                        <span className="text-[10px] font-mono tabular-nums text-slate-400 dark:text-slate-500 shrink-0 mt-0.5">
+                        <span className="text-xs font-mono tabular-nums text-zinc-400 dark:text-zinc-500 shrink-0 mt-0.5">
                           {formatDurationBadge(step.durationMs)}
                         </span>
                       ) : null}
@@ -291,8 +291,8 @@ export function LiveThinkingCard({
         <div
           className={
             compact
-              ? 'text-xs text-slate-800 dark:text-slate-200 leading-relaxed pt-1 border-t border-slate-100 dark:border-slate-800'
-              : 'text-[14px] text-slate-800 dark:text-slate-200 leading-relaxed pt-1 border-t border-slate-100 dark:border-slate-800'
+              ? 'text-xs text-zinc-800 dark:text-zinc-200 leading-relaxed pt-1 border-t border-zinc-100 dark:border-zinc-800'
+              : 'text-[14px] text-zinc-800 dark:text-zinc-200 leading-relaxed pt-1 border-t border-zinc-100 dark:border-zinc-800'
           }
         >
           <MarkdownContent content={activity.streamedText} />

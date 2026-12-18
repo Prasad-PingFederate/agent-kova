@@ -133,7 +133,7 @@ export function CustomDomainMailModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/60 backdrop-blur-[2px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -142,21 +142,21 @@ export function CustomDomainMailModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="custom-domain-mail-modal-title"
-        className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] shadow-2xl overflow-hidden"
+        className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] shadow-2xl overflow-hidden"
       >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4 shrink-0">
+        <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-start justify-between gap-4 shrink-0">
           <div className="space-y-0.5">
             <div className="flex items-center gap-2">
               <Mail className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
               <h2
                 id="custom-domain-mail-modal-title"
-                className="text-base font-semibold text-slate-900 dark:text-slate-100"
+                className="text-base font-semibold text-zinc-900 dark:text-zinc-100"
               >
                 Connect Any Custom Domain Email
               </h2>
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
+            <p className="text-xs text-zinc-600 dark:text-zinc-400">
               Works with any business domain — Brevo, Resend, Zoho Mail (.com/.in/.eu), Google Workspace, Microsoft 365, Hostinger, or Custom SMTP.
             </p>
           </div>
@@ -164,7 +164,7 @@ export function CustomDomainMailModal({
             type="button"
             onClick={onClose}
             aria-label="Close custom domain mail setup"
-            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg cursor-pointer"
+            className="p-1.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 rounded-lg cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -177,14 +177,14 @@ export function CustomDomainMailModal({
             className={`rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs ${
               mailStatus?.configured
                 ? 'border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-950 dark:text-emerald-200'
-                : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F19] text-slate-700 dark:text-slate-300'
+                : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#111114] text-zinc-700 dark:text-zinc-300'
             }`}
           >
             <div className="flex items-center gap-2 min-w-0">
               {mailStatus?.configured ? (
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
               ) : (
-                <Globe className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
+                <Globe className="w-4 h-4 text-zinc-500 shrink-0" aria-hidden="true" />
               )}
               <div className="min-w-0">
                 {mailStatus?.configured ? (
@@ -205,7 +205,7 @@ export function CustomDomainMailModal({
               type="button"
               disabled={refreshingStatus}
               onClick={() => void onRefreshServerStatus()}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium border border-current/25 rounded-md hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-50 cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium border border-current/25 rounded-md hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-50 cursor-pointer shrink-0"
             >
               {refreshingStatus ? (
                 <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
@@ -218,7 +218,7 @@ export function CustomDomainMailModal({
 
           {/* Step 1: Universal Provider Picker */}
           <div className="space-y-2">
-            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+            <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
               1. Choose Your Sending Provider
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -238,34 +238,34 @@ export function CustomDomainMailModal({
                     className={`text-left p-2.5 rounded-xl border transition-colors cursor-pointer ${
                       selected
                         ? 'border-[#1D4ED8] dark:border-[#60A5FA] bg-[#1D4ED8]/6 dark:bg-[#3B82F6]/15'
-                        : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-white dark:bg-[#0B0F19]'
+                        : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 bg-white dark:bg-[#111114]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1.5">
-                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                         {provider.name}
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
                       {provider.badge} · {provider.mode === 'api' ? 'REST API' : 'SMTP / IMAP'}
                     </div>
                   </button>
                 );
               })}
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+            <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
               {activeProvider.summary}
             </p>
           </div>
 
           {/* Step 2: Custom Domain Identity & Live DNS Checker */}
-          <div className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4 bg-slate-50/50 dark:bg-[#0B0F19]/60">
-            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+          <div className="space-y-3 rounded-xl border border-zinc-200 dark:border-zinc-800 p-4 bg-zinc-50/50 dark:bg-[#111114]/60">
+            <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
               2. Your Custom Domain Email &amp; Live DNS Verification
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="block space-y-1">
-                <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                   Custom Domain Email (From)
                 </span>
                 <input
@@ -273,12 +273,12 @@ export function CustomDomainMailModal({
                   value={draft.fromEmail}
                   onChange={(e) => setDraft((prev) => ({ ...prev, fromEmail: e.target.value }))}
                   placeholder="sales@yourcompany.com"
-                  className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#18181B] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                 />
               </label>
 
               <label className="block space-y-1">
-                <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                   Sender Display Name
                 </span>
                 <input
@@ -286,12 +286,12 @@ export function CustomDomainMailModal({
                   value={draft.senderName}
                   onChange={(e) => setDraft((prev) => ({ ...prev, senderName: e.target.value }))}
                   placeholder="Alex | Your Brand"
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#18181B] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                 />
               </label>
 
               <label className="block space-y-1 sm:col-span-2">
-                <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                   Reply-To Email (Optional — leave blank to receive replies at your From email)
                 </span>
                 <input
@@ -299,7 +299,7 @@ export function CustomDomainMailModal({
                   value={draft.replyToEmail}
                   onChange={(e) => setDraft((prev) => ({ ...prev, replyToEmail: e.target.value }))}
                   placeholder="Optional: inbox@yourcompany.com"
-                  className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#18181B] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                 />
               </label>
             </div>
@@ -307,7 +307,7 @@ export function CustomDomainMailModal({
             {draft.providerId === 'custom_smtp' && (
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 pt-1">
                 <label className="block space-y-1 sm:col-span-3">
-                  <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                  <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                     SMTP Host
                   </span>
                   <input
@@ -317,11 +317,11 @@ export function CustomDomainMailModal({
                       setDraft((prev) => ({ ...prev, customSmtpHost: e.target.value }))
                     }
                     placeholder="smtp.yourprovider.com"
-                    className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100"
+                    className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#18181B] text-zinc-900 dark:text-zinc-100"
                   />
                 </label>
                 <label className="block space-y-1">
-                  <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                  <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                     SMTP Port
                   </span>
                   <input
@@ -333,11 +333,11 @@ export function CustomDomainMailModal({
                         customSmtpPort: Number(e.target.value) || 587,
                       }))
                     }
-                    className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100"
+                    className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#18181B] text-zinc-900 dark:text-zinc-100"
                   />
                 </label>
                 <label className="block space-y-1 sm:col-span-3">
-                  <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                  <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                     IMAP Host (Optional for reply sync)
                   </span>
                   <input
@@ -347,11 +347,11 @@ export function CustomDomainMailModal({
                       setDraft((prev) => ({ ...prev, customImapHost: e.target.value }))
                     }
                     placeholder="imap.yourprovider.com"
-                    className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100"
+                    className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#18181B] text-zinc-900 dark:text-zinc-100"
                   />
                 </label>
                 <label className="block space-y-1">
-                  <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                  <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                     IMAP Port
                   </span>
                   <input
@@ -363,14 +363,14 @@ export function CustomDomainMailModal({
                         customImapPort: Number(e.target.value) || 993,
                       }))
                     }
-                    className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100"
+                    className="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#18181B] text-zinc-900 dark:text-zinc-100"
                   />
                 </label>
               </div>
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="text-xs text-zinc-500 dark:text-zinc-400">
                 {domainMatchesServer && parsedDomain ? (
                   <span className="text-emerald-700 dark:text-emerald-400 font-medium">
                     Verified on server: you can send from any alias @{parsedDomain} right away.
@@ -378,7 +378,7 @@ export function CustomDomainMailModal({
                 ) : parsedDomain ? (
                   <span>
                     Check live MX, SPF &amp; DMARC records for{' '}
-                    <strong className="font-mono text-slate-700 dark:text-slate-200">{parsedDomain}</strong>.
+                    <strong className="font-mono text-zinc-700 dark:text-zinc-200">{parsedDomain}</strong>.
                   </span>
                 ) : (
                   <span>Enter any custom business email to verify its domain DNS live.</span>
@@ -388,7 +388,7 @@ export function CustomDomainMailModal({
                 type="button"
                 disabled={checkingDns || !draft.fromEmail.trim()}
                 onClick={() => void handleCheckDns()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white disabled:opacity-50 rounded-lg cursor-pointer whitespace-nowrap"
               >
                 {checkingDns ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -410,31 +410,31 @@ export function CustomDomainMailModal({
             )}
 
             {dnsResult && (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] p-3.5 space-y-3">
+              <div className="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#18181B] p-3.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                     Live DNS Audit — <span className="font-mono">{dnsResult.domain}</span>
                   </div>
-                  <div className="text-xs font-mono font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+                  <div className="text-xs font-mono font-semibold tabular-nums text-zinc-700 dark:text-zinc-200">
                     Deliverability Readiness: {dnsResult.readinessScore}/100
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-2.5 space-y-1">
-                    <div className="font-semibold text-slate-900 dark:text-slate-100 flex items-center justify-between">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                  <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 p-2.5 space-y-1">
+                    <div className="font-semibold text-zinc-900 dark:text-zinc-100 flex items-center justify-between">
                       <span>MX (Inbox)</span>
                       <span className={dnsResult.hasMx ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>
                         {dnsResult.hasMx ? 'Active' : 'Missing'}
                       </span>
                     </div>
-                    <div className="text-slate-600 dark:text-slate-400 truncate">
+                    <div className="text-zinc-600 dark:text-zinc-400 truncate">
                       {dnsResult.detectedInboxProvider}
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-2.5 space-y-1">
-                    <div className="font-semibold text-slate-900 dark:text-slate-100 flex items-center justify-between">
+                  <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 p-2.5 space-y-1">
+                    <div className="font-semibold text-zinc-900 dark:text-zinc-100 flex items-center justify-between">
                       <span>SPF ({activeProvider.id.split('_')[0].toUpperCase()})</span>
                       <span
                         className={
@@ -446,68 +446,68 @@ export function CustomDomainMailModal({
                         {dnsResult.spfIncludesProvider ? 'Authorized' : 'Update SPF'}
                       </span>
                     </div>
-                    <div className="text-slate-600 dark:text-slate-400 truncate font-mono">
+                    <div className="text-zinc-600 dark:text-zinc-400 truncate font-mono">
                       {dnsResult.spfRecord || 'No SPF record found'}
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-2.5 space-y-1">
-                    <div className="font-semibold text-slate-900 dark:text-slate-100 flex items-center justify-between">
+                  <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 p-2.5 space-y-1">
+                    <div className="font-semibold text-zinc-900 dark:text-zinc-100 flex items-center justify-between">
                       <span>DMARC</span>
                       <span className={dnsResult.dmarcRecord ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>
                         {dnsResult.dmarcRecord ? 'Active' : 'Recommended'}
                       </span>
                     </div>
-                    <div className="text-slate-600 dark:text-slate-400 truncate font-mono">
+                    <div className="text-zinc-600 dark:text-zinc-400 truncate font-mono">
                       {dnsResult.dmarcRecord || 'Not configured yet'}
                     </div>
                   </div>
                 </div>
 
                 {!dnsResult.spfIncludesProvider && (
-                  <div className="rounded-lg bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 p-2.5 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="font-medium text-slate-700 dark:text-slate-300">
+                  <div className="rounded-lg bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 p-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-medium text-zinc-700 dark:text-zinc-300">
                         Recommended single merged SPF TXT record (Host: <code className="font-mono">@</code>)
                       </span>
                       <button
                         type="button"
                         onClick={() => handleCopy('spf', dnsResult.recommendedMergedSpf)}
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer"
                       >
                         {copiedKey === 'spf' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                         {copiedKey === 'spf' ? 'Copied' : 'Copy SPF'}
                       </button>
                     </div>
-                    <div className="font-mono text-[11px] text-slate-800 dark:text-slate-200 break-all">
+                    <div className="font-mono text-xs text-zinc-800 dark:text-zinc-200 break-all">
                       {dnsResult.recommendedMergedSpf}
                     </div>
                   </div>
                 )}
 
                 {!dnsResult.dmarcRecord && (
-                  <div className="rounded-lg bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 p-2.5 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="font-medium text-slate-700 dark:text-slate-300">
+                  <div className="rounded-lg bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 p-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-medium text-zinc-700 dark:text-zinc-300">
                         Recommended DMARC TXT record (Host: <code className="font-mono">_dmarc</code>)
                       </span>
                       <button
                         type="button"
                         onClick={() => handleCopy('dmarc', dnsResult.recommendedDmarc)}
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer"
                       >
                         {copiedKey === 'dmarc' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                         {copiedKey === 'dmarc' ? 'Copied' : 'Copy DMARC'}
                       </button>
                     </div>
-                    <div className="font-mono text-[11px] text-slate-800 dark:text-slate-200 break-all">
+                    <div className="font-mono text-xs text-zinc-800 dark:text-zinc-200 break-all">
                       {dnsResult.recommendedDmarc}
                     </div>
                   </div>
                 )}
 
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  <strong className="text-slate-700 dark:text-slate-300">DKIM:</strong> {activeProvider.dkimHint}
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  <strong className="text-zinc-700 dark:text-zinc-300">DKIM:</strong> {activeProvider.dkimHint}
                 </p>
               </div>
             )}
@@ -516,7 +516,7 @@ export function CustomDomainMailModal({
           {/* Step 3: Provider Steps & Copy-Ready Server Environment Variables */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+              <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                 3. Activate Securely via Environment Variables (No Passwords in Browser)
               </div>
               {activeProvider.consoleUrl && (
@@ -532,7 +532,7 @@ export function CustomDomainMailModal({
               )}
             </div>
 
-            <ol className="list-decimal list-inside space-y-1 text-xs text-slate-600 dark:text-slate-400">
+            <ol className="list-decimal list-inside space-y-1 text-xs text-zinc-600 dark:text-zinc-400">
               {activeProvider.setupSteps.map((step, i) => (
                 <li key={i} className="leading-relaxed">
                   {step}
@@ -540,21 +540,21 @@ export function CustomDomainMailModal({
               ))}
             </ol>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-950 text-slate-100 p-3.5 space-y-2">
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-950 text-zinc-100 p-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-slate-400">
+                <span className="text-xs font-medium text-zinc-400">
                   Paste in Vercel → Settings → Environment Variables (Production) or Settings → Secrets, then Redeploy
                 </span>
                 <button
                   type="button"
                   onClick={() => handleCopy('env', envSnippet)}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-100 rounded-md cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-100 rounded-md cursor-pointer shrink-0"
                 >
                   {copiedKey === 'env' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                   {copiedKey === 'env' ? 'Copied' : 'Copy Variables'}
                 </button>
               </div>
-              <pre className="text-[11px] font-mono leading-relaxed text-emerald-300 overflow-x-auto whitespace-pre-wrap break-all">
+              <pre className="text-xs font-mono leading-relaxed text-emerald-300 overflow-x-auto whitespace-pre-wrap break-all">
                 {envSnippet}
               </pre>
             </div>
@@ -562,15 +562,15 @@ export function CustomDomainMailModal({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F19] flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+        <div className="px-5 py-3.5 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#111114] flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <span className="text-xs text-zinc-500 dark:text-zinc-400">
             API keys &amp; passwords stay strictly on your server — never saved in browser storage.
           </span>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+              className="px-3.5 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg cursor-pointer"
             >
               Close
             </button>

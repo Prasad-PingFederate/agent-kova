@@ -34,15 +34,15 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-[#F8F9FA] dark:bg-[#0B0F19] p-6">
-          <div className="max-w-lg w-full bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-8">
+        <div className="min-h-screen flex items-center justify-center bg-[#FAFAFA] dark:bg-[#111114] p-6">
+          <div className="max-w-lg w-full bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-8">
             <div className="flex items-center gap-3 mb-4 text-red-600 dark:text-red-400">
               <AlertTriangle className="w-5 h-5 shrink-0" aria-hidden="true" />
-              <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+              <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
                 Workspace Interrupted
               </h1>
             </div>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mb-6 leading-relaxed break-words">
+            <p className="text-sm text-zinc-600 dark:text-zinc-400 mb-6 leading-relaxed break-words">
               {this.state.errorMessage}
             </p>
             <button

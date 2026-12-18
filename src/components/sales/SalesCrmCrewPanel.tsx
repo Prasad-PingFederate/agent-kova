@@ -349,21 +349,21 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
       ...prev,
       crewRuns: [runResult, ...prev.crewRuns].slice(0, 30),
     }));
-    onRecordMeterEvent('crew_runs', `CrewAI Squad: ${activeLead.companyName}`);
+    onRecordMeterEvent('crew_runs', `Agent Squad: ${activeLead.companyName}`);
     setRunningCrew(false);
   };
 
   const subTabs: Array<{ id: CrmSubTab; label: string; icon: React.ReactNode }> = [
-    { id: 'kanban', label: 'Twenty CRM Kanban', icon: <Kanban className="w-3.5 h-3.5" /> },
-    { id: 'crew', label: 'CrewAI + LangGraph Squad', icon: <Users className="w-3.5 h-3.5" /> },
-    { id: 'firecrawl', label: 'Firecrawl Markdown', icon: <Flame className="w-3.5 h-3.5" /> },
-    { id: 'mem0', label: `Mem0 Memory (${osStore.memories.length})`, icon: <Brain className="w-3.5 h-3.5" /> },
+    { id: 'kanban', label: 'CRM Kanban', icon: <Kanban className="w-3.5 h-3.5" /> },
+    { id: 'crew', label: '4-Agent SDR Squad', icon: <Users className="w-3.5 h-3.5" /> },
+    { id: 'firecrawl', label: 'Web Markdown Crawler', icon: <Flame className="w-3.5 h-3.5" /> },
+    { id: 'mem0', label: `Account Memory (${osStore.memories.length})`, icon: <Brain className="w-3.5 h-3.5" /> },
   ];
 
   return (
     <div className="p-4 sm:p-5 space-y-4">
       {/* Sub-navigation bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-200 dark:border-zinc-800">
         <div role="tablist" aria-label="CRM and Crew modules" className="flex flex-wrap items-center gap-1">
           {subTabs.map((t) => {
             const active = subTab === t.id;
@@ -374,10 +374,10 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setSubTab(t.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'bg-slate-900 dark:bg-blue-600 text-white'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    ? 'bg-[#1D4ED8] text-white'
+                    : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                 }`}
               >
                 {t.icon}
@@ -386,7 +386,7 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
             );
           })}
         </div>
-        <div className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+        <div className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
           {leads.length} accounts · ₹{totalPipelineInr.toLocaleString('en-IN')} pipeline
         </div>
       </div>
@@ -395,7 +395,7 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
       {subTab === 'kanban' && (
         <div className="space-y-3">
           {leads.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-6 text-center text-xs text-zinc-500 dark:text-zinc-400">
               No accounts in your CRM pipeline yet. Scan a company website or run Daily Autopilot to populate your Twenty Kanban board.
             </div>
           ) : (
@@ -412,39 +412,39 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
                 return (
                   <div
                     key={stageId}
-                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-2.5 flex flex-col gap-2 min-h-[260px]"
+                    className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 p-2.5 flex flex-col gap-2 min-h-[260px]"
                   >
-                    <div className="flex items-center justify-between gap-1 px-1 pb-1.5 border-b border-slate-200 dark:border-slate-800">
-                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                    <div className="flex items-center justify-between gap-1 px-1 pb-1.5 border-b border-zinc-200 dark:border-zinc-800">
+                      <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-100">
                         {stageMeta?.label ?? stageId}
                       </span>
-                      <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                      <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                         {stageLeads.length} · ₹{Math.round(stageSum / 1000)}k
                       </span>
                     </div>
 
                     {stageLeads.length === 0 ? (
-                      <p className="text-[11px] text-slate-400 dark:text-slate-500 px-1 py-4 text-center">
+                      <p className="text-xs text-zinc-400 dark:text-zinc-500 px-1 py-4 text-center">
                         Empty
                       </p>
                     ) : (
                       stageLeads.map((lead) => (
                         <div
                           key={lead.id}
-                          className={`rounded-lg border p-2.5 bg-white dark:bg-[#111827] space-y-1.5 ${
+                          className={`rounded-lg border p-2.5 bg-white dark:bg-[#18181B] space-y-1.5 ${
                             lead.id === activeLead?.id
                               ? 'border-blue-500 dark:border-blue-500'
-                              : 'border-slate-200 dark:border-slate-700/80'
+                              : 'border-zinc-200 dark:border-zinc-700/80'
                           }`}
                         >
                           <button
                             type="button"
                             onClick={() => onSelectLead(lead.id)}
-                            className="block w-full text-left text-xs font-semibold text-slate-900 dark:text-slate-100 truncate hover:text-blue-600 dark:hover:text-blue-400"
+                            className="block w-full text-left text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate hover:text-blue-600 dark:hover:text-blue-400"
                           >
                             {lead.companyName}
                           </button>
-                          <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                          <div className="text-xs font-mono text-zinc-500 dark:text-zinc-400 truncate">
                             {lead.contactEmail || 'No email'}
                           </div>
                           <div className="flex items-center justify-between gap-1 pt-1">
@@ -455,14 +455,14 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
                               step={1000}
                               min={0}
                               onChange={(e) => onUpdateLeadDealValue(lead.id, Number(e.target.value) || 0)}
-                              className="w-20 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-1.5 py-0.5 text-[11px] font-mono tabular-nums text-slate-700 dark:text-slate-200"
+                              className="w-20 rounded border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-1.5 py-0.5 text-xs font-mono tabular-nums text-zinc-700 dark:text-zinc-200"
                             />
                             {nextStage && (
                               <button
                                 type="button"
                                 onClick={() => onUpdateLeadStage(lead.id, nextStage)}
                                 title={`Advance ${lead.companyName} to ${nextStage}`}
-                                className="inline-flex items-center gap-0.5 text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap"
+                                className="inline-flex items-center gap-0.5 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap"
                               >
                                 Move <ArrowRight className="w-3 h-3" />
                               </button>
@@ -494,7 +494,7 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
               type="button"
               disabled={!activeLead || runningCrew}
               onClick={() => void handleRunCrewSquad()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap"
             >
               {runningCrew ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
               {runningCrew ? 'Running 4-Agent Squad…' : 'Launch SDR Squad'}
@@ -504,7 +504,7 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
           {crewError && <p className="text-xs text-red-600 dark:text-red-400">{crewError}</p>}
 
           {!activeLead && (
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
               Select or add a company lead on the left sidebar to launch the 4-agent SDR Squad.
             </p>
           )}
@@ -515,29 +515,29 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
                 {latestCrewRun.steps.map((step) => (
                   <div
                     key={step.role}
-                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-3.5 space-y-2"
+                    className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-3.5 space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                         {step.agentName}
                       </span>
-                      <span className="text-[11px] font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                      <span className="text-xs font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
                         {step.engineUsed} · {step.durationMs}ms
                       </span>
                     </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">
+                    <p className="text-xs text-zinc-600 dark:text-zinc-300 font-medium">
                       {step.summary}
                     </p>
-                    <pre className="text-[11px] whitespace-pre-wrap font-mono bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-lg p-2.5 text-slate-700 dark:text-slate-300 max-h-40 overflow-y-auto">
+                    <pre className="text-xs whitespace-pre-wrap font-mono bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 rounded-lg p-2.5 text-zinc-700 dark:text-zinc-300 max-h-40 overflow-y-auto">
                       {step.output}
                     </pre>
                   </div>
                 ))}
               </div>
 
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs text-slate-600 dark:text-slate-300">
-                  Route: <strong className="font-mono text-slate-900 dark:text-slate-100">{latestCrewRun.route}</strong> · QA Score:{' '}
+              <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-zinc-600 dark:text-zinc-300">
+                  Route: <strong className="font-mono text-zinc-900 dark:text-zinc-100">{latestCrewRun.route}</strong> · QA Score:{' '}
                   <strong className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400">{latestCrewRun.qaScore}/100</strong>
                 </div>
                 <button
@@ -549,7 +549,7 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
                       latestCrewRun.emailBody,
                     )
                   }
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold whitespace-nowrap"
                 >
                   <Send className="w-3.5 h-3.5" />
                   Load into Email Outreach Composer
@@ -565,7 +565,7 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
         <div className="space-y-4">
           <form
             onSubmit={(e) => void handleRunFirecrawl(e)}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3"
+            className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 space-y-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 inline-flex items-center gap-1">
@@ -575,7 +575,7 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
                   detail="Converts any public prospect site (including /about, /pricing, and /contact) into clean LLM-ready Markdown, pricing signals, and contact links."
                 />
               </h3>
-              <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+              <label className="inline-flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
                 <input
                   type="checkbox"
                   checked={includeSubpages}
@@ -588,16 +588,16 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
             <div className="flex flex-wrap sm:flex-nowrap gap-2">
               <input
                 type="url"
-                aria-label="Target website URL for Firecrawl"
+                aria-label="Target website URL for site crawler"
                 value={crawlUrl}
                 onChange={(e) => setCrawlUrl(e.target.value)}
                 placeholder="https://portronics.com"
-                className="flex-1 min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100"
+                className="flex-1 min-w-0 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#111114] px-3 py-2 text-xs font-mono text-zinc-900 dark:text-zinc-100"
               />
               <button
                 type="submit"
                 disabled={crawling}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
               >
                 {crawling ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Flame className="w-3.5 h-3.5" />}
                 {crawling ? 'Crawling Pages…' : 'Crawl to Markdown'}
@@ -607,13 +607,13 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
           </form>
 
           {latestCrawl && (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3">
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <h4 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                     {latestCrawl.title}
                   </h4>
-                  <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  <p className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                     {latestCrawl.pagesCrawled.length} pages · {latestCrawl.wordCount} words · {latestCrawl.pricingSignals.length} price signals · {latestCrawl.contactLinks.length} contact links
                   </p>
                 </div>
@@ -621,10 +621,10 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSaveCrawlInsightToMem0(latestCrawl)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800"
                   >
                     <Brain className="w-3.5 h-3.5" />
-                    Save to Mem0
+                    Save to Memory
                   </button>
                   <button
                     type="button"
@@ -633,7 +633,7 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
                       setCopiedMd(true);
                       setTimeout(() => setCopiedMd(false), 1600);
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-200"
                   >
                     {copiedMd ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
                     {copiedMd ? 'Copied' : 'Copy Markdown'}
@@ -642,13 +642,13 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
               </div>
 
               {latestCrawl.pricingSignals.length > 0 && (
-                <div className="text-xs text-slate-600 dark:text-slate-300">
+                <div className="text-xs text-zinc-600 dark:text-zinc-300">
                   <span className="font-semibold">Pricing / Offer Signals:</span>{' '}
                   <span className="font-mono">{latestCrawl.pricingSignals.join(' · ')}</span>
                 </div>
               )}
 
-              <pre className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3 text-[11px] font-mono text-slate-700 dark:text-slate-300 whitespace-pre-wrap max-h-72 overflow-y-auto">
+              <pre className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 p-3 text-xs font-mono text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap max-h-72 overflow-y-auto">
                 {latestCrawl.markdown}
               </pre>
             </div>
@@ -661,17 +661,17 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] gap-4">
           <form
             onSubmit={handleAddMemory}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3 h-fit"
+            className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 space-y-3 h-fit"
           >
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Store Prospect Memory (Mem0)
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+              Store Account Memory
             </h3>
             <div className="grid grid-cols-2 gap-2">
               <select
                 aria-label="Memory scope"
                 value={memScope}
                 onChange={(e) => setMemScope(e.target.value as 'lead' | 'global')}
-                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-900 dark:text-zinc-100"
               >
                 <option value="lead" disabled={!activeLead}>
                   {activeLead ? activeLead.companyName : 'Select Lead'}
@@ -682,7 +682,7 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
                 aria-label="Memory category"
                 value={memKind}
                 onChange={(e) => setMemKind(e.target.value as SalesMemoryKind)}
-                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-900 dark:text-zinc-100"
               >
                 <option value="preference">Preference</option>
                 <option value="objection">Objection</option>
@@ -697,20 +697,20 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
               value={memFact}
               onChange={(e) => setMemFact(e.target.value)}
               placeholder="e.g. Anker requires Rakuten approval + higher organic traffic; Portronics prefers direct Amazon.in featured deals…"
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+              className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100"
             />
             <button
               type="submit"
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold"
             >
               <Plus className="w-3.5 h-3.5" />
               Save to Sales Memory
             </button>
           </form>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3">
+          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                 Recalled Context ({recalledMemories.length})
               </h3>
               <input
@@ -719,18 +719,18 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
                 value={memQuery}
                 onChange={(e) => setMemQuery(e.target.value)}
                 placeholder="Recall by keyword (e.g. commission, traffic)…"
-                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-1 text-xs text-slate-900 dark:text-slate-100 w-64"
+                className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-1 text-xs text-zinc-900 dark:text-zinc-100 w-64"
               />
             </div>
 
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
               {recalledMemories.map((m) => (
                 <div key={m.id} className="py-2.5 flex items-start justify-between gap-3">
                   <div className="min-w-0 space-y-0.5">
-                    <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    <div className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
                       {m.companyName} · {m.kind.replace('_', ' ')} · salience {m.salience}/10
                     </div>
-                    <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed">
+                    <p className="text-xs text-zinc-800 dark:text-zinc-200 leading-relaxed">
                       {m.fact}
                     </p>
                   </div>
@@ -738,7 +738,7 @@ export const SalesCrmCrewPanel: React.FC<SalesCrmCrewPanelProps> = ({
                     type="button"
                     onClick={() => handleDeleteMemory(m.id)}
                     aria-label="Delete memory fact"
-                    className="p-1 text-slate-400 hover:text-red-500 shrink-0"
+                    className="p-1 text-zinc-400 hover:text-red-500 shrink-0"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>

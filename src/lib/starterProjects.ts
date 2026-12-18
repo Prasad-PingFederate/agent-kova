@@ -532,7 +532,7 @@ test('applies 20% SAVE20 discount cleanly', () => {
     {
       id: 'proj_orbital_webapp',
       name: 'Orbital Transfer Lab',
-      description: 'GrokBuild-style interactive HTML/CSS/JS physics web app with live preview.',
+      description: 'Interactive HTML/CSS/JS physics web app with live preview.',
       template: 'webapp',
       files: orbitalWebAppFiles,
       baselineFiles: orbitalWebAppFiles.map((f) => ({ ...f })),

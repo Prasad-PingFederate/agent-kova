@@ -426,15 +426,15 @@ export function GoogleTasksView({
   if (!googleAccessToken) {
     return (
       <div className="h-full overflow-y-auto px-4 sm:px-6 py-10 flex items-center justify-center">
-        <div className="w-full max-w-md bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 text-center space-y-5">
+        <div className="w-full max-w-md bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 text-center space-y-5">
           <div className="w-11 h-11 rounded-xl bg-[#1D4ED8]/10 text-[#1D4ED8] dark:bg-[#3B82F6]/15 dark:text-[#93C5FD] flex items-center justify-center mx-auto">
             <CheckSquare className="w-5 h-5" aria-hidden="true" />
           </div>
           <div className="space-y-1.5">
-            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
+            <h2 className="font-display text-lg font-bold text-zinc-900 dark:text-zinc-100">
               Connect Google Tasks
             </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+            <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
               Sign in with Google to view, organize, and update your real Google Task lists directly inside Kova. Every create, edit, or delete requires your explicit confirmation.
             </p>
           </div>
@@ -459,10 +459,10 @@ export function GoogleTasksView({
   }
 
   return (
-    <div className="h-full overflow-y-auto px-4 sm:px-6 py-5">
-      <div className="max-w-4xl mx-auto space-y-5">
+    <div className="w-full">
+      <div className="w-full space-y-5">
         {/* Top Controls Row */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-zinc-200 dark:border-zinc-800">
           <div className="flex flex-wrap items-center gap-2">
             <label htmlFor="task-list-select" className="sr-only">
               Google Task List
@@ -478,7 +478,7 @@ export function GoogleTasksView({
                   void loadTasksForList(googleAccessToken, nextId);
                 }
               }}
-              className="px-3 py-1.5 text-sm font-medium bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
+              className="px-3 py-1.5 text-sm font-medium bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
             >
               {taskLists.map((list) => (
                 <option key={list.id} value={list.id}>
@@ -490,7 +490,7 @@ export function GoogleTasksView({
             <button
               type="button"
               onClick={() => setShowNewListForm((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" />
               New List
@@ -505,7 +505,7 @@ export function GoogleTasksView({
                 }
               }}
               aria-label="Refresh Google Tasks"
-              className="p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              className="p-1.5 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${loadingLists || loadingTasks ? 'animate-spin' : ''}`}
@@ -534,7 +534,7 @@ export function GoogleTasksView({
                   brief,
                 );
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               Prioritize with Kova
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -567,14 +567,14 @@ export function GoogleTasksView({
         {showNewListForm && (
           <form
             onSubmit={stageCreateList}
-            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-3.5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl"
+            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-3.5 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl"
           >
             <input
               type="text"
               value={newListTitle}
               onChange={(e) => setNewListTitle(e.target.value)}
               placeholder="New Google Tasks list name (e.g. Kova Missions)..."
-              className="flex-1 px-3 py-1.5 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
+              className="flex-1 px-3 py-1.5 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
             />
             <div className="flex items-center gap-2">
               <button
@@ -589,7 +589,7 @@ export function GoogleTasksView({
                   setShowNewListForm(false);
                   setNewListTitle('');
                 }}
-                className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                className="px-3 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg cursor-pointer"
               >
                 Cancel
               </button>
@@ -601,17 +601,17 @@ export function GoogleTasksView({
         {showAddForm && (
           <form
             onSubmit={stageCreateTask}
-            className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3"
+            className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 space-y-3"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+              <h3 className="font-display text-sm font-bold text-zinc-900 dark:text-zinc-100">
                 New Task in {selectedList?.title ?? 'Google Tasks'}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowAddForm(false)}
                 aria-label="Close new task form"
-                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded cursor-pointer"
+                className="p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 rounded cursor-pointer"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -621,7 +621,7 @@ export function GoogleTasksView({
               <div className="sm:col-span-8">
                 <label
                   htmlFor="new-task-title"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                 >
                   Title
                 </label>
@@ -632,14 +632,14 @@ export function GoogleTasksView({
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder="What needs to get done?"
-                  className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
+                  className="w-full px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
                 />
               </div>
 
               <div className="sm:col-span-4">
                 <label
                   htmlFor="new-task-due"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                 >
                   Due Date (optional)
                 </label>
@@ -648,7 +648,7 @@ export function GoogleTasksView({
                   type="date"
                   value={newDueDate}
                   onChange={(e) => setNewDueDate(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
+                  className="w-full px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
                 />
               </div>
             </div>
@@ -656,7 +656,7 @@ export function GoogleTasksView({
             <div>
               <label
                 htmlFor="new-task-notes"
-                className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
               >
                 Notes (optional)
               </label>
@@ -666,7 +666,7 @@ export function GoogleTasksView({
                 value={newNotes}
                 onChange={(e) => setNewNotes(e.target.value)}
                 placeholder="Additional details or context..."
-                className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
+                className="w-full px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
               />
             </div>
 
@@ -674,7 +674,7 @@ export function GoogleTasksView({
               <button
                 type="button"
                 onClick={() => setShowAddForm(false)}
-                className="px-3.5 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                className="px-3.5 py-2 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg cursor-pointer"
               >
                 Cancel
               </button>
@@ -692,7 +692,7 @@ export function GoogleTasksView({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-sm">
             <Search
-              className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"
+              className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2"
               aria-hidden="true"
             />
             <input
@@ -700,7 +700,7 @@ export function GoogleTasksView({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter tasks..."
-              className="w-full pl-9 pr-3 py-1.5 text-sm bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
+              className="w-full pl-9 pr-3 py-1.5 text-sm bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-lg text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
             />
           </div>
 
@@ -719,7 +719,7 @@ export function GoogleTasksView({
                 className={`pb-1 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
                   statusFilter === tab.id
                     ? 'border-[#1D4ED8] text-[#1D4ED8] dark:border-[#60A5FA] dark:text-[#93C5FD] font-semibold'
-                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
                 {tab.label}
@@ -729,18 +729,18 @@ export function GoogleTasksView({
         </div>
 
         {/* Task List */}
-        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
+        <div className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden divide-y divide-zinc-100 dark:divide-zinc-800">
           {loadingLists || loadingTasks ? (
-            <div className="py-12 flex items-center justify-center gap-2 text-sm text-slate-500 dark:text-slate-400">
+            <div className="py-12 flex items-center justify-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
               <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
               Loading Google Tasks…
             </div>
           ) : filteredTasks.length === 0 ? (
             <div className="py-12 px-4 text-center space-y-1.5">
-              <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+              <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
                 {tasks.length === 0 ? 'No tasks in this list yet' : 'No matching tasks'}
               </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 Click Add Task above or add suggestions directly from the Screen Monitor.
               </p>
             </div>
@@ -751,19 +751,19 @@ export function GoogleTasksView({
 
               if (isEditing) {
                 return (
-                  <div key={task.id} className="p-4 space-y-3 bg-slate-50/70 dark:bg-slate-900/40">
+                  <div key={task.id} className="p-4 space-y-3 bg-zinc-50/70 dark:bg-zinc-900/40">
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                       <input
                         type="text"
                         value={editTitle}
                         onChange={(e) => setEditTitle(e.target.value)}
-                        className="sm:col-span-8 px-3 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                        className="sm:col-span-8 px-3 py-1.5 text-sm bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
                       />
                       <input
                         type="date"
                         value={editDueDate}
                         onChange={(e) => setEditDueDate(e.target.value)}
-                        className="sm:col-span-4 px-3 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                        className="sm:col-span-4 px-3 py-1.5 text-sm bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
                       />
                     </div>
                     <textarea
@@ -771,13 +771,13 @@ export function GoogleTasksView({
                       value={editNotes}
                       onChange={(e) => setEditNotes(e.target.value)}
                       placeholder="Notes..."
-                      className="w-full px-3 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                      className="w-full px-3 py-1.5 text-sm bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
                     />
                     <div className="flex items-center justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => setEditingTaskId(null)}
-                        className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                        className="px-3 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -796,7 +796,7 @@ export function GoogleTasksView({
               return (
                 <div
                   key={task.id}
-                  className="group flex items-start justify-between gap-3 px-4 py-3.5 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                  className="group flex items-start justify-between gap-3 px-4 py-3.5 hover:bg-zinc-50/70 dark:hover:bg-zinc-800/40 transition-colors"
                 >
                   <div className="flex items-start gap-3 min-w-0 flex-1">
                     <button
@@ -816,7 +816,7 @@ export function GoogleTasksView({
                       className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
                         isCompleted
                           ? 'bg-[#1D4ED8] border-[#1D4ED8] text-white'
-                          : 'border-slate-300 dark:border-slate-600 hover:border-[#1D4ED8]'
+                          : 'border-zinc-300 dark:border-zinc-600 hover:border-[#1D4ED8]'
                       }`}
                     >
                       {isCompleted && <Check className="w-3 h-3" aria-hidden="true" />}
@@ -826,21 +826,21 @@ export function GoogleTasksView({
                       <div
                         className={`text-sm font-medium break-words ${
                           isCompleted
-                            ? 'line-through text-slate-400 dark:text-slate-500'
-                            : 'text-slate-900 dark:text-slate-100'
+                            ? 'line-through text-zinc-400 dark:text-zinc-500'
+                            : 'text-zinc-900 dark:text-zinc-100'
                         }`}
                       >
                         {task.title}
                       </div>
 
                       {task.notes && (
-                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 whitespace-pre-wrap break-words leading-relaxed">
+                        <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400 whitespace-pre-wrap break-words leading-relaxed">
                           {task.notes}
                         </p>
                       )}
 
                       {task.due && (
-                        <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                        <div className="mt-1 inline-flex items-center gap-1 text-xs font-mono text-zinc-500 dark:text-zinc-400">
                           <Calendar className="w-3 h-3" aria-hidden="true" />
                           <span>Due {formatTaskDueLabel(task.due)}</span>
                         </div>
@@ -858,7 +858,7 @@ export function GoogleTasksView({
                         setEditNotes(task.notes ?? '');
                         setEditDueDate(toDateInputValue(task.due));
                       }}
-                      className="p-1.5 text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors cursor-pointer"
+                      className="p-1.5 text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-md transition-colors cursor-pointer"
                     >
                       <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -873,7 +873,7 @@ export function GoogleTasksView({
                           task,
                         });
                       }}
-                      className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-md transition-colors cursor-pointer"
+                      className="p-1.5 text-zinc-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-md transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>

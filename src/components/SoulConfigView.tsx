@@ -283,31 +283,31 @@ export function SoulConfigView({
   };
 
   return (
-    <div className="h-full overflow-y-auto px-4 sm:px-8 py-6">
-      <div className="max-w-5xl mx-auto space-y-6">
+    <div className="h-full overflow-y-auto px-4 sm:px-6 py-6 bg-[#FAFAFA] dark:bg-[#111114]">
+      <div className="max-w-6xl mx-auto space-y-6">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
             Soul &amp; Identity
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+          <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-1">
             Configure Kova’s core persona, operating principles, default reasoning posture, and portable repository exports.
           </p>
         </div>
 
         {/* Official Brand Logo & Google OAuth Branding Downloads */}
-        <section className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <section className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <img
               src="/agentkova-logo-120x120.png"
               alt="Agent Kova official logo"
               referrerPolicy="no-referrer"
-              className="w-14 h-14 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0 object-cover"
+              className="w-14 h-14 rounded-xl border border-zinc-200 dark:border-zinc-700 shrink-0 object-cover"
             />
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                 Agent Kova Brand Logo &amp; OAuth Icon
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
                 Square PNG ready for Google Cloud Auth Platform Branding (120×120px) and app listings.
               </p>
             </div>
@@ -334,7 +334,7 @@ export function SoulConfigView({
                   'agentkova-logo-512x512.png',
                 )
               }
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               Download 512×512 PNG
@@ -344,7 +344,7 @@ export function SoulConfigView({
 
         <form onSubmit={handleSave} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Column: Identity & SOUL.md */}
-          <div className="lg:col-span-8 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+          <div className="lg:col-span-8 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-5">
             {validationError && (
               <p
                 role="alert"
@@ -358,7 +358,7 @@ export function SoulConfigView({
               <div>
                 <label
                   htmlFor="soul-agent-name"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5"
                 >
                   Agent Name
                 </label>
@@ -367,13 +367,13 @@ export function SoulConfigView({
                   type="text"
                   value={agentName}
                   onChange={(e) => setAgentName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                 />
               </div>
               <div>
                 <label
                   htmlFor="soul-role-title"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5"
                 >
                   Primary Role
                 </label>
@@ -382,7 +382,7 @@ export function SoulConfigView({
                   type="text"
                   value={roleTitle}
                   onChange={(e) => setRoleTitle(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                 />
               </div>
             </div>
@@ -391,11 +391,11 @@ export function SoulConfigView({
               <div className="flex items-center justify-between mb-1.5">
                 <label
                   htmlFor="soul-markdown"
-                  className="text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="text-xs font-medium text-zinc-700 dark:text-zinc-300"
                 >
                   Core Constitution (SOUL.md)
                 </label>
-                <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                   {soulMarkdown.length.toLocaleString('en-US')} / 12,000 chars
                 </span>
               </div>
@@ -404,12 +404,12 @@ export function SoulConfigView({
                 rows={14}
                 value={soulMarkdown}
                 onChange={(e) => setSoulMarkdown(e.target.value)}
-                className="w-full px-3.5 py-3 text-sm font-mono leading-relaxed bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                className="w-full px-3.5 py-3 text-sm font-mono leading-relaxed bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
               />
             </div>
 
             <div className="flex items-center justify-between pt-2">
-              <span className="text-xs text-slate-500 dark:text-slate-400">
+              <span className="text-xs text-zinc-500 dark:text-zinc-400">
                 Changes take effect immediately on the next mission turn.
               </span>
               <button
@@ -433,13 +433,13 @@ export function SoulConfigView({
 
           {/* Right Column: Autonomy & Git Export */}
           <div className="lg:col-span-4 space-y-6">
-            <section className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <section className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                 Autonomy & Runtime Policy
               </h2>
 
               <div className="space-y-2">
-                <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                <span className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                   Autonomy Mode
                 </span>
                 <div className="space-y-2">
@@ -451,13 +451,13 @@ export function SoulConfigView({
                       className={`w-full text-left px-3.5 py-2.5 rounded-lg border transition-colors cursor-pointer ${
                         autonomyMode === mode.value
                           ? 'border-[#1D4ED8] bg-[#1D4ED8]/5 dark:border-[#3B82F6] dark:bg-[#3B82F6]/10'
-                          : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                          : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
                       }`}
                     >
-                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                         {mode.label}
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
                         {mode.summary}
                       </p>
                     </button>
@@ -468,7 +468,7 @@ export function SoulConfigView({
               <div>
                 <label
                   htmlFor="default-thinking"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5"
                 >
                   Default Reasoning Depth
                 </label>
@@ -476,7 +476,7 @@ export function SoulConfigView({
                   id="default-thinking"
                   value={defaultThinkingLevel}
                   onChange={(e) => setDefaultThinkingLevel(e.target.value as ThinkingDepth)}
-                  className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                 >
                   <option value="LOW">Fast (LOW)</option>
                   <option value="MEDIUM">Balanced (MEDIUM)</option>
@@ -488,10 +488,10 @@ export function SoulConfigView({
               <div className="space-y-3 pt-1">
                 <label className="flex items-start justify-between gap-3 cursor-pointer">
                   <div>
-                    <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
+                    <div className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
                       Live Web Grounding
                     </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                    <div className="text-xs text-zinc-500 dark:text-zinc-400">
                       Enable Google Search and URL Context by default.
                     </div>
                   </div>
@@ -505,10 +505,10 @@ export function SoulConfigView({
 
                 <label className="flex items-start justify-between gap-3 cursor-pointer">
                   <div>
-                    <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
+                    <div className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
                       Auto-Save Durable Memories
                     </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                    <div className="text-xs text-zinc-500 dark:text-zinc-400">
                       Let Kova store new preferences and decisions via memory_store.
                     </div>
                   </div>
@@ -528,17 +528,17 @@ export function SoulConfigView({
           <div className="lg:col-span-8 space-y-6">
             <section
               aria-label="Cryptographic Security and Zero-Trust Shield"
-              className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5"
+              className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-5"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <Lock className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                    <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                    <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
                       Cryptographic Security &amp; Zero-Trust Shield
                     </h2>
                   </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed max-w-2xl">
                     End-to-end cryptographic isolation protects your API keys, business email credentials,
                     Firestore data, code sandbox, and agent runs from cross-user leaks and tampering.
                   </p>
@@ -548,7 +548,7 @@ export function SoulConfigView({
                   type="button"
                   disabled={cryptoTestBusy}
                   onClick={() => void handleRunCryptoSelfTest()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg transition-colors cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg transition-colors cursor-pointer shrink-0"
                 >
                   <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                   {cryptoTestBusy ? 'Testing AES-256-GCM…' : 'Run Live Web Crypto Self-Test'}
@@ -570,7 +570,7 @@ export function SoulConfigView({
                     <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
                     {cryptoTestResult.ok ? 'Verified in Browser:' : 'Check failed:'} {cryptoTestResult.algorithm}
                   </span>
-                  <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
+                  <span className="font-mono text-xs text-emerald-700 dark:text-emerald-300">
                     {cryptoTestResult.keyDerivation} · {cryptoTestResult.durationMs}ms
                   </span>
                 </div>
@@ -629,17 +629,17 @@ export function SoulConfigView({
                 ].map((item) => (
                   <div
                     key={item.label}
-                    className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F19] p-3 space-y-1"
+                    className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#111114] p-3 space-y-1"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                         {item.label}
                       </span>
-                      <span className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 bg-emerald-600/15 px-1.5 py-0.5 rounded">
+                      <span className="text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 bg-emerald-600/15 px-1.5 py-0.5 rounded">
                         Active
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">
+                    <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-snug">
                       {item.value}
                     </p>
                   </div>
@@ -647,40 +647,40 @@ export function SoulConfigView({
               </div>
 
               {securityPosture?.callerAuthorized && (
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F19] p-3.5 space-y-2.5">
+                <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#111114] p-3.5 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                       <KeyRound className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
                       Owner SHA-256 Hash-Chained Audit Ledger
                     </div>
-                    <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-300">
+                    <span className="text-xs font-mono text-emerald-700 dark:text-emerald-300">
                       Chain {securityPosture.auditChainValid ? 'Intact' : 'Broken'} · {securityPosture.auditEntryCount} entries
                     </span>
                   </div>
                   {securityPosture.auditHeadHash && (
-                    <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 break-all">
+                    <div className="text-xs font-mono text-zinc-500 dark:text-zinc-400 break-all">
                       Head SHA-256: {securityPosture.auditHeadHash}
                     </div>
                   )}
-                  <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                  <div className="text-xs text-zinc-600 dark:text-zinc-400">
                     Master Key Mode:{' '}
-                    <strong className="text-slate-900 dark:text-slate-100">
+                    <strong className="text-zinc-900 dark:text-zinc-100">
                       {securityPosture.customMasterKeyConfigured
                         ? 'Persistent VAULT_MASTER_KEY configured'
                         : 'Ephemeral 256-bit CSPRNG process key (set VAULT_MASTER_KEY in Vercel for persistent signing across deploys)'}
                     </strong>
                   </div>
                   {securityPosture.recentAuditEvents.length > 0 && (
-                    <div className="max-h-36 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800 pt-1">
+                    <div className="max-h-36 overflow-y-auto divide-y divide-zinc-200 dark:divide-zinc-800 border-t border-zinc-200 dark:border-zinc-800 pt-1">
                       {securityPosture.recentAuditEvents.slice(0, 6).map((evt) => (
                         <div
                           key={`${evt.seq}_${evt.hash}`}
-                          className="py-1.5 flex items-center justify-between gap-2 text-[11px] font-mono"
+                          className="py-1.5 flex items-center justify-between gap-2 text-xs font-mono"
                         >
-                          <span className="truncate text-slate-700 dark:text-slate-300">
+                          <span className="truncate text-zinc-700 dark:text-zinc-300">
                             #{evt.seq} [{evt.outcome.toUpperCase()}] {evt.event} ({evt.route})
                           </span>
-                          <span className="text-slate-400 shrink-0">{evt.hash.slice(0, 10)}</span>
+                          <span className="text-zinc-400 shrink-0">{evt.hash.slice(0, 10)}</span>
                         </div>
                       ))}
                     </div>
@@ -693,14 +693,14 @@ export function SoulConfigView({
           </div>
 
           <div className="lg:col-span-4 space-y-6">
-            <section className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3.5">
+            <section className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3.5">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
                   Spend Cap & Hard Stop
                 </h2>
                 {budget && (
-                  <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                  <span className="text-xs font-mono tabular-nums text-zinc-600 dark:text-zinc-300">
                     ₹{budget.spentInr.toFixed(2)} / ₹{budget.maxInr.toLocaleString('en-IN')}
                   </span>
                 )}
@@ -708,7 +708,7 @@ export function SoulConfigView({
 
               {budget && (
                 <div className="space-y-1.5">
-                  <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div className="h-2 w-full rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
                     <div
                       className={`h-full transition-all ${
                         budget.locked ? 'bg-red-600' : 'bg-[#1D4ED8] dark:bg-[#3B82F6]'
@@ -721,7 +721,7 @@ export function SoulConfigView({
                       }}
                     />
                   </div>
-                  <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  <div className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                     {budget.totalPromptTokens.toLocaleString('en-IN')} in ·{' '}
                     {(budget.totalOutputTokens + budget.totalThoughtTokens).toLocaleString('en-IN')} out/think ·{' '}
                     {budget.requestCount} calls
@@ -750,7 +750,7 @@ export function SoulConfigView({
               <div>
                 <label
                   htmlFor="budget-max-inr"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
                 >
                   Hard Spend Limit (INR)
                 </label>
@@ -762,16 +762,16 @@ export function SoulConfigView({
                   step={100}
                   value={budgetLimitInput}
                   onChange={(e) => setBudgetLimitInput(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                 />
               </div>
 
               <label className="flex items-start justify-between gap-3 cursor-pointer">
                 <div>
-                  <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
+                  <div className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
                     Strict Hard-Stop at Limit
                   </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                  <div className="text-xs text-zinc-500 dark:text-zinc-400">
                     Block every agent, vision, mini, and decision call once limit is reached.
                   </div>
                 </div>
@@ -803,28 +803,28 @@ export function SoulConfigView({
                   type="button"
                   disabled={budgetBusy}
                   onClick={handleResetBudget}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                   Reset
                 </button>
               </div>
 
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
                 Uses conservative Pro pricing (₹87/USD) so Kova stops early rather than overspending. Keep Google Cloud Billing disabled or capped in your Google Cloud Console as an account-level safeguard.
               </p>
             </section>
 
-            <section className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+            <section className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
                   <Cpu className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                   Local LLMs &amp; Model Engine
                 </h2>
               </div>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
                 Active engine:{' '}
-                <strong className="font-mono text-slate-900 dark:text-slate-100">
+                <strong className="font-mono text-zinc-900 dark:text-zinc-100">
                   {formatActiveModelBadge(llmConfig)}
                 </strong>
                 . Connect Ollama, LM Studio, vLLM, llama.cpp, Jan, or any OpenAI-compatible server directly from your device.
@@ -832,19 +832,19 @@ export function SoulConfigView({
               <button
                 type="button"
                 onClick={onOpenModelHub}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors cursor-pointer"
               >
                 <Cpu className="w-3.5 h-3.5" aria-hidden="true" />
                 Configure Local LLMs &amp; Models
               </button>
             </section>
 
-            <section className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+            <section className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
                 <Laptop className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
                 Windows Desktop App
               </h2>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
                 Install Kova as a standalone Windows 10/11 desktop app or download the 1-click launcher with Ollama CORS configured.
               </p>
               <button
@@ -857,18 +857,18 @@ export function SoulConfigView({
               </button>
             </section>
 
-            <section className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <section className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                 Portable Repository Export
               </h2>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
                 Download your agent’s complete memory vault, skills registry, automations, and identity for version control.
               </p>
               <div className="flex flex-col gap-2 pt-1">
                 <button
                   type="button"
                   onClick={onExportWorkspaceJson}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
                   Download kova-workspace.json
@@ -876,7 +876,7 @@ export function SoulConfigView({
                 <button
                   type="button"
                   onClick={handleDownloadSoulMd}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer"
                 >
                   <FileCode2 className="w-3.5 h-3.5" aria-hidden="true" />
                   Download SOUL.md

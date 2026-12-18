@@ -212,17 +212,17 @@ export function SecretsHubPanel() {
   return (
     <section
       aria-label="Server Secrets and Any-API Hub"
-      className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5"
+      className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <KeyRound className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
               Connected APIs &amp; Any-API Proxy Hub
             </h2>
           </div>
-          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
+          <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed max-w-2xl">
             API credentials are managed securely on the server and never exposed in the browser.
             Use any active integration (Google, OpenAI, Anthropic, OpenRouter, Groq, Hugging Face, GitHub, Slack, Notion, Stripe,
             or any custom HTTPS API) directly from Kova’s agent tools, Terminal (<code className="font-mono">secrets</code> /{' '}
@@ -235,7 +235,7 @@ export function SecretsHubPanel() {
             type="button"
             onClick={() => void fetchSecretsStatus()}
             disabled={loadingStatus}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loadingStatus ? 'animate-spin' : ''}`} aria-hidden="true" />
             Refresh ({configuredCount} active)
@@ -260,28 +260,28 @@ export function SecretsHubPanel() {
             className={`rounded-lg border p-3 space-y-1 transition-colors ${
               secret.configured
                 ? 'border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/40 dark:bg-emerald-950/20'
-                : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-[#0B0F19]'
+                : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-[#111114]'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+              <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                 {secret.label}
               </span>
               <span
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold rounded shrink-0 ${
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-xs font-semibold rounded shrink-0 ${
                   secret.configured
                     ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                    : 'bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400'
                 }`}
               >
                 {secret.configured && <CheckCircle2 className="w-2.5 h-2.5" aria-hidden="true" />}
                 {secret.configured ? 'Configured' : 'Not Set'}
               </span>
             </div>
-            <div className="text-[11px] font-mono text-[#1D4ED8] dark:text-[#60A5FA] truncate">
+            <div className="text-xs font-mono text-[#1D4ED8] dark:text-[#60A5FA] truncate">
               {secret.envVar}
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-snug">
               {secret.docsHint}
             </p>
           </div>
@@ -289,7 +289,7 @@ export function SecretsHubPanel() {
       </div>
 
       {/* Safeguard Callout */}
-      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F19] px-3.5 py-2.5 flex items-start gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+      <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#111114] px-3.5 py-2.5 flex items-start gap-2 text-xs text-zinc-600 dark:text-zinc-300">
         <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
         <span>
           <strong>Zero-Trust Server Credentials:</strong>{' '}
@@ -300,11 +300,11 @@ export function SecretsHubPanel() {
       </div>
 
       {/* Universal Any-API Server Proxy Workbench */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2 border-t border-slate-100 dark:border-slate-800">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2 border-t border-zinc-100 dark:border-zinc-800">
         <form onSubmit={handleRunProxy} className="lg:col-span-7 space-y-3">
           <div className="flex items-center gap-2">
             <Globe className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               Any-API Server Proxy Workbench
             </h3>
           </div>
@@ -313,7 +313,7 @@ export function SecretsHubPanel() {
             <div className="sm:col-span-5">
               <label
                 htmlFor="proxy-secret-var"
-                className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1"
+                className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
               >
                 Server Secret Env Var
               </label>
@@ -321,7 +321,7 @@ export function SecretsHubPanel() {
                 id="proxy-secret-var"
                 value={selectedEnvVar}
                 onChange={(e) => handleSelectEnvVar(e.target.value)}
-                className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
               >
                 <option value="NONE">None (Public HTTPS)</option>
                 {secrets.map((s) => (
@@ -335,7 +335,7 @@ export function SecretsHubPanel() {
             <div className="sm:col-span-3">
               <label
                 htmlFor="proxy-method"
-                className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1"
+                className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
               >
                 Method
               </label>
@@ -343,7 +343,7 @@ export function SecretsHubPanel() {
                 id="proxy-method"
                 value={method}
                 onChange={(e) => setMethod(e.target.value as typeof method)}
-                className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
               >
                 <option value="GET">GET</option>
                 <option value="POST">POST</option>
@@ -356,7 +356,7 @@ export function SecretsHubPanel() {
             <div className="sm:col-span-4">
               <label
                 htmlFor="proxy-auth-mode"
-                className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1"
+                className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
               >
                 Auth Placement
               </label>
@@ -364,7 +364,7 @@ export function SecretsHubPanel() {
                 id="proxy-auth-mode"
                 value={authMode}
                 onChange={(e) => setAuthMode(e.target.value as typeof authMode)}
-                className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
               >
                 <option value="auto">Auto (Provider default)</option>
                 <option value="bearer">Authorization: Bearer</option>
@@ -381,7 +381,7 @@ export function SecretsHubPanel() {
             <div>
               <label
                 htmlFor="proxy-custom-header"
-                className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1"
+                className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
               >
                 Custom Header Name
               </label>
@@ -391,7 +391,7 @@ export function SecretsHubPanel() {
                 value={customHeaderName}
                 onChange={(e) => setCustomHeaderName(e.target.value)}
                 placeholder="X-Custom-Auth"
-                className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
               />
             </div>
           )}
@@ -399,7 +399,7 @@ export function SecretsHubPanel() {
           <div>
             <label
               htmlFor="proxy-endpoint-url"
-              className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1"
+              className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
             >
               Target API Endpoint URL (https:// web address)
             </label>
@@ -409,9 +409,9 @@ export function SecretsHubPanel() {
               value={endpointUrl}
               onChange={(e) => setEndpointUrl(e.target.value)}
               placeholder="https://openrouter.ai/api/v1/models"
-              className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+              className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
             />
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
               Auto-fills when you pick a provider above. For OpenRouter, OpenAI, Anthropic, or Groq chat without typing a URL, use the right-hand LLM Runner.
             </p>
           </div>
@@ -420,7 +420,7 @@ export function SecretsHubPanel() {
             <div>
               <label
                 htmlFor="proxy-json-body"
-                className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1"
+                className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
               >
                 JSON Request Body (optional)
               </label>
@@ -430,7 +430,7 @@ export function SecretsHubPanel() {
                 value={bodyText}
                 onChange={(e) => setBodyText(e.target.value)}
                 placeholder='{"query": "latest AI engineering papers"}'
-                className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-[#0B0F19] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
               />
             </div>
           )}
@@ -454,8 +454,8 @@ export function SecretsHubPanel() {
           )}
 
           {proxyResult && (
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-900 text-slate-100 p-3 space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-300">
+            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-900 text-zinc-100 p-3 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-zinc-300">
                 <span>
                   HTTP {proxyResult.statusCode} · {proxyResult.durationMs}ms
                   {proxyResult.secretEnvVarUsed ? ` · Secret: ${proxyResult.secretEnvVarUsed}` : ''}
@@ -464,7 +464,7 @@ export function SecretsHubPanel() {
                   <span className="text-emerald-400">Echoed secret masked</span>
                 )}
               </div>
-              <pre className="text-[11px] font-mono whitespace-pre-wrap break-all max-h-52 overflow-y-auto text-slate-100">
+              <pre className="text-xs font-mono whitespace-pre-wrap break-all max-h-52 overflow-y-auto text-zinc-100">
                 {proxyResult.bodyText.slice(0, 3000)}
               </pre>
             </div>
@@ -474,22 +474,22 @@ export function SecretsHubPanel() {
         {/* External Cloud LLM Multi-Provider Runner */}
         <form
           onSubmit={handleRunExternalLlm}
-          className="lg:col-span-5 space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F19] p-4"
+          className="lg:col-span-5 space-y-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#111114] p-4"
         >
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               External Cloud LLM Secret Runner
             </h3>
           </div>
-          <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+          <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
             No Endpoint URL needed — pick OpenRouter, OpenAI, Anthropic, or Groq and send a prompt directly whenever that connection is active.
           </p>
 
           <div>
             <label
               htmlFor="ext-llm-secret"
-              className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1"
+              className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
             >
               Provider Secret
             </label>
@@ -497,7 +497,7 @@ export function SecretsHubPanel() {
               id="ext-llm-secret"
               value={llmSecretVar}
               onChange={(e) => setLlmSecretVar(e.target.value)}
-              className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-[#111827] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+              className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-[#18181B] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
             >
               {externalLlmSecrets.map((s) => (
                 <option key={s.envVar} value={s.envVar}>
@@ -510,7 +510,7 @@ export function SecretsHubPanel() {
           <div>
             <label
               htmlFor="ext-llm-model"
-              className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1"
+              className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
             >
               Model Override (optional)
             </label>
@@ -520,14 +520,14 @@ export function SecretsHubPanel() {
               value={llmModel}
               onChange={(e) => setLlmModel(e.target.value)}
               placeholder="e.g. gpt-4o-mini, claude-sonnet-4-20250514"
-              className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-[#111827] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+              className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-[#18181B] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
             />
           </div>
 
           <div>
             <label
               htmlFor="ext-llm-prompt"
-              className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1"
+              className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
             >
               Prompt
             </label>
@@ -537,14 +537,14 @@ export function SecretsHubPanel() {
               value={llmPrompt}
               onChange={(e) => setLlmPrompt(e.target.value)}
               placeholder="Ask the external provider using its server-side secret..."
-              className="w-full px-2.5 py-2 text-xs bg-white dark:bg-[#111827] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+              className="w-full px-2.5 py-2 text-xs bg-white dark:bg-[#18181B] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
             />
           </div>
 
           <button
             type="submit"
             disabled={llmBusy || !llmPrompt.trim()}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-[#1D4ED8] hover:bg-slate-800 dark:hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-zinc-900 dark:bg-[#1D4ED8] hover:bg-zinc-800 dark:hover:bg-[#1E40AF] disabled:opacity-50 rounded-lg cursor-pointer"
           >
             {llmBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />}
             Run via External API Secret
@@ -560,7 +560,7 @@ export function SecretsHubPanel() {
           )}
 
           {llmOutput && (
-            <pre className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-3 text-xs whitespace-pre-wrap break-words max-h-48 overflow-y-auto text-slate-800 dark:text-slate-200">
+            <pre className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-3 text-xs whitespace-pre-wrap break-words max-h-48 overflow-y-auto text-zinc-800 dark:text-zinc-200">
               {llmOutput}
             </pre>
           )}

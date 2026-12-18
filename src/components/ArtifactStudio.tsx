@@ -78,7 +78,7 @@ export function ArtifactStudio({
           <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
             {activeArtifact.title}
           </h2>
-          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 capitalize">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 capitalize">
             {activeArtifact.kind}
           </p>
         </div>
@@ -89,7 +89,7 @@ export function ArtifactStudio({
               type="button"
               onClick={onToggleWide}
               aria-label={isWide ? 'Use compact width' : 'Expand Artifact Studio width'}
-              className="hidden xl:inline-flex px-2 py-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/[0.06] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden xl:inline-flex px-2 py-1 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/[0.06] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {isWide ? 'Compact' : 'Wide'}
             </button>

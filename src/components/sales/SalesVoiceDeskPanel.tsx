@@ -1792,19 +1792,19 @@ export function SalesVoiceDeskPanel({
   return (
     <div className="max-w-5xl space-y-5">
       {/* Header Summary Strip */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 sm:p-5 space-y-4">
+      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div className="space-y-1">
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
               Autonomous Voice Call Desk
             </h2>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
+            <p className="text-xs text-zinc-600 dark:text-zinc-400">
               {lead
                 ? `Calling desk ready for ${lead.companyName} (${lead.industry}) · Pine-style live voice calls, IVR keypad, human handoff, real-time transcription & global translation.`
                 : 'Run autonomous live sales calls, real-time call transcription, live translation, recording analysis, and AI voicemail drops.'}
             </p>
           </div>
-          <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums shrink-0">
+          <div className="flex items-center gap-3 text-xs text-zinc-500 dark:text-zinc-400 font-mono tabular-nums shrink-0">
             <span>{deskStats.totalCalls} calls</span>
             <span aria-hidden="true">·</span>
             <span>{deskStats.totalMinutes}m logged</span>
@@ -1816,11 +1816,11 @@ export function SalesVoiceDeskPanel({
         </div>
 
         {/* Mode Segmented Control */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-slate-100 dark:border-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-zinc-100 dark:border-zinc-800">
           <div
             role="tablist"
             aria-label="Live Voice Engine Mode"
-            className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg"
+            className="inline-flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800/80 rounded-lg"
           >
             {(
               [
@@ -1853,8 +1853,8 @@ export function SalesVoiceDeskPanel({
                   onClick={() => setMode(item.id)}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
                     active
-                      ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      ? 'bg-white dark:bg-[#18181B] text-zinc-900 dark:text-zinc-100 shadow-xs'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1864,7 +1864,7 @@ export function SalesVoiceDeskPanel({
             })}
           </div>
 
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono flex flex-wrap items-center gap-x-2 gap-y-1">
+          <div className="text-xs text-zinc-500 dark:text-zinc-400 font-mono flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>
               {gatewayStatus?.websocketSupported === false
                 ? 'Engine: Serverless Voice (HTTPS)'
@@ -1899,14 +1899,14 @@ export function SalesVoiceDeskPanel({
 
       {/* $0 Free Shareable WebRTC & Live AI Call Link Bar */}
       <audio ref={hostRemoteAudioRef} autoPlay playsInline className="hidden" />
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3">
+      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-0.5 min-w-0">
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+            <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
               <Link2 className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" aria-hidden="true" />
               Free Shareable WebRTC &amp; AI Call Link ($0/min)
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
+            <p className="text-xs text-zinc-600 dark:text-zinc-400">
               Send prospects a browser call link with zero phone carrier cost — they can speak immediately to your AI Executive or join a direct P2P WebRTC audio call with you.
             </p>
           </div>
@@ -1926,20 +1926,20 @@ export function SalesVoiceDeskPanel({
         </div>
 
         {activeRoom && (
-          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F19] px-3 py-2">
+          <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#111114] px-3 py-2">
               <div className="min-w-0 flex-1">
-                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
                   Shareable Prospect Call URL (valid 24h)
                 </div>
-                <div className="text-xs font-mono text-slate-900 dark:text-slate-100 break-all">
+                <div className="text-xs font-mono text-zinc-900 dark:text-zinc-100 break-all">
                   {activeRoom.shareUrl}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => handleCopy('room_link', activeRoom.shareUrl)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-[#18181B] border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {copiedKey === 'room_link' ? (
                   <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
@@ -1980,7 +1980,7 @@ export function SalesVoiceDeskPanel({
                 href={`/call/${activeRoom.roomId}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap"
               >
                 Open Prospect View
                 <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -1992,7 +1992,7 @@ export function SalesVoiceDeskPanel({
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer ${
                   hostWebRtcState !== 'idle'
                     ? 'bg-red-600 hover:bg-red-700 text-white'
-                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    : 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white'
                 }`}
               >
                 {hostWebRtcState === 'connected' ? (
@@ -2011,7 +2011,7 @@ export function SalesVoiceDeskPanel({
                 <button
                   type="button"
                   onClick={handleToggleHostMute}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap cursor-pointer"
                 >
                   {hostWebRtcMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
                   {hostWebRtcMuted ? 'Unmute' : 'Mute'}
@@ -2036,7 +2036,7 @@ export function SalesVoiceDeskPanel({
           <button
             type="button"
             onClick={() => setVoiceNotice(null)}
-            className="text-[11px] font-medium underline shrink-0 cursor-pointer"
+            className="text-xs font-medium underline shrink-0 cursor-pointer"
           >
             Dismiss
           </button>
@@ -2068,18 +2068,18 @@ export function SalesVoiceDeskPanel({
       {/* Main 2-Column Live Call Console */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {/* Left Column: Mission, Dialer, Voice, Live Controls & DTMF */}
-        <div className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 sm:p-5 space-y-4">
+        <div className="lg:col-span-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 sm:p-5 space-y-4">
           {/* Phone Number / Dialer Bar */}
           <div className="space-y-1.5">
             <label
               htmlFor="sales-voice-phone"
-              className="flex items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300"
+              className="flex items-center justify-between gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300"
             >
               <span className="whitespace-nowrap">Prospect Phone (Optional)</span>
               {phoneValidation?.ok && (
                 <a
                   href={`tel:${phoneValidation.normalized}`}
-                  className="text-[11px] font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline whitespace-nowrap"
+                  className="text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline whitespace-nowrap"
                 >
                   Open Phone App
                 </a>
@@ -2097,7 +2097,7 @@ export function SalesVoiceDeskPanel({
                   }
                 }}
                 placeholder="+1 415 555 0199"
-                className="flex-1 min-w-0 px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                className="flex-1 min-w-0 px-3 py-2 text-xs font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
               />
               <button
                 type="button"
@@ -2108,7 +2108,7 @@ export function SalesVoiceDeskPanel({
                     ? `Place outbound carrier call via ${(gatewayStatus.activeCarrier || 'low-cost PSTN').toUpperCase()}`
                     : 'Add Telnyx (~$0.003/min), Plivo (~$0.005/min), or Twilio keys in Settings → Secrets'
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {dialingPstn ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -2121,7 +2121,7 @@ export function SalesVoiceDeskPanel({
             <div className="flex items-center justify-between gap-2 pt-0.5">
               <label
                 htmlFor="sales-voice-carrier"
-                className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap"
+                className="text-xs text-zinc-500 dark:text-zinc-400 whitespace-nowrap"
               >
                 Low-Cost Carrier
               </label>
@@ -2131,7 +2131,7 @@ export function SalesVoiceDeskPanel({
                 onChange={(e) =>
                   setPstnCarrier(e.target.value as 'auto' | 'telnyx' | 'plivo' | 'twilio')
                 }
-                className="px-2 py-1 text-[11px] rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-700 dark:text-slate-200 focus:outline-none focus:border-[#1D4ED8]"
+                className="px-2 py-1 text-xs rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-700 dark:text-zinc-200 focus:outline-none focus:border-[#1D4ED8]"
               >
                 <option value="auto">Auto (Lowest Cost First)</option>
                 <option value="telnyx">
@@ -2146,7 +2146,7 @@ export function SalesVoiceDeskPanel({
               </select>
             </div>
             {pstnResult && (
-              <p className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
+              <p className="text-xs font-mono text-emerald-700 dark:text-emerald-400">
                 {(pstnResult.provider || 'CARRIER').toUpperCase()} {pstnResult.callSid} · {pstnResult.status} · {pstnResult.to}
               </p>
             )}
@@ -2158,7 +2158,7 @@ export function SalesVoiceDeskPanel({
               <div className="space-y-1.5">
                 <label
                   htmlFor="sales-voice-mission"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
                 >
                   Autonomous Call Mission
                 </label>
@@ -2167,7 +2167,7 @@ export function SalesVoiceDeskPanel({
                   value={missionId}
                   disabled={callState === 'live'}
                   onChange={(e) => setMissionId(e.target.value as SalesVoiceMissionId)}
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8] disabled:opacity-60"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8] disabled:opacity-60"
                 >
                   {VOICE_CALL_MISSIONS.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -2175,7 +2175,7 @@ export function SalesVoiceDeskPanel({
                     </option>
                   ))}
                 </select>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
                   {activeMission.summary}
                 </p>
               </div>
@@ -2183,7 +2183,7 @@ export function SalesVoiceDeskPanel({
               <div className="space-y-1.5">
                 <label
                   htmlFor="sales-voice-objective"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
                 >
                   Custom Objective / Talking Points
                 </label>
@@ -2193,14 +2193,14 @@ export function SalesVoiceDeskPanel({
                   value={customObjective}
                   onChange={(e) => setCustomObjective(e.target.value)}
                   placeholder={activeMission.defaultObjective}
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8] resize-none"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8] resize-none"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label
                   htmlFor="sales-voice-floor"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
                 >
                   Negotiation Guardrail / Pricing Floor
                 </label>
@@ -2210,16 +2210,16 @@ export function SalesVoiceDeskPanel({
                   value={negotiationFloor}
                   onChange={(e) => setNegotiationFloor(e.target.value)}
                   placeholder="e.g. Max 10% discount only for annual prepay; never waive onboarding."
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                 />
               </div>
             </>
           )}
 
           {mode === 'transcribe_live' && (
-            <div className="space-y-2 py-1 text-xs text-slate-600 dark:text-slate-400">
+            <div className="space-y-2 py-1 text-xs text-zinc-600 dark:text-zinc-400">
               <p className="leading-relaxed">
-                Streams your microphone directly to <span className="font-mono text-slate-900 dark:text-slate-100">gemini-3.5-transcribe-live</span> with automatic language detection and word-by-word interim captions.
+                Streams your microphone directly to <span className="font-mono text-zinc-900 dark:text-zinc-100">gemini-3.5-transcribe-live</span> with automatic language detection and word-by-word interim captions.
               </p>
               <p className="leading-relaxed">
                 Ideal when you are speaking on a phone, Zoom, or Meet call on speaker and want real-time transcription plus instant AI coaching suggestions.
@@ -2232,7 +2232,7 @@ export function SalesVoiceDeskPanel({
               <div className="space-y-1.5">
                 <label
                   htmlFor="sales-voice-target-lang"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
                 >
                   Target Spoken Language
                 </label>
@@ -2241,7 +2241,7 @@ export function SalesVoiceDeskPanel({
                   value={targetLanguageCode}
                   disabled={callState === 'live'}
                   onChange={(e) => setTargetLanguageCode(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                 >
                   {TRANSLATE_TARGET_LANGUAGES.map((lang) => (
                     <option key={lang.code} value={lang.code}>
@@ -2250,13 +2250,13 @@ export function SalesVoiceDeskPanel({
                   ))}
                 </select>
               </div>
-              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={mirrorVoice}
                   disabled={callState === 'live'}
                   onChange={(e) => setMirrorVoice(e.target.checked)}
-                  className="rounded border-slate-300 dark:border-slate-600"
+                  className="rounded border-zinc-300 dark:border-zinc-600"
                 />
                 Mirror speaker&apos;s natural voice (instead of preset voice)
               </label>
@@ -2269,12 +2269,12 @@ export function SalesVoiceDeskPanel({
               <div className="flex items-center justify-between">
                 <label
                   htmlFor="sales-voice-persona"
-                  className="text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="text-xs font-medium text-zinc-700 dark:text-zinc-300"
                 >
                   Agent Voice ({voices.length} available)
                 </label>
                 {loadingVoices && (
-                  <span className="text-[11px] text-slate-500">Loading voices…</span>
+                  <span className="text-xs text-zinc-500">Loading voices…</span>
                 )}
               </div>
               <input
@@ -2283,14 +2283,14 @@ export function SalesVoiceDeskPanel({
                 value={voiceSearch}
                 onChange={(e) => setVoiceSearch(e.target.value)}
                 placeholder="Filter voices by name, gender, or accent…"
-                className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
               />
               <select
                 id="sales-voice-persona"
                 value={voiceName}
                 disabled={callState === 'live'}
                 onChange={(e) => setVoiceName(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8] disabled:opacity-60"
+                className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8] disabled:opacity-60"
               >
                 {filteredVoices.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -2304,7 +2304,7 @@ export function SalesVoiceDeskPanel({
           )}
 
           {/* Primary Live Call Action & Active Controls */}
-          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-3">
+          <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 space-y-3">
             <div className="flex items-center gap-2">
               {callState === 'live' || callState === 'connecting' ? (
                 <button
@@ -2340,7 +2340,7 @@ export function SalesVoiceDeskPanel({
                 type="button"
                 aria-expanded={showKeypad}
                 onClick={() => setShowKeypad((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Grid3X3 className="w-3.5 h-3.5" aria-hidden="true" />
                 Keypad
@@ -2350,10 +2350,10 @@ export function SalesVoiceDeskPanel({
             {/* Active In-Call Controls (Mute, Hold Queue, 3-Way Human Takeover) */}
             {callState === 'live' && (
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400">
+                <div className="flex items-center justify-between text-xs text-zinc-600 dark:text-zinc-400">
                   <div className="flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
-                    <span className="font-medium text-slate-900 dark:text-slate-100">
+                    <span className="font-medium text-zinc-900 dark:text-zinc-100">
                       {humanTakeover
                         ? 'Human Takeover'
                         : isOnHold
@@ -2381,7 +2381,7 @@ export function SalesVoiceDeskPanel({
                     className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-60 ${
                       isRecordingTurn
                         ? 'bg-red-600 hover:bg-red-700 text-white'
-                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                        : 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white'
                     }`}
                   >
                     {sendingHttpTurn ? (
@@ -2402,7 +2402,7 @@ export function SalesVoiceDeskPanel({
                     )}
                   </button>
                 ) : (
-                  <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div className="h-1.5 w-full rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
                     <div
                       className="h-full bg-[#1D4ED8] dark:bg-[#60A5FA] transition-[width] duration-75"
                       style={{ width: `${Math.max(4, micLevel)}%` }}
@@ -2417,7 +2417,7 @@ export function SalesVoiceDeskPanel({
                     className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium rounded-lg border cursor-pointer whitespace-nowrap ${
                       isMuted
                         ? 'bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800 text-red-700 dark:text-red-300'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        : 'border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                     }`}
                   >
                     {isMuted ? (
@@ -2436,7 +2436,7 @@ export function SalesVoiceDeskPanel({
                         className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium rounded-lg border cursor-pointer whitespace-nowrap ${
                           isOnHold
                             ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300'
-                            : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                            : 'border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                         }`}
                       >
                         {isOnHold ? (
@@ -2453,7 +2453,7 @@ export function SalesVoiceDeskPanel({
                         className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium rounded-lg border cursor-pointer whitespace-nowrap ${
                           humanTakeover
                             ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-                            : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                            : 'border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                         }`}
                       >
                         <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
@@ -2467,11 +2467,11 @@ export function SalesVoiceDeskPanel({
 
             {/* DTMF IVR Keypad */}
             {showKeypad && (
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 space-y-2">
+                <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
                   <span>IVR / Extension DTMF Keypad</span>
                   {dtmfHistory.length > 0 && (
-                    <span className="font-mono text-slate-900 dark:text-slate-100">
+                    <span className="font-mono text-zinc-900 dark:text-zinc-100">
                       Sent: {dtmfHistory.join(' ')}
                     </span>
                   )}
@@ -2482,7 +2482,7 @@ export function SalesVoiceDeskPanel({
                       key={digit}
                       type="button"
                       onClick={() => handleSendDtmf(digit)}
-                      className="py-2 text-sm font-mono font-semibold text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-[#0B0F19] hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
+                      className="py-2 text-sm font-mono font-semibold text-zinc-900 dark:text-zinc-100 bg-zinc-50 dark:bg-[#111114] hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg cursor-pointer"
                     >
                       {digit}
                     </button>
@@ -2496,14 +2496,14 @@ export function SalesVoiceDeskPanel({
         {/* Right Column: Live Transcript, Whisper Override, Live Coach & Post-Call Deal Intelligence */}
         <div className="lg:col-span-7 flex flex-col gap-4 min-h-0">
           {/* Live Transcript & Supervisor Whisper Panel */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex flex-col flex-1 min-h-0">
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] flex flex-col flex-1 min-h-0">
+            <div className="px-4 py-3 border-b border-zinc-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs whitespace-nowrap">
-                <Headphones className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                <Headphones className="w-3.5 h-3.5 text-zinc-500" aria-hidden="true" />
+                <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                   Live Transcript
                 </span>
-                <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                <span className="font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                   ({transcript.length})
                 </span>
               </div>
@@ -2513,7 +2513,7 @@ export function SalesVoiceDeskPanel({
                   type="button"
                   disabled={loadingCoach}
                   onClick={() => void handleRequestLiveCoach()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-md whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50 rounded-md whitespace-nowrap cursor-pointer"
                 >
                   {loadingCoach ? (
                     <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
@@ -2544,11 +2544,11 @@ export function SalesVoiceDeskPanel({
               className="p-4 flex-1 min-h-[260px] max-h-[420px] overflow-y-auto space-y-2.5 text-xs"
             >
               {transcript.length === 0 && !interimText ? (
-                <div className="h-[200px] flex flex-col items-center justify-center text-center text-slate-500 dark:text-slate-400 space-y-1.5 px-4">
-                  <p className="font-medium text-slate-700 dark:text-slate-300">
+                <div className="h-[200px] flex flex-col items-center justify-center text-center text-zinc-500 dark:text-zinc-400 space-y-1.5 px-4">
+                  <p className="font-medium text-zinc-700 dark:text-zinc-300">
                     No active call transcript yet
                   </p>
-                  <p className="max-w-md text-[11px] leading-relaxed">
+                  <p className="max-w-md text-xs leading-relaxed">
                     Click <strong className="font-semibold">Start Live Voice Call</strong> to talk directly with the autonomous sales agent, switch to <strong className="font-semibold">Live Transcribe</strong> during a real phone call, or upload a call recording below.
                   </p>
                 </div>
@@ -2559,11 +2559,11 @@ export function SalesVoiceDeskPanel({
                       key={entry.id}
                       className={`flex flex-col gap-0.5 ${
                         entry.speaker === 'system'
-                          ? 'text-[11px] text-slate-500 dark:text-slate-400 py-1 border-y border-slate-100 dark:border-slate-800/80'
+                          ? 'text-xs text-zinc-500 dark:text-zinc-400 py-1 border-y border-zinc-100 dark:border-zinc-800/80'
                           : ''
                       }`}
                     >
-                      <div className="flex items-center gap-2 text-[11px]">
+                      <div className="flex items-center gap-2 text-xs">
                         <span
                           className={`font-semibold ${
                             entry.speaker === 'agent'
@@ -2572,7 +2572,7 @@ export function SalesVoiceDeskPanel({
                                 ? 'text-emerald-700 dark:text-emerald-400'
                                 : entry.speaker === 'system'
                                   ? 'text-amber-700 dark:text-amber-400'
-                                  : 'text-slate-900 dark:text-slate-100'
+                                  : 'text-zinc-900 dark:text-zinc-100'
                           }`}
                         >
                           {entry.speaker === 'agent'
@@ -2583,7 +2583,7 @@ export function SalesVoiceDeskPanel({
                                 ? 'Call Event'
                                 : lead?.contactName || 'Prospect'}
                         </span>
-                        <span className="font-mono tabular-nums text-slate-400">
+                        <span className="font-mono tabular-nums text-zinc-400">
                           {new Date(entry.timestamp).toLocaleTimeString([], {
                             hour: '2-digit',
                             minute: '2-digit',
@@ -2591,13 +2591,13 @@ export function SalesVoiceDeskPanel({
                           })}
                         </span>
                       </div>
-                      <p className="text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-wrap">
+                      <p className="text-zinc-800 dark:text-zinc-200 leading-relaxed whitespace-pre-wrap">
                         {entry.text}
                       </p>
                     </div>
                   ))}
                   {interimText && (
-                    <div className="text-xs italic text-slate-500 dark:text-slate-400">
+                    <div className="text-xs italic text-zinc-500 dark:text-zinc-400">
                       Transcribing: {interimText}…
                     </div>
                   )}
@@ -2608,7 +2608,7 @@ export function SalesVoiceDeskPanel({
 
             {/* Mid-Call Whisper Override & Simulated Prospect Turn Bar */}
             {mode === 'agent_call' && (
-              <div className="p-3 border-t border-slate-100 dark:border-slate-800 space-y-2 bg-slate-50/60 dark:bg-[#0B0F19]/50 rounded-b-xl">
+              <div className="p-3 border-t border-zinc-100 dark:border-zinc-800 space-y-2 bg-zinc-50/60 dark:bg-[#111114]/50 rounded-b-xl">
                 <form onSubmit={handleSendWhisper} className="flex gap-2">
                   <input
                     type="text"
@@ -2616,12 +2616,12 @@ export function SalesVoiceDeskPanel({
                     value={whisperInput}
                     onChange={(e) => setWhisperInput(e.target.value)}
                     placeholder="Whisper mid-call instruction to agent (e.g. Offer 15% off for annual prepay)…"
-                    className="flex-1 min-w-0 px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                    className="flex-1 min-w-0 px-3 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#18181B] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                   />
                   <button
                     type="submit"
                     disabled={!whisperInput.trim()}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-50 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Send className="w-3 h-3" aria-hidden="true" />
                     Whisper
@@ -2636,7 +2636,7 @@ export function SalesVoiceDeskPanel({
                       value={textTurnInput}
                       onChange={(e) => setTextTurnInput(e.target.value)}
                       placeholder="Type a prospect response (useful if testing without a microphone)…"
-                      className="flex-1 min-w-0 px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                      className="flex-1 min-w-0 px-3 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#18181B] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                     />
                     <button
                       type="submit"
@@ -2653,15 +2653,15 @@ export function SalesVoiceDeskPanel({
 
           {/* Live Coach Suggestion Output */}
           {liveCoach && (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-2.5 text-xs">
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 space-y-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                   Live Sales Coach · {liveCoach.detectedSignal}
                 </span>
                 <button
                   type="button"
                   onClick={() => setLiveCoach(null)}
-                  className="text-[11px] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                  className="text-xs text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
                 >
                   Clear
                 </button>
@@ -2670,21 +2670,21 @@ export function SalesVoiceDeskPanel({
                 {liveCoach.suggestedLines.map((line, i) => (
                   <div
                     key={i}
-                    className="flex items-start justify-between gap-2 py-1.5 border-t border-slate-100 dark:border-slate-800"
+                    className="flex items-start justify-between gap-2 py-1.5 border-t border-zinc-100 dark:border-zinc-800"
                   >
-                    <p className="text-slate-800 dark:text-slate-200 leading-relaxed">&ldquo;{line}&rdquo;</p>
+                    <p className="text-zinc-800 dark:text-zinc-200 leading-relaxed">&ldquo;{line}&rdquo;</p>
                     <button
                       type="button"
                       onClick={() => handleCopy(`coach_${i}`, line)}
-                      className="text-[11px] font-medium text-[#1D4ED8] dark:text-[#60A5FA] shrink-0 cursor-pointer"
+                      className="text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] shrink-0 cursor-pointer"
                     >
                       {copiedKey === `coach_${i}` ? 'Copied' : 'Copy'}
                     </button>
                   </div>
                 ))}
               </div>
-              <p className="text-[11px] text-slate-600 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800">
-                <strong className="font-semibold text-slate-800 dark:text-slate-200">Next Question:</strong>{' '}
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 pt-1 border-t border-zinc-100 dark:border-zinc-800">
+                <strong className="font-semibold text-zinc-800 dark:text-zinc-200">Next Question:</strong>{' '}
                 {liveCoach.nextQuestion}
               </p>
             </div>
@@ -2692,13 +2692,13 @@ export function SalesVoiceDeskPanel({
 
           {/* Post-Call Intelligence & Follow-Up Email Card */}
           {postAnalysis && (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 sm:p-5 space-y-3 text-xs">
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] p-4 sm:p-5 space-y-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="space-y-0.5">
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                     Post-Call Deal Intelligence
                   </h3>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-2">
+                  <div className="text-xs text-zinc-500 dark:text-zinc-400 flex items-center gap-2">
                     <span className="font-semibold text-emerald-700 dark:text-emerald-400">
                       {outcomeLabel(postAnalysis.outcome)}
                     </span>
@@ -2713,7 +2713,7 @@ export function SalesVoiceDeskPanel({
                     <button
                       type="button"
                       onClick={() => onApplyStage(lead.id, postAnalysis.recommendedStage)}
-                      className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap cursor-pointer"
+                      className="px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap cursor-pointer"
                     >
                       Move to {postAnalysis.recommendedStage}
                     </button>
@@ -2736,14 +2736,14 @@ export function SalesVoiceDeskPanel({
                 </div>
               </div>
 
-              <p className="text-slate-700 dark:text-slate-300 leading-relaxed">{postAnalysis.summary}</p>
+              <p className="text-zinc-700 dark:text-zinc-300 leading-relaxed">{postAnalysis.summary}</p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-zinc-100 dark:border-zinc-800">
                 <div>
-                  <div className="font-semibold text-slate-900 dark:text-slate-100 mb-1">
+                  <div className="font-semibold text-zinc-900 dark:text-zinc-100 mb-1">
                     Key Takeaways
                   </div>
-                  <ul className="space-y-1 text-slate-600 dark:text-slate-400 list-disc pl-4">
+                  <ul className="space-y-1 text-zinc-600 dark:text-zinc-400 list-disc pl-4">
                     {postAnalysis.keyTakeaways.length > 0 ? (
                       postAnalysis.keyTakeaways.map((item, i) => <li key={i}>{item}</li>)
                     ) : (
@@ -2752,10 +2752,10 @@ export function SalesVoiceDeskPanel({
                   </ul>
                 </div>
                 <div>
-                  <div className="font-semibold text-slate-900 dark:text-slate-100 mb-1">
+                  <div className="font-semibold text-zinc-900 dark:text-zinc-100 mb-1">
                     Action Items &amp; Objections
                   </div>
-                  <ul className="space-y-1 text-slate-600 dark:text-slate-400 list-disc pl-4">
+                  <ul className="space-y-1 text-zinc-600 dark:text-zinc-400 list-disc pl-4">
                     {postAnalysis.actionItems.map((item, i) => (
                       <li key={`act_${i}`}>{item}</li>
                     ))}
@@ -2773,12 +2773,12 @@ export function SalesVoiceDeskPanel({
       </div>
 
       {/* Lower Audio Studio: Recording Transcription, Voicemail Drop & Call History */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] overflow-hidden">
-        <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] overflow-hidden">
+        <div className="px-4 py-2.5 border-b border-zinc-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
           <div
             role="tablist"
             aria-label="Voice Studio tools"
-            className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg"
+            className="inline-flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800/80 rounded-lg"
           >
             {(
               [
@@ -2797,8 +2797,8 @@ export function SalesVoiceDeskPanel({
                   onClick={() => setStudioTab(tab.id)}
                   className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      ? 'bg-white dark:bg-[#18181B] text-zinc-900 dark:text-zinc-100 shadow-xs'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
                   }`}
                 >
                   {tab.label}
@@ -2813,10 +2813,10 @@ export function SalesVoiceDeskPanel({
             <div className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-0.5">
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                     Upload Call Recording or Paste Transcript
                   </h3>
-                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400">
                     Uses <span className="font-mono">gemini-3.5-transcribe</span> to transcribe .mp3, .wav, .webm, or .m4a recordings and automatically extract objections, stage updates, and a follow-up email.
                   </p>
                 </div>
@@ -2849,7 +2849,7 @@ export function SalesVoiceDeskPanel({
               </div>
 
               {uploadedFileName && (
-                <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                <div className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
                   <FileAudio className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Latest file: {uploadedFileName}</span>
                 </div>
@@ -2858,7 +2858,7 @@ export function SalesVoiceDeskPanel({
               <div className="space-y-2">
                 <label
                   htmlFor="sales-voice-paste-transcript"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
                 >
                   Call Transcript (auto-filled after upload, or paste any call notes)
                 </label>
@@ -2868,14 +2868,14 @@ export function SalesVoiceDeskPanel({
                   value={pastedTranscript}
                   onChange={(e) => setPastedTranscript(e.target.value)}
                   placeholder="Prospect: We're spending too much time manually qualifying leads across regions. Can your team integrate with our existing CRM by next month?..."
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                 />
                 <div className="flex items-center justify-end gap-2">
                   <button
                     type="button"
                     disabled={analyzingCall || !pastedTranscript.trim()}
                     onClick={() => void handleAnalyzeTranscript(pastedTranscript)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50 rounded-lg cursor-pointer"
                   >
                     {analyzingCall ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -2893,21 +2893,21 @@ export function SalesVoiceDeskPanel({
             <div className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-0.5">
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                     Executive Voicemail Drop &amp; Dual-Speaker Call Rehearsal
                   </h3>
-                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400">
                     Synthesize a ready-to-drop WAV voicemail (<span className="font-mono">gemini-3.8-flash-lite-tts</span>) or rehearse a realistic two-speaker prospect objection call (<span className="font-mono">gemini-3.8-flash-tts</span>).
                   </p>
                 </div>
-                <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg shrink-0">
+                <div className="inline-flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-800/80 rounded-lg shrink-0">
                   <button
                     type="button"
                     onClick={() => setVoicemailMode('voicemail')}
                     className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer ${
                       voicemailMode === 'voicemail'
-                        ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400'
+                        ? 'bg-white dark:bg-[#18181B] text-zinc-900 dark:text-zinc-100 shadow-xs'
+                        : 'text-zinc-600 dark:text-zinc-400'
                     }`}
                   >
                     Voicemail Drop
@@ -2917,8 +2917,8 @@ export function SalesVoiceDeskPanel({
                     onClick={() => setVoicemailMode('rehearsal')}
                     className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer ${
                       voicemailMode === 'rehearsal'
-                        ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400'
+                        ? 'bg-white dark:bg-[#18181B] text-zinc-900 dark:text-zinc-100 shadow-xs'
+                        : 'text-zinc-600 dark:text-zinc-400'
                     }`}
                   >
                     2-Speaker Rehearsal
@@ -2929,7 +2929,7 @@ export function SalesVoiceDeskPanel({
               <div className="space-y-2">
                 <label
                   htmlFor="sales-voicemail-script"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
                 >
                   {voicemailMode === 'voicemail'
                     ? '30-Second Voicemail Script'
@@ -2940,13 +2940,13 @@ export function SalesVoiceDeskPanel({
                   rows={4}
                   value={voicemailScript}
                   onChange={(e) => setVoicemailScript(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={() => handleCopy('vm_script', voicemailScript)}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
                   >
                     <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                     {copiedKey === 'vm_script' ? 'Script Copied' : 'Copy Script'}
@@ -2970,18 +2970,18 @@ export function SalesVoiceDeskPanel({
               </div>
 
               {generatedAudioUrl && (
-                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <audio controls src={generatedAudioUrl} className="w-full sm:max-w-md h-9" />
                   <div className="flex items-center gap-3 shrink-0 text-xs">
                     {generatedAudioModel && (
-                      <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">
                         {generatedAudioModel}
                       </span>
                     )}
                     <a
                       href={generatedAudioUrl}
                       download={`kova-${voicemailMode}-${new Date().toISOString().slice(0, 10)}.wav`}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap"
                     >
                       <Download className="w-3.5 h-3.5" aria-hidden="true" />
                       Download WAV
@@ -2995,11 +2995,11 @@ export function SalesVoiceDeskPanel({
           {studioTab === 'history' && (
             <div className="space-y-2">
               {visibleCallLogs.length === 0 ? (
-                <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 py-4 text-center">
                   No voice calls or transcribed recordings saved yet. Completed live calls and uploaded audio transcripts appear here automatically.
                 </p>
               ) : (
-                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
                   {visibleCallLogs.map((log) => {
                     const expanded = expandedLogId === log.id;
                     return (
@@ -3007,28 +3007,28 @@ export function SalesVoiceDeskPanel({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="space-y-0.5 min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                              <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                                 {VOICE_CALL_MISSIONS.find((m) => m.id === log.missionId)?.shortLabel ||
                                   log.mode}
                               </span>
-                              <span className="text-slate-400" aria-hidden="true">·</span>
-                              <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                              <span className="text-zinc-400" aria-hidden="true">·</span>
+                              <span className="font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                                 {formatCallDuration(log.durationSec)}
                               </span>
-                              <span className="text-slate-400" aria-hidden="true">·</span>
-                              <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                              <span className="text-zinc-400" aria-hidden="true">·</span>
+                              <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">
                                 {log.modelUsed}
                               </span>
                               {log.analysis && (
                                 <>
-                                  <span className="text-slate-400" aria-hidden="true">·</span>
+                                  <span className="text-zinc-400" aria-hidden="true">·</span>
                                   <span className="font-medium text-emerald-700 dark:text-emerald-400">
                                     {outcomeLabel(log.analysis.outcome)}
                                   </span>
                                 </>
                               )}
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            <div className="text-xs text-zinc-500 dark:text-zinc-400">
                               {new Date(log.startedAt).toLocaleString()}
                               {log.phoneNumber ? ` · ${log.phoneNumber}` : ''}
                               {log.dtmfSent?.length ? ` · DTMF: ${log.dtmfSent.join('')}` : ''}
@@ -3055,7 +3055,7 @@ export function SalesVoiceDeskPanel({
                             <button
                               type="button"
                               onClick={() => setExpandedLogId(expanded ? null : log.id)}
-                              className="text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
+                              className="text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
                             >
                               {expanded ? 'Hide Transcript' : 'View Transcript'}
                             </button>
@@ -3063,7 +3063,7 @@ export function SalesVoiceDeskPanel({
                         </div>
 
                         {expanded && (
-                          <pre className="p-3 rounded-lg bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 text-[11px] text-slate-700 dark:text-slate-300 whitespace-pre-wrap font-sans leading-relaxed max-h-56 overflow-y-auto">
+                          <pre className="p-3 rounded-lg bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap font-sans leading-relaxed max-h-56 overflow-y-auto">
                             {log.rawTranscriptText}
                           </pre>
                         )}

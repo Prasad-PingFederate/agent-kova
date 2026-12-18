@@ -372,8 +372,8 @@ function KovaAppShell() {
     { id: 'tasks', label: 'Google Workspace', icon: CheckSquare },
     { id: 'automations', label: 'Scheduled Tasks', icon: Clock },
     { id: 'memory', label: 'Memory Vault', icon: Brain },
-    { id: 'skills', label: 'Skills', icon: Wrench },
-    { id: 'soul', label: 'Soul & Config', icon: SlidersHorizontal },
+    { id: 'skills', label: 'Skills Registry', icon: Wrench },
+    { id: 'soul', label: 'Soul & Identity', icon: SlidersHorizontal },
   ];
 
   const moduleNavItems: Array<{
@@ -381,7 +381,7 @@ function KovaAppShell() {
     label: string;
     icon: typeof MessageSquare;
   }> = [
-    { id: 'minis', label: 'Sparks', icon: Sparkles },
+    { id: 'minis', label: 'Sparks Studio', icon: Sparkles },
     { id: 'monitor', label: 'Device Monitor', icon: Monitor },
     { id: 'creative', label: 'Creative Studio', icon: Palette },
     { id: 'decisions', label: 'Decision Model', icon: Scale },
@@ -408,9 +408,6 @@ function KovaAppShell() {
   const handlePrimaryHeaderAction = () => {
     switch (activeView) {
       case 'workspace':
-      case 'monitor':
-      case 'creative':
-      case 'decisions':
         createSession('New Autonomous Mission');
         setActiveArtifactId(null);
         setActiveView('workspace');
@@ -424,19 +421,11 @@ function KovaAppShell() {
       case 'ci_autopilot':
         setCiTriggerCount((n) => n + 1);
         break;
-      case 'terminal':
-        setTerminalClearTrigger((n) => n + 1);
-        break;
       case 'sales':
         setSalesCreateTrigger((n) => n + 1);
         break;
-      case 'minis':
-        setSparksCreateTrigger((n) => n + 1);
-        break;
       case 'tasks':
-        if (!googleAccessToken) {
-          void handleSignIn();
-        } else {
+        if (googleAccessToken) {
           setTasksCreateTrigger((n) => n + 1);
         }
         break;
@@ -455,18 +444,13 @@ function KovaAppShell() {
     }
   };
 
-  const primaryActionLabel: Record<ActiveView, string> = {
+  const primaryActionLabel: Partial<Record<ActiveView, string>> = {
     workspace: 'New Mission',
     workflows: 'New Workflow',
     code: 'New Project',
     ci_autopilot: 'Trigger CI Run',
-    terminal: 'Clear Terminal',
-    sales: 'Add Website Lead',
-    minis: 'New Spark',
-    monitor: 'New Mission',
-    creative: 'New Mission',
-    decisions: 'New Mission',
-    tasks: googleAccessToken ? 'Add Task' : 'Connect Google',
+    sales: 'Add Lead',
+    tasks: googleAccessToken ? 'Add Task' : undefined,
     automations: 'New Task',
     memory: 'Add Memory',
     skills: 'New Skill',
@@ -576,7 +560,7 @@ function KovaAppShell() {
             {/* Core Studios */}
             <div className="space-y-0.5">
               {!collapsed && (
-                <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                <div className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                   Studio
                 </div>
               )}
@@ -586,7 +570,7 @@ function KovaAppShell() {
             {/* Operations & Memory */}
             <div className="space-y-0.5">
               {!collapsed && (
-                <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                <div className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                   Agent
                 </div>
               )}
@@ -632,7 +616,7 @@ function KovaAppShell() {
           {!collapsed && (
             <div className="pt-2 border-t border-zinc-200/70 dark:border-zinc-800/70">
               <div className="flex items-center justify-between px-3 mb-1.5">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                   Recent
                 </span>
                 <button
@@ -693,7 +677,7 @@ function KovaAppShell() {
         <div className="p-2.5 border-t border-zinc-200/80 dark:border-zinc-800/80 space-y-2 shrink-0">
           {authDomainIssue ? (
             !collapsed && (
-              <div className="p-2 rounded-lg border border-amber-300 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 text-[11px] text-amber-900 dark:text-amber-200 space-y-1">
+              <div className="p-2 rounded-lg border border-amber-300 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 text-xs text-amber-900 dark:text-amber-200 space-y-1">
                 <div className="flex items-start justify-between gap-2">
                   <span className="font-semibold leading-snug">
                     Authorize <code className="font-mono">{authDomainIssue.hostname}</code>
@@ -733,7 +717,7 @@ function KovaAppShell() {
           ) : (
             syncNotice &&
             !collapsed && (
-              <div className="flex items-start justify-between gap-2 px-2 py-1 text-[11px] text-amber-700 dark:text-amber-300 leading-snug">
+              <div className="flex items-start justify-between gap-2 px-2 py-1 text-xs text-amber-700 dark:text-amber-300 leading-snug">
                 <span>{syncNotice}</span>
                 <button
                   type="button"
@@ -871,7 +855,7 @@ function KovaAppShell() {
               } rounded-lg`}
             >
               <div className="flex items-center gap-2 min-w-0">
-                <div className="w-6 h-6 rounded-full bg-zinc-900 dark:bg-zinc-700 text-white text-[11px] font-semibold flex items-center justify-center shrink-0">
+                <div className="w-6 h-6 rounded-full bg-zinc-900 dark:bg-zinc-700 text-white text-xs font-semibold flex items-center justify-center shrink-0">
                   {(user.displayName || user.email || 'K').charAt(0).toUpperCase()}
                 </div>
                 {!collapsed && (
@@ -879,7 +863,7 @@ function KovaAppShell() {
                     <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">
                       {user.displayName || user.email}
                     </div>
-                    <div className="flex items-center gap-1 text-[10px] text-zinc-500 dark:text-zinc-400">
+                    <div className="flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
                       <Cloud className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
                       <span>{cloudSynced ? 'Synced' : 'Syncing…'}</span>
                     </div>
@@ -907,6 +891,10 @@ function KovaAppShell() {
             >
               <Cloud className="w-4 h-4" aria-hidden="true" />
             </button>
+          ) : activeView === 'tasks' ? (
+            <div className="px-2 py-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+              Google account not connected
+            </div>
           ) : (
             <GoogleSignInButton
               compact
@@ -970,20 +958,20 @@ function KovaAppShell() {
               isLocalLlm={llmConfig.engine === 'local_llm'}
             />
 
-            <button
-              type="button"
-              onClick={handlePrimaryHeaderAction}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {activeView === 'soul' ? (
-                <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              ) : activeView === 'terminal' ? (
-                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-              ) : (
-                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              )}
-              {primaryActionLabel[activeView]}
-            </button>
+            {primaryActionLabel[activeView] && (
+              <button
+                type="button"
+                onClick={handlePrimaryHeaderAction}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {activeView === 'soul' ? (
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                {primaryActionLabel[activeView]}
+              </button>
+            )}
           </div>
         </header>
 

@@ -112,17 +112,17 @@ export function StandaloneRepositoriesPanel({
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
       {/* Left: Monitored Repositories List + Add Repo Form */}
       <div className="lg:col-span-4 space-y-4">
-        <section className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+        <section className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+            <h2 className="font-display text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               Monitored Repositories
             </h2>
-            <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+            <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
               {repos.length} total
             </span>
           </div>
 
-          <div className="divide-y divide-slate-100 dark:divide-slate-800/70">
+          <div className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
             {repos.map((item) => {
               const isSelected = item.id === activeRepo.id;
               return (
@@ -131,7 +131,7 @@ export function StandaloneRepositoriesPanel({
                   className={`flex items-center justify-between gap-2 px-4 py-3 transition-colors ${
                     isSelected
                       ? 'bg-[#1D4ED8]/8 dark:bg-[#3B82F6]/12'
-                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                      : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/50'
                   }`}
                 >
                   <button
@@ -139,10 +139,10 @@ export function StandaloneRepositoriesPanel({
                     onClick={() => onSelectRepo(item.id)}
                     className="flex-1 min-w-0 text-left cursor-pointer"
                   >
-                    <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    <div className="font-mono text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                       {item.repoSlug}
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
                       {item.defaultBranch} · {item.workflowFile} · {CI_ENGINE_META[item.engine].shortLabel}
                     </div>
                   </button>
@@ -151,7 +151,7 @@ export function StandaloneRepositoriesPanel({
                       type="button"
                       onClick={() => onDeleteRepo(item.id)}
                       aria-label={`Remove ${item.repoSlug}`}
-                      className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-md cursor-pointer shrink-0"
+                      className="p-1.5 text-zinc-400 hover:text-red-600 dark:hover:text-red-400 rounded-md cursor-pointer shrink-0"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -164,9 +164,9 @@ export function StandaloneRepositoriesPanel({
 
         <form
           onSubmit={handleAddSubmit}
-          className="p-4 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl space-y-3"
+          className="p-4 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl space-y-3"
         >
-          <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+          <h3 className="font-display text-sm font-semibold text-zinc-900 dark:text-zinc-100">
             Add Private or Public Repository
           </h3>
           {addError && (
@@ -175,7 +175,7 @@ export function StandaloneRepositoriesPanel({
             </p>
           )}
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Repository (owner/repo)
             </span>
             <input
@@ -183,12 +183,12 @@ export function StandaloneRepositoriesPanel({
               value={newSlug}
               onChange={(e) => setNewSlug(e.target.value)}
               placeholder="your-org/api-service"
-              className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs font-mono bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
             />
           </label>
           <div className="grid grid-cols-2 gap-2.5">
             <label className="block space-y-1">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 Workflow (.yml)
               </span>
               <input
@@ -196,11 +196,11 @@ export function StandaloneRepositoriesPanel({
                 value={newWorkflow}
                 onChange={(e) => setNewWorkflow(e.target.value)}
                 placeholder="ci.yml"
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                className="w-full px-3 py-2 text-xs font-mono bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
               />
             </label>
             <label className="block space-y-1">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 Branch
               </span>
               <input
@@ -208,13 +208,13 @@ export function StandaloneRepositoriesPanel({
                 value={newBranch}
                 onChange={(e) => setNewBranch(e.target.value)}
                 placeholder="main"
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                className="w-full px-3 py-2 text-xs font-mono bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
               />
             </label>
           </div>
           <button
             type="submit"
-            className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-[#1D4ED8] hover:bg-slate-800 dark:hover:bg-[#1E40AF] rounded-lg transition-colors cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-zinc-900 dark:bg-[#1D4ED8] hover:bg-zinc-800 dark:hover:bg-[#1E40AF] rounded-lg transition-colors cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             Add Repository
@@ -223,13 +223,13 @@ export function StandaloneRepositoriesPanel({
       </div>
 
       {/* Right: Selected Repository Full Settings */}
-      <section className="lg:col-span-8 p-5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+      <section className="lg:col-span-8 p-5 bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-200 dark:border-zinc-800">
           <div>
-            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <h2 className="font-display text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               Configuration — <span className="font-mono">{activeRepo.repoSlug}</span>
             </h2>
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400 mt-1">
               {readinessItems.map((item, idx) => (
                 <span key={item.label} className="inline-flex items-center gap-1">
                   {idx > 0 && <span aria-hidden="true">·</span>}
@@ -245,7 +245,7 @@ export function StandaloneRepositoriesPanel({
             <button
               type="button"
               onClick={onOpenModelHub}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Cpu className="w-3.5 h-3.5" aria-hidden="true" />
               Local Model Hub
@@ -254,7 +254,7 @@ export function StandaloneRepositoriesPanel({
               type="button"
               disabled={isTestingGitHub}
               onClick={onTestGitHub}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
               {isTestingGitHub ? 'Testing…' : 'Test GitHub'}
@@ -263,7 +263,7 @@ export function StandaloneRepositoriesPanel({
               type="button"
               disabled={isSyncing}
               onClick={onSyncRuns}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
               {isSyncing ? 'Syncing…' : 'Sync Runs'}
@@ -272,7 +272,7 @@ export function StandaloneRepositoriesPanel({
               type="button"
               disabled={isSaving}
               onClick={onSaveConfig}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-[#1D4ED8] hover:bg-slate-800 dark:hover:bg-[#1E40AF] rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-zinc-900 dark:bg-[#1D4ED8] hover:bg-zinc-800 dark:hover:bg-[#1E40AF] rounded-lg whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               <Save className="w-3.5 h-3.5" aria-hidden="true" />
               {isSaving ? 'Saving…' : 'Save Config'}
@@ -282,61 +282,61 @@ export function StandaloneRepositoriesPanel({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               GitHub Repository (owner/repo)
             </span>
             <input
               type="text"
               value={activeRepo.repoSlug}
               onChange={(e) => onChangeActiveRepo((p) => ({ ...p, repoSlug: e.target.value }))}
-              className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs font-mono bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
             />
           </label>
 
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Target Branch
             </span>
             <input
               type="text"
               value={activeRepo.defaultBranch}
               onChange={(e) => onChangeActiveRepo((p) => ({ ...p, defaultBranch: e.target.value }))}
-              className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs font-mono bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
             />
           </label>
 
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Workflow File (.yml)
             </span>
             <input
               type="text"
               value={activeRepo.workflowFile}
               onChange={(e) => onChangeActiveRepo((p) => ({ ...p, workflowFile: e.target.value }))}
-              className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs font-mono bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
             />
           </label>
 
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Workflow Display Name
             </span>
             <input
               type="text"
               value={activeRepo.workflowName}
               onChange={(e) => onChangeActiveRepo((p) => ({ ...p, workflowName: e.target.value }))}
-              className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
             />
           </label>
 
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               AI Repair Engine
             </span>
             <select
               value={activeRepo.engine}
               onChange={(e) => onEngineChange(e.target.value as CiRepairEngine)}
-              className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
             >
               {(Object.keys(CI_ENGINE_META) as CiRepairEngine[]).map((eng) => (
                 <option key={eng} value={eng}>
@@ -347,7 +347,7 @@ export function StandaloneRepositoriesPanel({
           </label>
 
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Model ID
             </span>
             <input
@@ -355,7 +355,7 @@ export function StandaloneRepositoriesPanel({
               list="standalone-ci-models"
               value={activeRepo.modelName}
               onChange={(e) => onChangeActiveRepo((p) => ({ ...p, modelName: e.target.value }))}
-              className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs font-mono bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
             />
             <datalist id="standalone-ci-models">
               {CI_ENGINE_META[activeRepo.engine].suggestedModels.map((m) => (
@@ -365,7 +365,7 @@ export function StandaloneRepositoriesPanel({
           </label>
 
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Delivery Safety Mode
             </span>
             <select
@@ -373,7 +373,7 @@ export function StandaloneRepositoriesPanel({
               onChange={(e) =>
                 onChangeActiveRepo((p) => ({ ...p, deliveryMode: e.target.value as CiDeliveryMode }))
               }
-              className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
             >
               <option value="draft_pr">Draft Pull Request (Safe)</option>
               <option value="branch_only">Push Fix Branch Only</option>
@@ -382,7 +382,7 @@ export function StandaloneRepositoriesPanel({
           </label>
 
           <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Status Update Email
             </span>
             <input
@@ -390,14 +390,14 @@ export function StandaloneRepositoriesPanel({
               value={activeRepo.notifyEmail}
               onChange={(e) => onChangeActiveRepo((p) => ({ ...p, notifyEmail: e.target.value }))}
               placeholder="you@company.com"
-              className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
             />
           </label>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 items-end">
           <label className="block space-y-1 md:col-span-2">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Optional Slack / Teams Alert Webhook (HTTPS)
             </span>
             <input
@@ -407,14 +407,14 @@ export function StandaloneRepositoriesPanel({
                 onChangeActiveRepo((p) => ({ ...p, slackWebhookUrl: e.target.value }))
               }
               placeholder="https://hooks.slack.com/services/..."
-              className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 text-xs font-mono bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
             />
           </label>
 
-          <div className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-700 rounded-lg text-xs">
-            <span className="text-slate-600 dark:text-slate-300 truncate">
+          <div className="flex items-center justify-between gap-2 px-3 py-2 bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-700 rounded-lg text-xs">
+            <span className="text-zinc-600 dark:text-zinc-300 truncate">
               Auto-route:{' '}
-              <strong className="text-slate-900 dark:text-slate-100">
+              <strong className="text-zinc-900 dark:text-zinc-100">
                 {recommendedEngineLabel}
               </strong>
             </span>
@@ -422,7 +422,7 @@ export function StandaloneRepositoriesPanel({
               className={`w-4 h-4 shrink-0 ${
                 hasRecommendedEngine
                   ? 'text-emerald-600 dark:text-emerald-400'
-                  : 'text-slate-400'
+                  : 'text-zinc-400'
               }`}
               aria-hidden="true"
             />

@@ -86,7 +86,7 @@ export const HarnessPanel: React.FC = () => {
         />
         <button
           type="submit"
-          className="rounded-lg bg-sky-600 px-3 py-1 text-xs font-medium text-white hover:bg-sky-500"
+          className="rounded-lg bg-[#1D4ED8] px-3 py-1 text-xs font-semibold text-white hover:bg-[#1E40AF] cursor-pointer"
         >
           Add MCP
         </button>
@@ -99,7 +99,7 @@ export const HarnessPanel: React.FC = () => {
           type="button"
           onClick={runEvals}
           disabled={runningEvals}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 py-1 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50 cursor-pointer"
         >
           <Play className="h-3.5 w-3.5" />
           {runningEvals ? 'Running...' : 'Run Evals'}

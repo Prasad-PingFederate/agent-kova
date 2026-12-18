@@ -323,6 +323,7 @@ export function CodeStudioView({
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
   const [expandedThoughts, setExpandedThoughts] = useState<Record<string, boolean>>({});
   const [paletteIndex, setPaletteIndex] = useState(0);
+  const [mobilePane, setMobilePane] = useState<'editor' | 'files' | 'agent'>('editor');
 
   const studioContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1638,7 +1639,7 @@ export function CodeStudioView({
               className={`group flex items-center justify-between gap-1 ${padClass} pr-1.5 py-1 rounded-md text-xs transition-colors ${
                 isDropTarget
                   ? 'bg-[#1D4ED8]/15 ring-1 ring-[#1D4ED8] text-[#1D4ED8] dark:text-[#93C5FD]'
-                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60'
+                  : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800/60'
               }`}
             >
               <button
@@ -1650,9 +1651,9 @@ export function CodeStudioView({
                 className="flex-1 min-w-0 flex items-center gap-1.5 text-left truncate cursor-pointer"
               >
                 {isCollapsed ? (
-                  <ChevronRight className="w-3 h-3 shrink-0 text-slate-400" aria-hidden="true" />
+                  <ChevronRight className="w-3 h-3 shrink-0 text-zinc-400" aria-hidden="true" />
                 ) : (
-                  <ChevronDown className="w-3 h-3 shrink-0 text-slate-400" aria-hidden="true" />
+                  <ChevronDown className="w-3 h-3 shrink-0 text-zinc-400" aria-hidden="true" />
                 )}
                 {isCollapsed ? (
                   <Folder className="w-3.5 h-3.5 shrink-0 text-amber-500 dark:text-amber-400" aria-hidden="true" />
@@ -1671,7 +1672,7 @@ export function CodeStudioView({
                 }}
                 aria-label={`New file inside ${node.path}`}
                 title={`New file in ${node.path}/`}
-                className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-0.5 text-slate-400 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] rounded cursor-pointer shrink-0"
+                className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-0.5 text-zinc-400 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] rounded cursor-pointer shrink-0"
               >
                 <Plus className="w-3 h-3" aria-hidden="true" />
               </button>
@@ -1705,7 +1706,7 @@ export function CodeStudioView({
           } ${
             isSelected
               ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] dark:bg-[#3B82F6]/15 dark:text-[#93C5FD] font-semibold'
-              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60'
+              : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800/60'
           }`}
         >
           <button
@@ -1713,6 +1714,7 @@ export function CodeStudioView({
             onClick={() => {
               setActiveFilePath(node.path);
               if (centerTab !== 'code') setCenterTab('code');
+              setMobilePane('editor');
             }}
             className="flex-1 min-w-0 flex items-center gap-1.5 text-left truncate cursor-pointer"
             title={`${node.path} (drag to move)`}
@@ -1724,7 +1726,7 @@ export function CodeStudioView({
             {diff && (
               <span
                 title={`${diff.status}: +${diff.additions} -${diff.deletions}`}
-                className="font-mono text-[10px] font-bold text-amber-600 dark:text-amber-400"
+                className="font-mono text-xs font-bold text-amber-600 dark:text-amber-400"
               >
                 {diff.status === 'added' ? 'A' : 'M'}
               </span>
@@ -1733,7 +1735,7 @@ export function CodeStudioView({
               type="button"
               onClick={() => handleDeleteFile(node.path)}
               aria-label={`Delete ${node.path}`}
-              className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-0.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded cursor-pointer"
+              className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-0.5 text-zinc-400 hover:text-red-600 dark:hover:text-red-400 rounded cursor-pointer"
             >
               <Trash2 className="w-3 h-3" aria-hidden="true" />
             </button>
@@ -1755,7 +1757,7 @@ export function CodeStudioView({
       onDragOver={handleStudioDragOver}
       onDragLeave={handleStudioDragLeave}
       onDrop={(e) => void handleStudioDrop(e)}
-      className={`relative flex flex-col lg:flex-row h-full min-h-0 bg-[#F8F9FA] dark:bg-[#0B0F19] ${
+      className={`relative flex flex-col lg:flex-row h-full min-h-0 bg-[#FAFAFA] dark:bg-[#111114] ${
         resizingHandle ? 'select-none cursor-col-resize' : ''
       }`}
     >
@@ -1766,24 +1768,59 @@ export function CodeStudioView({
           className="absolute inset-3 z-40 rounded-2xl border-2 border-dashed border-[#1D4ED8] bg-[#1D4ED8]/10 dark:bg-[#1D4ED8]/20 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2 pointer-events-none"
         >
           <FolderInput className="w-8 h-8 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
-          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
             Drop files or folder to import into {activeProject.name}
           </p>
-          <p className="text-xs text-slate-600 dark:text-slate-300">
+          <p className="text-xs text-zinc-600 dark:text-zinc-300">
             Nested directory structure preserved · node_modules, .git &amp; secrets skipped automatically
           </p>
         </div>
       )}
 
-      {/* Left Rail: Cursor / VS Code-Style Project & Folder Explorer */}
+      {/* Mobile Workbench Pane Switcher (keeps Code Editor, Explorer, and AI Agent full-height on phones) */}
+      <div
+        role="tablist"
+        aria-label="Code Studio workspace panes"
+        className="lg:hidden shrink-0 flex items-center gap-1 p-1.5 bg-white dark:bg-[#18181B] border-b border-zinc-200 dark:border-zinc-800"
+      >
+        {(
+          [
+            { id: 'editor', label: 'Code Editor' },
+            { id: 'files', label: `Files (${activeProject.files.length})` },
+            { id: 'agent', label: 'AI Agent' },
+          ] as const
+        ).map((pane) => {
+          const active = mobilePane === pane.id;
+          return (
+            <button
+              key={pane.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setMobilePane(pane.id)}
+              className={`flex-1 py-1.5 px-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                active
+                  ? 'bg-[#1D4ED8] text-white'
+                  : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+              }`}
+            >
+              {pane.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Left Rail: Project & Folder Explorer */}
       {!explorerCollapsed && (
         <aside
           aria-label="Project Explorer"
-          className="w-full lg:w-[var(--kova-explorer-w,236px)] shrink-0 border-b lg:border-b-0 border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex flex-col max-h-60 lg:max-h-none min-w-0"
+          className={`${
+            mobilePane === 'files' ? 'flex flex-1 min-h-0' : 'hidden'
+          } lg:flex lg:flex-none w-full lg:w-[var(--kova-explorer-w,236px)] shrink-0 lg:border-r border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] flex-col min-w-0`}
         >
-          <div className="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2">
+          <div className="p-3 border-b border-zinc-200 dark:border-zinc-800 space-y-2">
             <div className="flex items-center justify-between gap-1.5">
-              <label htmlFor="code-project-select" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <label htmlFor="code-project-select" className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
                 Workspace
               </label>
               <div className="flex items-center gap-0.5">
@@ -1792,7 +1829,7 @@ export function CodeStudioView({
                   onClick={() => setCreatingProject(true)}
                   aria-label="Create new coding project"
                   title="New Project or Open Folder"
-                  className="p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded cursor-pointer"
+                  className="p-1 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded cursor-pointer"
                 >
                   <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -1804,7 +1841,7 @@ export function CodeStudioView({
                   }}
                   aria-label="Pull or import repository from GitHub"
                   title="Pull / Import Repo from GitHub"
-                  className="p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded cursor-pointer"
+                  className="p-1 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded cursor-pointer"
                 >
                   <FolderGit2 className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -1813,7 +1850,7 @@ export function CodeStudioView({
                   onClick={() => folderInputRef.current?.click()}
                   aria-label="Import local folder"
                   title="Import Local Folder"
-                  className="p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded cursor-pointer"
+                  className="p-1 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded cursor-pointer"
                 >
                   <FolderInput className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -1822,7 +1859,7 @@ export function CodeStudioView({
                   onClick={() => fileInputRef.current?.click()}
                   aria-label="Import local files"
                   title="Import Local Files"
-                  className="p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded cursor-pointer"
+                  className="p-1 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -1831,7 +1868,7 @@ export function CodeStudioView({
                   onClick={handleDownloadProjectJson}
                   aria-label="Export project JSON"
                   title="Export Project JSON"
-                  className="p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded cursor-pointer"
+                  className="p-1 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -1862,7 +1899,7 @@ export function CodeStudioView({
                 setAgentError(null);
                 setImportNotice(null);
               }}
-              className="w-full px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+              className="w-full px-2.5 py-1.5 text-xs font-medium rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
             >
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -1901,7 +1938,7 @@ export function CodeStudioView({
             }`}
           >
             <div className="flex items-center justify-between px-1.5 mb-1.5">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 tabular-nums">
+              <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 tabular-nums">
                 Explorer · {activeProject.files.length}
                 {projectFolderCount > 0 ? ` · ${projectFolderCount} dir` : ''}
               </span>
@@ -1912,7 +1949,7 @@ export function CodeStudioView({
                   setFileError(null);
                 }}
                 aria-label="Add new file"
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline cursor-pointer"
               >
                 <FilePlus2 className="w-3 h-3" aria-hidden="true" />
                 New
@@ -1927,12 +1964,12 @@ export function CodeStudioView({
                   value={newFilePath}
                   onChange={(e) => setNewFilePath(e.target.value)}
                   placeholder="src/helper.ts"
-                  className="w-full px-2 py-1 text-xs font-mono rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                  className="w-full px-2 py-1 text-xs font-mono rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
                 />
                 <div className="flex items-center gap-1.5">
                   <button
                     type="submit"
-                    className="px-2 py-1 text-[11px] font-semibold text-white bg-[#1D4ED8] rounded cursor-pointer"
+                    className="px-2 py-1 text-xs font-semibold text-white bg-[#1D4ED8] rounded cursor-pointer"
                   >
                     Add File
                   </button>
@@ -1942,7 +1979,7 @@ export function CodeStudioView({
                       setAddingFile(false);
                       setFileError(null);
                     }}
-                    className="px-2 py-1 text-[11px] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                    className="px-2 py-1 text-xs text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -1951,13 +1988,13 @@ export function CodeStudioView({
             )}
 
             {fileError && (
-              <p role="alert" className="text-[11px] text-red-600 dark:text-red-400 px-1.5 mb-2">
+              <p role="alert" className="text-xs text-red-600 dark:text-red-400 px-1.5 mb-2">
                 {fileError}
               </p>
             )}
 
             {importNotice && (
-              <div className="flex items-center justify-between gap-1 text-[11px] text-emerald-700 dark:text-emerald-400 px-2 py-1 mb-2 rounded bg-emerald-50 dark:bg-emerald-950/40">
+              <div className="flex items-center justify-between gap-1 text-xs text-emerald-700 dark:text-emerald-400 px-2 py-1 mb-2 rounded bg-emerald-50 dark:bg-emerald-950/40">
                 <span className="truncate">{importNotice}</span>
                 <button
                   type="button"
@@ -1973,14 +2010,14 @@ export function CodeStudioView({
             <div className="space-y-0.5 flex-1">{renderTreeNodes(fileTree, 0)}</div>
 
             {/* Drag & Drop Dropzone Hint */}
-            <div className="mt-3 pt-2.5 border-t border-dashed border-slate-200 dark:border-slate-800 text-[11px] text-slate-400 dark:text-slate-500 px-1.5 leading-snug">
+            <div className="mt-3 pt-2.5 border-t border-dashed border-zinc-200 dark:border-zinc-800 text-xs text-zinc-400 dark:text-zinc-500 px-1.5 leading-snug">
               Drag files between folders, or drop local files &amp; folders here.
             </div>
 
-            {/* Checkpoints (Claude Code / Codex Rollback) */}
+            {/* Checkpoints (Snapshot Rollback) */}
             {activeProject.checkpoints.length > 0 && (
-              <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
-                <div className="px-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <div className="mt-3 pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-1.5">
+                <div className="px-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                   Checkpoints
                 </div>
                 {activeProject.checkpoints.slice(0, 4).map((cp) => (
@@ -1988,7 +2025,7 @@ export function CodeStudioView({
                     key={cp.id}
                     type="button"
                     onClick={() => handleRestoreCheckpoint(cp.id)}
-                    className="w-full flex items-center gap-1.5 px-2 py-1 text-left text-[11px] text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors cursor-pointer"
+                    className="w-full flex items-center gap-1.5 px-2 py-1 text-left text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-md transition-colors cursor-pointer"
                   >
                     <RotateCcw className="w-3 h-3 shrink-0" aria-hidden="true" />
                     <span className="truncate">{cp.label}</span>
@@ -2020,7 +2057,7 @@ export function CodeStudioView({
             className={`w-px h-full transition-colors ${
               resizingHandle === 'explorer'
                 ? 'bg-[#1D4ED8]'
-                : 'bg-slate-200 dark:bg-slate-800 group-hover:bg-[#1D4ED8]'
+                : 'bg-zinc-200 dark:bg-zinc-800 group-hover:bg-[#1D4ED8]'
             }`}
           />
           <span
@@ -2028,23 +2065,27 @@ export function CodeStudioView({
             className={`absolute top-1/2 -translate-y-1/2 w-1 h-8 rounded-full transition-colors ${
               resizingHandle === 'explorer'
                 ? 'bg-[#1D4ED8]'
-                : 'bg-slate-300 dark:bg-slate-700 group-hover:bg-[#1D4ED8]'
+                : 'bg-zinc-300 dark:bg-zinc-700 group-hover:bg-[#1D4ED8]'
             }`}
           />
         </div>
       )}
 
       {/* Center Stage: Code Editor | Diff Review | Live Preview | Tests | Defects */}
-      <section className="flex-1 min-w-0 min-h-0 flex flex-col border-b lg:border-b-0 border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0E1422]">
+      <section
+        className={`${
+          mobilePane === 'editor' ? 'flex flex-1 min-h-[360px]' : 'hidden'
+        } lg:flex flex-1 min-w-0 min-h-0 flex-col border-b lg:border-b-0 border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111114]`}
+      >
         {/* Stage Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#111827]">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#18181B]">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setExplorerCollapsed((c) => !c)}
               aria-label={explorerCollapsed ? 'Show project explorer' : 'Hide project explorer'}
               title={explorerCollapsed ? 'Show Explorer' : 'Hide Explorer'}
-              className="hidden lg:inline-flex p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-md cursor-pointer shrink-0"
+              className="hidden lg:inline-flex p-1.5 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 rounded-md cursor-pointer shrink-0"
             >
               {explorerCollapsed ? (
                 <PanelLeftOpen className="w-3.5 h-3.5" aria-hidden="true" />
@@ -2053,7 +2094,7 @@ export function CodeStudioView({
               )}
             </button>
 
-            <div role="tablist" aria-label="Code Studio views" className="inline-flex flex-wrap items-center gap-0.5 p-0.5 bg-slate-200/70 dark:bg-slate-800 rounded-lg max-w-full">
+            <div role="tablist" aria-label="Code Studio views" className="inline-flex flex-wrap items-center gap-0.5 p-0.5 bg-zinc-200/70 dark:bg-zinc-800 rounded-lg max-w-full">
               <button
                 type="button"
                 role="tab"
@@ -2061,8 +2102,8 @@ export function CodeStudioView({
                 onClick={() => setCenterTab('code')}
                 className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   centerTab === 'code'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
                 <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -2075,14 +2116,14 @@ export function CodeStudioView({
                 onClick={() => setCenterTab('diff')}
                 className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   centerTab === 'diff'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
                 <GitCompare className="w-3.5 h-3.5" aria-hidden="true" />
                 Diff
                 {projectDiffs.length > 0 && (
-                  <span className="font-mono text-[10px] font-bold text-[#1D4ED8] dark:text-[#60A5FA]">
+                  <span className="font-mono text-xs font-bold text-[#1D4ED8] dark:text-[#60A5FA]">
                     ({projectDiffs.length})
                   </span>
                 )}
@@ -2094,8 +2135,8 @@ export function CodeStudioView({
                 onClick={() => setCenterTab('preview')}
                 className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   centerTab === 'preview'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
                 <Eye className="w-3.5 h-3.5" aria-hidden="true" />
@@ -2108,8 +2149,8 @@ export function CodeStudioView({
                 onClick={() => setCenterTab('terminal')}
                 className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   centerTab === 'terminal'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
                 <Terminal className="w-3.5 h-3.5" aria-hidden="true" />
@@ -2122,15 +2163,15 @@ export function CodeStudioView({
                 onClick={() => setCenterTab('defects')}
                 className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   centerTab === 'defects'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
                 <Bug className="w-3.5 h-3.5" aria-hidden="true" />
                 Defects
                 {auditResult.defects.length > 0 && (
                   <span
-                    className={`font-mono text-[10px] font-bold tabular-nums ${
+                    className={`font-mono text-xs font-bold tabular-nums ${
                       auditResult.criticalCount > 0
                         ? 'text-red-600 dark:text-red-400'
                         : 'text-amber-600 dark:text-amber-400'
@@ -2143,14 +2184,14 @@ export function CodeStudioView({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
                 setGithubModalTab('push');
                 setGithubModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
               <GitBranch className="w-3.5 h-3.5" aria-hidden="true" />
               {activeProject.githubLink
@@ -2161,7 +2202,7 @@ export function CodeStudioView({
               type="button"
               onClick={() => void handleRunVerify()}
               disabled={isVerifying}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-60 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
               {isVerifying ? (
                 <>
@@ -2183,8 +2224,8 @@ export function CodeStudioView({
           {centerTab === 'code' && (
             activeFile ? (
               <div className="flex-1 min-h-0 flex flex-col">
-                <div className="flex items-center justify-between px-4 py-1.5 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 bg-white dark:bg-[#0D1321]">
-                  <span className="font-mono font-medium text-slate-800 dark:text-slate-200 truncate">
+                <div className="flex items-center justify-between px-4 py-1.5 border-b border-zinc-200 dark:border-zinc-800 text-xs text-zinc-500 dark:text-zinc-400 bg-white dark:bg-[#111114]">
+                  <span className="font-mono font-medium text-zinc-800 dark:text-zinc-200 truncate">
                     {activeFile.path}
                   </span>
                   <span className="font-mono tabular-nums shrink-0">
@@ -2192,11 +2233,11 @@ export function CodeStudioView({
                     {activeFile.language || inferLanguageFromPath(activeFile.path)}
                   </span>
                 </div>
-                <div className="flex-1 min-h-0 flex bg-[#0F172A] overflow-hidden">
+                <div className="flex-1 min-h-0 flex bg-[#111114] overflow-hidden">
                   <div
                     ref={lineGutterRef}
                     aria-hidden="true"
-                    className="w-11 shrink-0 py-4 pr-2.5 pl-2 text-right font-mono text-xs leading-relaxed text-slate-500 bg-[#0B1222] border-r border-slate-800/80 select-none overflow-hidden tabular-nums"
+                    className="w-11 shrink-0 py-4 pr-2.5 pl-2 text-right font-mono text-xs leading-relaxed text-zinc-500 bg-[#0B1222] border-r border-zinc-800/80 select-none overflow-hidden tabular-nums"
                   >
                     {activeFileLines.map((_, idx) => (
                       <div key={idx}>{idx + 1}</div>
@@ -2214,12 +2255,12 @@ export function CodeStudioView({
                     }}
                     spellCheck={false}
                     wrap="off"
-                    className="flex-1 w-full py-4 px-3.5 font-mono text-xs leading-relaxed bg-[#0F172A] text-slate-100 focus:outline-none resize-none whitespace-pre overflow-auto"
+                    className="flex-1 w-full py-4 px-3.5 font-mono text-xs leading-relaxed bg-[#111114] text-zinc-100 focus:outline-none resize-none whitespace-pre overflow-auto"
                   />
                 </div>
               </div>
             ) : (
-              <div className="flex-1 flex items-center justify-center text-sm text-slate-500">
+              <div className="flex-1 flex items-center justify-center text-sm text-zinc-500">
                 Select or create a file to start editing.
               </div>
             )
@@ -2227,12 +2268,12 @@ export function CodeStudioView({
 
           {centerTab === 'diff' && (
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-zinc-800">
                 <div>
-                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                     Unified Patch Review
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
                     Inspect every line modified by you or Kova Code Agent, then Accept or Revert.
                   </p>
                 </div>
@@ -2241,7 +2282,7 @@ export function CodeStudioView({
                     <button
                       type="button"
                       onClick={handleRevertAllDiffs}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 border border-zinc-300 dark:border-zinc-700 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                       Revert All
@@ -2259,18 +2300,18 @@ export function CodeStudioView({
               </div>
 
               {projectDiffs.length === 0 ? (
-                <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
+                <div className="py-12 text-center text-sm text-zinc-500 dark:text-zinc-400">
                   Working tree is clean — no uncommitted edits against baseline.
                 </div>
               ) : (
                 projectDiffs.map((diff) => (
                   <div
                     key={diff.path}
-                    className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden"
+                    className="rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-slate-50 dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-zinc-50 dark:bg-[#18181B] border-b border-zinc-200 dark:border-zinc-800 text-xs">
                       <div className="flex items-center gap-2 font-mono">
-                        <span className="font-semibold text-slate-900 dark:text-slate-100">
+                        <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                           {diff.path}
                         </span>
                         <span className="text-emerald-700 dark:text-emerald-400">
@@ -2284,21 +2325,21 @@ export function CodeStudioView({
                         <button
                           type="button"
                           onClick={() => handleRevertFileDiff(diff.path)}
-                          className="px-2 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
+                          className="px-2 py-1 text-xs font-medium text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 rounded hover:bg-white dark:hover:bg-zinc-800 cursor-pointer"
                         >
                           Revert
                         </button>
                         <button
                           type="button"
                           onClick={() => handleAcceptFileDiff(diff.path)}
-                          className="px-2 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 rounded hover:bg-emerald-100 cursor-pointer"
+                          className="px-2 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 rounded hover:bg-emerald-100 cursor-pointer"
                         >
                           Accept Patch
                         </button>
                       </div>
                     </div>
 
-                    <div className="overflow-x-auto bg-[#0F172A] text-slate-200 font-mono text-xs leading-5">
+                    <div className="overflow-x-auto bg-[#111114] text-zinc-200 font-mono text-xs leading-5">
                       {diff.lines.map((line, idx) => (
                         <div
                           key={`${diff.path}_${idx}`}
@@ -2307,7 +2348,7 @@ export function CodeStudioView({
                               ? 'bg-emerald-950/60 text-emerald-200'
                               : line.type === 'remove'
                                 ? 'bg-red-950/60 text-red-200'
-                                : 'text-slate-400'
+                                : 'text-zinc-400'
                           }`}
                         >
                           <span className="w-9 shrink-0 select-none text-right pr-2 opacity-50 tabular-nums">
@@ -2333,12 +2374,12 @@ export function CodeStudioView({
             <div className="flex-1 min-h-0 flex flex-col">
               {previewHtml ? (
                 <>
-                  <div className="flex items-center justify-between px-4 py-1.5 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 bg-white dark:bg-[#0D1321]">
+                  <div className="flex items-center justify-between px-4 py-1.5 border-b border-zinc-200 dark:border-zinc-800 text-xs text-zinc-500 dark:text-zinc-400 bg-white dark:bg-[#111114]">
                     <span>Sandboxed Live Preview (CSP-isolated · Local CSS/JS bundled)</span>
                     <button
                       type="button"
                       onClick={() => setPreviewNonce((n) => n + 1)}
-                      className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300 hover:text-[#1D4ED8] cursor-pointer"
+                      className="inline-flex items-center gap-1 text-zinc-700 dark:text-zinc-300 hover:text-[#1D4ED8] cursor-pointer"
                     >
                       <RefreshCw className="w-3 h-3" aria-hidden="true" />
                       Reload
@@ -2356,10 +2397,10 @@ export function CodeStudioView({
                 </>
               ) : (
                 <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-2">
-                  <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                  <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
                     No HTML entry file in this project
                   </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-md">
                     Switch to &ldquo;Orbital Transfer Lab&rdquo; or add an{' '}
                     <code className="font-mono">index.html</code> file (or ask Kova Code Agent to build a web UI) to render an interactive live preview.
                   </p>
@@ -2369,11 +2410,11 @@ export function CodeStudioView({
           )}
 
           {centerTab === 'terminal' && (
-            <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-[#0B1120] text-slate-100 font-mono text-xs">
+            <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-[#0B1120] text-zinc-100 font-mono text-xs">
               {!verifyResult ? (
-                <div className="py-12 text-center text-slate-400 space-y-2">
+                <div className="py-12 text-center text-zinc-400 space-y-2">
                   <p>Isolated esbuild + Node test sandbox ready (0 LLM tokens).</p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs text-zinc-500">
                     Click &ldquo;Run Tests &amp; Check&rdquo; above to validate TypeScript syntax and execute all *.test.ts suites.
                   </p>
                 </div>
@@ -2403,7 +2444,7 @@ export function CodeStudioView({
                           type="button"
                           disabled={isRunningAgent}
                           onClick={handleFixFailingTests}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap"
                         >
                           <Wrench className="w-3 h-3" aria-hidden="true" />
                           Auto-Fix Failing Checks
@@ -2414,13 +2455,13 @@ export function CodeStudioView({
 
                   {verifyResult.diagnostics.length > 0 && (
                     <div className="space-y-1.5">
-                      <div className="text-[11px] uppercase tracking-wider text-amber-400">
+                      <div className="text-xs uppercase tracking-wider text-amber-400">
                         Syntax &amp; Build Diagnostics
                       </div>
                       {verifyResult.diagnostics.map((d, i) => (
                         <div
                           key={`${d.path}_${d.line}_${i}`}
-                          className="p-2.5 rounded bg-slate-900 border border-slate-800 text-red-300"
+                          className="p-2.5 rounded bg-zinc-900 border border-zinc-800 text-red-300"
                         >
                           {d.path}:{d.line}:{d.column} — {d.message}
                         </div>
@@ -2430,10 +2471,10 @@ export function CodeStudioView({
 
                   {verifyResult.stdout && (
                     <div className="space-y-1">
-                      <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                      <div className="text-xs uppercase tracking-wider text-zinc-400">
                         STDOUT
                       </div>
-                      <pre className="p-3 rounded-lg bg-slate-950 border border-slate-800 whitespace-pre-wrap break-words leading-5 text-slate-200">
+                      <pre className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 whitespace-pre-wrap break-words leading-5 text-zinc-200">
                         {verifyResult.stdout}
                       </pre>
                     </div>
@@ -2441,10 +2482,10 @@ export function CodeStudioView({
 
                   {verifyResult.stderr && (
                     <div className="space-y-1">
-                      <div className="text-[11px] uppercase tracking-wider text-red-400">
+                      <div className="text-xs uppercase tracking-wider text-red-400">
                         STDERR
                       </div>
-                      <pre className="p-3 rounded-lg bg-slate-950 border border-red-900/50 whitespace-pre-wrap break-words leading-5 text-red-200">
+                      <pre className="p-3 rounded-lg bg-zinc-950 border border-red-900/50 whitespace-pre-wrap break-words leading-5 text-red-200">
                         {verifyResult.stderr}
                       </pre>
                     </div>
@@ -2457,12 +2498,12 @@ export function CodeStudioView({
           {centerTab === 'defects' && (
             <div className="flex-1 overflow-y-auto p-4 space-y-5">
               {/* Audit Summary Header */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-200 dark:border-zinc-800">
                 <div className="space-y-0.5">
-                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                     Defect Scanner &amp; Feature Map
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
                     <span className={auditResult.criticalCount > 0 ? 'font-semibold text-red-600 dark:text-red-400' : ''}>
                       {auditResult.criticalCount} critical
                     </span>
@@ -2483,7 +2524,7 @@ export function CodeStudioView({
                     type="button"
                     disabled={isAuditing}
                     onClick={() => void handleReAuditProject()}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 border border-zinc-300 dark:border-zinc-700 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                   >
                     <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
                     {isAuditing ? 'Auditing…' : 'Audit Defects'}
@@ -2504,7 +2545,7 @@ export function CodeStudioView({
 
               {/* Static & Reliability Findings */}
               <div className="space-y-2.5">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                   Detected Defects ({auditResult.defects.length})
                 </h3>
 
@@ -2514,12 +2555,12 @@ export function CodeStudioView({
                       <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                       Zero static defects or missing test suites detected
                     </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                    <p className="text-xs text-zinc-600 dark:text-zinc-400">
                       Run Tests above to verify runtime assertions in the isolated sandbox.
                     </p>
                   </div>
                 ) : (
-                  <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]">
+                  <div className="divide-y divide-zinc-200 dark:divide-zinc-800 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B]">
                     {auditResult.defects.map((defect) => {
                       const severityTone =
                         defect.severity === 'critical'
@@ -2532,12 +2573,12 @@ export function CodeStudioView({
                         <div key={defect.id} className="p-3.5 space-y-2">
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0 flex-1 space-y-0.5">
-                              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                              <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
                                 <span className={`font-semibold uppercase tracking-wide ${severityTone}`}>
                                   {defect.severity}
                                 </span>
                                 <span aria-hidden="true">·</span>
-                                <span className="font-mono text-slate-700 dark:text-slate-300">
+                                <span className="font-mono text-zinc-700 dark:text-zinc-300">
                                   {defect.path}:{defect.line}
                                 </span>
                                 <span aria-hidden="true">·</span>
@@ -2545,7 +2586,7 @@ export function CodeStudioView({
                                 <span aria-hidden="true">·</span>
                                 <span>{defect.category}</span>
                               </div>
-                              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                              <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                                 {defect.title}
                               </div>
                             </div>
@@ -2554,7 +2595,7 @@ export function CodeStudioView({
                               <button
                                 type="button"
                                 onClick={() => jumpToFileLine(defect.path, defect.line)}
-                                className="px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+                                className="px-2 py-1 text-xs font-medium text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                               >
                                 Open Line
                               </button>
@@ -2562,7 +2603,7 @@ export function CodeStudioView({
                                 type="button"
                                 disabled={isRunningAgent}
                                 onClick={() => handleFixDefect(defect)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded cursor-pointer whitespace-nowrap"
+                                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded cursor-pointer whitespace-nowrap"
                               >
                                 <Wrench className="w-3 h-3" aria-hidden="true" />
                                 Fix Defect
@@ -2570,18 +2611,18 @@ export function CodeStudioView({
                             </div>
                           </div>
 
-                          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                          <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
                             {defect.message}
                           </p>
 
                           {defect.snippet && (
-                            <pre className="px-2.5 py-1.5 rounded bg-[#0F172A] text-slate-200 font-mono text-[11px] overflow-x-auto">
+                            <pre className="px-2.5 py-1.5 rounded bg-[#111114] text-zinc-200 font-mono text-xs overflow-x-auto">
                               {defect.snippet}
                             </pre>
                           )}
 
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                            <span className="font-semibold text-slate-700 dark:text-slate-300">
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                            <span className="font-semibold text-zinc-700 dark:text-zinc-300">
                               Fix:{' '}
                             </span>
                             {defect.suggestion}
@@ -2595,11 +2636,11 @@ export function CodeStudioView({
 
               {/* Feature & Test Coverage Discovery */}
               <div className="space-y-2.5">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                   Features &amp; Test Coverage ({auditResult.features.length} files)
                 </h3>
 
-                <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]">
+                <div className="divide-y divide-zinc-200 dark:divide-zinc-800 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B]">
                   {auditResult.features.map((mod) => (
                     <div key={mod.path} className="p-3.5 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2607,15 +2648,15 @@ export function CodeStudioView({
                           <button
                             type="button"
                             onClick={() => jumpToFileLine(mod.path, 1)}
-                            className="font-mono font-semibold text-slate-900 dark:text-slate-100 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] cursor-pointer"
+                            className="font-mono font-semibold text-zinc-900 dark:text-zinc-100 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] cursor-pointer"
                           >
                             {mod.path}
                           </button>
-                          <span aria-hidden="true" className="text-slate-400">·</span>
-                          <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                          <span aria-hidden="true" className="text-zinc-400">·</span>
+                          <span className="font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
                             {mod.lineCount} lines
                           </span>
-                          <span aria-hidden="true" className="text-slate-400">·</span>
+                          <span aria-hidden="true" className="text-zinc-400">·</span>
                           {mod.isTestFile ? (
                             <span className="text-[#1D4ED8] dark:text-[#60A5FA] font-medium">
                               Test suite
@@ -2636,7 +2677,7 @@ export function CodeStudioView({
                             type="button"
                             disabled={isRunningAgent}
                             onClick={() => handleWriteModuleTests(mod)}
-                            className="px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] dark:text-[#60A5FA] border border-[#1D4ED8]/30 dark:border-[#60A5FA]/30 hover:bg-[#1D4ED8]/10 rounded cursor-pointer whitespace-nowrap"
+                            className="px-2.5 py-1 text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA] border border-[#1D4ED8]/30 dark:border-[#60A5FA]/30 hover:bg-[#1D4ED8]/10 rounded cursor-pointer whitespace-nowrap"
                           >
                             Write Tests
                           </button>
@@ -2650,7 +2691,7 @@ export function CodeStudioView({
                               key={`${mod.path}_${sym.line}_${sym.name}`}
                               type="button"
                               onClick={() => jumpToFileLine(mod.path, sym.line)}
-                              className="px-2 py-0.5 text-[11px] font-mono text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded cursor-pointer"
+                              className="px-2 py-0.5 text-xs font-mono text-zinc-700 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded cursor-pointer"
                               title={`Jump to line ${sym.line}`}
                             >
                               {sym.kind} {sym.name}:{sym.line}
@@ -2686,7 +2727,7 @@ export function CodeStudioView({
           className={`w-px h-full transition-colors ${
             resizingHandle === 'agent'
               ? 'bg-[#1D4ED8]'
-              : 'bg-slate-200 dark:bg-slate-800 group-hover:bg-[#1D4ED8]'
+              : 'bg-zinc-200 dark:bg-zinc-800 group-hover:bg-[#1D4ED8]'
           }`}
         />
         <span
@@ -2694,7 +2735,7 @@ export function CodeStudioView({
           className={`absolute top-1/2 -translate-y-1/2 w-1 h-8 rounded-full transition-colors ${
             resizingHandle === 'agent'
               ? 'bg-[#1D4ED8]'
-              : 'bg-slate-300 dark:bg-slate-700 group-hover:bg-[#1D4ED8]'
+              : 'bg-zinc-300 dark:bg-zinc-700 group-hover:bg-[#1D4ED8]'
           }`}
         />
       </div>
@@ -2702,30 +2743,32 @@ export function CodeStudioView({
       {/* Right Rail: Autonomous Coding Agent */}
       <aside
         aria-label="Kova Code Agent"
-        className="w-full lg:w-[var(--kova-agent-w,372px)] shrink-0 flex flex-col min-h-0 bg-white dark:bg-[#111827] min-w-0"
+        className={`${
+          mobilePane === 'agent' ? 'flex flex-1 min-h-0' : 'hidden'
+        } lg:flex lg:flex-none w-full lg:w-[var(--kova-agent-w,372px)] shrink-0 flex-col min-h-0 bg-white dark:bg-[#18181B] min-w-0`}
       >
-        <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 space-y-2">
+        <div className="px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <h2 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+              <h2 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                 Kova Code Agent
               </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
                 Slash commands · @mentions · /compact · Local LLMs
               </p>
             </div>
             <div
               role="group"
               aria-label="Coding agent mode"
-              className="inline-flex items-center p-0.5 bg-slate-200/70 dark:bg-slate-800 rounded-lg shrink-0"
+              className="inline-flex items-center p-0.5 bg-zinc-200/70 dark:bg-zinc-800 rounded-lg shrink-0"
             >
               <button
                 type="button"
                 onClick={() => setAgentMode('build')}
-                className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
+                className={`px-2 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                   agentMode === 'build'
-                    ? 'bg-white dark:bg-slate-900 text-[#1D4ED8] dark:text-[#60A5FA] shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
+                    ? 'bg-white dark:bg-zinc-900 text-[#1D4ED8] dark:text-[#60A5FA] shadow-xs'
+                    : 'text-zinc-600 dark:text-zinc-400'
                 }`}
               >
                 Build
@@ -2733,10 +2776,10 @@ export function CodeStudioView({
               <button
                 type="button"
                 onClick={() => setAgentMode('plan')}
-                className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
+                className={`px-2 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                   agentMode === 'plan'
-                    ? 'bg-white dark:bg-slate-900 text-[#1D4ED8] dark:text-[#60A5FA] shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
+                    ? 'bg-white dark:bg-zinc-900 text-[#1D4ED8] dark:text-[#60A5FA] shadow-xs'
+                    : 'text-zinc-600 dark:text-zinc-400'
                 }`}
               >
                 Plan
@@ -2750,14 +2793,14 @@ export function CodeStudioView({
               type="button"
               onClick={onOpenModelHub}
               aria-label="Switch model engine or configure local LLM"
-              className={`inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium rounded-md border transition-colors truncate cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium rounded-md border transition-colors truncate cursor-pointer ${
                 llmConfig.engine === 'local_llm'
                   ? localLlmStatus === 'offline' || localLlmStatus === 'no_models'
                     ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
                     : 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
                   : llmConfig.engine === 'openrouter'
                     ? 'border-violet-300 dark:border-violet-800 bg-violet-50 dark:bg-violet-950/40 text-violet-800 dark:text-violet-300'
-                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F19] text-slate-700 dark:text-slate-300 hover:border-[#1D4ED8]/50'
+                    : 'border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-[#111114] text-zinc-700 dark:text-zinc-300 hover:border-[#1D4ED8]/50'
               }`}
             >
               <Cpu className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -2772,10 +2815,10 @@ export function CodeStudioView({
             <div className="flex items-center gap-1.5 shrink-0">
               <span
                 title={`Context usage: ~${contextMetrics.totalTokens.toLocaleString()} / ${contextMetrics.contextLimit.toLocaleString()} tokens`}
-                className={`text-[10px] font-mono tabular-nums ${
+                className={`text-xs font-mono tabular-nums ${
                   contextMetrics.shouldCompact
                     ? 'text-amber-600 dark:text-amber-400 font-semibold'
-                    : 'text-slate-500 dark:text-slate-400'
+                    : 'text-zinc-500 dark:text-zinc-400'
                 }`}
               >
                 {(contextMetrics.totalTokens / 1000).toFixed(1)}k/{Math.round(contextMetrics.contextLimit / 1000)}k ({contextMetrics.percentUsed}%)
@@ -2785,10 +2828,10 @@ export function CodeStudioView({
                 disabled={isCompacting || isRunningAgent}
                 onClick={() => void handleCompactCodeThread()}
                 title="Run /compact to compress history into a lossless Working Memory Checkpoint"
-                className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded border transition-colors disabled:opacity-50 cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-2 py-0.5 text-xs font-semibold rounded border transition-colors disabled:opacity-50 cursor-pointer ${
                   contextMetrics.shouldCompact
                     ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
-                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#1D4ED8]/50 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA]'
+                    : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:border-[#1D4ED8]/50 hover:text-[#1D4ED8] dark:hover:text-[#60A5FA]'
                 }`}
               >
                 {isCompacting ? (
@@ -2806,7 +2849,7 @@ export function CodeStudioView({
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
           {activeProject.messages.length === 0 ? (
             <div className="space-y-3 py-2">
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
                 Ask Kova to inspect files, implement features, write unit tests, self-fix failures in the isolated sandbox, or build live HTML/CSS/JS apps.
               </p>
               <div className="space-y-2">
@@ -2815,7 +2858,7 @@ export function CodeStudioView({
                     key={qp}
                     type="button"
                     onClick={() => setAgentPrompt(qp)}
-                    className="w-full text-left p-3 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-[#1D4ED8]/50 dark:hover:border-[#3B82F6]/50 bg-slate-50/60 dark:bg-[#0B0F19] text-xs text-slate-700 dark:text-slate-300 leading-relaxed cursor-pointer transition-colors"
+                    className="w-full text-left p-3 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:border-[#1D4ED8]/50 dark:hover:border-[#3B82F6]/50 bg-zinc-50/60 dark:bg-[#111114] text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed cursor-pointer transition-colors"
                   >
                     {qp}
                   </button>
@@ -2842,8 +2885,8 @@ export function CodeStudioView({
                   key={msg.id}
                   className={
                     isUser
-                      ? 'ml-6 bg-slate-900 dark:bg-[#1E293B] text-white rounded-xl px-3.5 py-2.5 text-xs leading-relaxed'
-                      : 'bg-slate-50/70 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-3 space-y-2.5'
+                      ? 'ml-6 bg-zinc-900 dark:bg-[#27272A] text-white rounded-xl px-3.5 py-2.5 text-xs leading-relaxed'
+                      : 'bg-zinc-50/70 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-3 space-y-2.5'
                   }
                 >
                   {isUser ? (
@@ -2853,9 +2896,9 @@ export function CodeStudioView({
                     </div>
                   ) : (
                     <>
-                      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 pb-1.5 border-b border-slate-200/70 dark:border-slate-800">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 pb-1.5 border-b border-zinc-200/70 dark:border-zinc-800">
                         <div className="flex items-center gap-1.5 font-mono tabular-nums min-w-0">
-                          <span className="font-sans font-semibold text-slate-900 dark:text-slate-100">
+                          <span className="font-sans font-semibold text-zinc-900 dark:text-zinc-100">
                             {msg.compaction
                               ? 'Compacted Context'
                               : msg.mode === 'plan'
@@ -2883,7 +2926,7 @@ export function CodeStudioView({
                               onClick={() =>
                                 setExpandedThoughts((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))
                               }
-                              className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] cursor-pointer"
+                              className="inline-flex items-center gap-1 text-zinc-600 dark:text-zinc-300 hover:text-[#1D4ED8] cursor-pointer"
                             >
                               <Sparkles className="w-3 h-3" aria-hidden="true" />
                               <span>Reasoning</span>
@@ -2895,7 +2938,7 @@ export function CodeStudioView({
                               onClick={() =>
                                 setExpandedTraces((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))
                               }
-                              className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] cursor-pointer"
+                              className="inline-flex items-center gap-1 text-zinc-600 dark:text-zinc-300 hover:text-[#1D4ED8] cursor-pointer"
                             >
                               <span>{msg.toolTraces.length} steps</span>
                               {tracesOpen ? (
@@ -2909,22 +2952,22 @@ export function CodeStudioView({
                       </div>
 
                       {expandedThoughts[msg.id] && msg.thinkingTrace && (
-                        <div className="rounded-lg bg-slate-900 text-slate-300 border border-slate-700 px-3 py-2 text-[11px] font-mono whitespace-pre-wrap max-h-40 overflow-y-auto">
+                        <div className="rounded-lg bg-zinc-900 text-zinc-300 border border-zinc-700 px-3 py-2 text-xs font-mono whitespace-pre-wrap max-h-40 overflow-y-auto">
                           {msg.thinkingTrace}
                         </div>
                       )}
 
                       {tracesOpen && msg.toolTraces && (
-                        <div className="rounded-lg bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800 text-[11px]">
+                        <div className="rounded-lg bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 divide-y divide-zinc-200 dark:divide-zinc-800 text-xs">
                           {msg.toolTraces.map((step) => (
                             <div key={step.id} className="px-2.5 py-2">
                               <div className="flex items-center justify-between font-mono">
-                                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                <span className="font-semibold text-zinc-800 dark:text-zinc-200">
                                   {step.toolName}
                                 </span>
-                                <span className="text-slate-400">{step.durationMs}ms</span>
+                                <span className="text-zinc-400">{step.durationMs}ms</span>
                               </div>
-                              <div className="text-slate-600 dark:text-slate-300 mt-0.5">
+                              <div className="text-zinc-600 dark:text-zinc-300 mt-0.5">
                                 {step.label}
                               </div>
                             </div>
@@ -2938,12 +2981,12 @@ export function CodeStudioView({
 
                       {/* Inline Diff + Verification Shortcuts */}
                       {(msg.diffs && msg.diffs.length > 0) || msg.verifyResult ? (
-                        <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-slate-200/70 dark:border-slate-800 text-[11px]">
+                        <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-zinc-200/70 dark:border-zinc-800 text-xs">
                           {msg.diffs && msg.diffs.length > 0 && (
                             <button
                               type="button"
                               onClick={() => setCenterTab('diff')}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-slate-800 dark:text-slate-200 hover:border-[#1D4ED8] cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-mono text-zinc-800 dark:text-zinc-200 hover:border-[#1D4ED8] cursor-pointer"
                             >
                               <GitCompare className="w-3 h-3 text-[#1D4ED8]" aria-hidden="true" />
                               {msg.diffs.length} file{msg.diffs.length === 1 ? '' : 's'} changed
@@ -2975,8 +3018,8 @@ export function CodeStudioView({
 
                       {/* Web Docs Citations */}
                       {msg.citations && msg.citations.length > 0 && (
-                        <div className="pt-1.5 border-t border-slate-200/70 dark:border-slate-800 space-y-1 text-[11px]">
-                          <div className="font-medium text-slate-500 dark:text-slate-400">
+                        <div className="pt-1.5 border-t border-zinc-200/70 dark:border-zinc-800 space-y-1 text-xs">
+                          <div className="font-medium text-zinc-500 dark:text-zinc-400">
                             Docs &amp; Web Sources
                           </div>
                           {msg.citations.slice(0, 4).map((c, idx) => (
@@ -2987,7 +3030,7 @@ export function CodeStudioView({
                               rel="noopener noreferrer"
                               className="flex items-center gap-1 text-[#1D4ED8] dark:text-[#60A5FA] hover:underline truncate"
                             >
-                              <span className="font-mono text-slate-400">[{idx + 1}]</span>
+                              <span className="font-mono text-zinc-400">[{idx + 1}]</span>
                               <span className="truncate">{c.title}</span>
                               <ExternalLink className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
                             </a>
@@ -3045,7 +3088,7 @@ export function CodeStudioView({
                           onSwitchToCloud();
                           setAgentError(null);
                         }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-[#1D4ED8] hover:bg-[#1E40AF] text-white cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md bg-[#1D4ED8] hover:bg-[#1E40AF] text-white cursor-pointer"
                       >
                         <Cloud className="w-3 h-3" aria-hidden="true" />
                         Switch to Gemini 4 Cloud
@@ -3054,7 +3097,7 @@ export function CodeStudioView({
                     <button
                       type="button"
                       onClick={onOpenModelHub}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-red-300 dark:border-red-800 bg-white dark:bg-[#0B0F19] text-red-900 dark:text-red-200 hover:bg-red-100/70 dark:hover:bg-red-950/60 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md border border-red-300 dark:border-red-800 bg-white dark:bg-[#111114] text-red-900 dark:text-red-200 hover:bg-red-100/70 dark:hover:bg-red-950/60 cursor-pointer"
                     >
                       <Cpu className="w-3 h-3" aria-hidden="true" />
                       {isMissingModelError ? 'Pull Model in Model Engine' : 'Model Engine'}
@@ -3074,7 +3117,7 @@ export function CodeStudioView({
                           link.remove();
                           setTimeout(() => URL.revokeObjectURL(url), 1000);
                         }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md border border-red-300 dark:border-red-800 bg-white dark:bg-[#0B0F19] text-red-900 dark:text-red-200 hover:bg-red-100/70 dark:hover:bg-red-950/60 cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border border-red-300 dark:border-red-800 bg-white dark:bg-[#111114] text-red-900 dark:text-red-200 hover:bg-red-100/70 dark:hover:bg-red-950/60 cursor-pointer"
                       >
                         <Wrench className="w-3 h-3" aria-hidden="true" />
                         Fix-Ollama-For-Kova.cmd
@@ -3089,9 +3132,9 @@ export function CodeStudioView({
         </div>
 
         {/* Coding Agent Composer */}
-        <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+        <div className="p-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
           {showUrlBar && (
-            <div className="p-2 rounded-lg bg-slate-50 dark:bg-[#0B0F19] border border-slate-200 dark:border-slate-800 space-y-1.5">
+            <div className="p-2 rounded-lg bg-zinc-50 dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 space-y-1.5">
               <div className="flex items-center gap-1.5">
                 <input
                   type="url"
@@ -3102,7 +3145,7 @@ export function CodeStudioView({
                     if (urlError) setUrlError(null);
                   }}
                   placeholder="https://docs.example.com/api"
-                  className="flex-1 px-2 py-1 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                  className="flex-1 px-2 py-1 text-xs rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
                 />
                 <button
                   type="button"
@@ -3112,20 +3155,20 @@ export function CodeStudioView({
                   Add
                 </button>
               </div>
-              {urlError && <p className="text-[11px] text-red-600 dark:text-red-400">{urlError}</p>}
+              {urlError && <p className="text-xs text-red-600 dark:text-red-400">{urlError}</p>}
               {referenceUrls.length > 0 && (
                 <div className="flex flex-wrap gap-1">
                   {referenceUrls.map((u) => (
                     <span
                       key={u}
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded max-w-full truncate"
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-xs font-mono bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded max-w-full truncate"
                     >
                       <span className="truncate max-w-[180px]">{u}</span>
                       <button
                         type="button"
                         aria-label={`Remove URL ${u}`}
                         onClick={() => setReferenceUrls((prev) => prev.filter((x) => x !== u))}
-                        className="text-slate-400 hover:text-red-500 cursor-pointer"
+                        className="text-zinc-400 hover:text-red-500 cursor-pointer"
                       >
                         <X className="w-2.5 h-2.5" aria-hidden="true" />
                       </button>
@@ -3142,7 +3185,7 @@ export function CodeStudioView({
               <div
                 role="listbox"
                 aria-label="Slash commands"
-                className="absolute bottom-full left-0 right-0 mb-1.5 z-30 max-h-56 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] shadow-xl divide-y divide-slate-100 dark:divide-slate-800"
+                className="absolute bottom-full left-0 right-0 mb-1.5 z-30 max-h-56 overflow-y-auto rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#18181B] shadow-xl divide-y divide-zinc-100 dark:divide-zinc-800"
               >
                 {filteredSlashCommands.map((cmd, idx) => (
                   <button
@@ -3161,16 +3204,16 @@ export function CodeStudioView({
                     className={`w-full text-left px-3 py-2 flex items-start justify-between gap-2 text-xs transition-colors cursor-pointer ${
                       idx === paletteIndex
                         ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] dark:bg-[#3B82F6]/20 dark:text-[#93C5FD]'
-                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/70 text-slate-800 dark:text-slate-200'
+                        : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/70 text-zinc-800 dark:text-zinc-200'
                     }`}
                   >
                     <div className="min-w-0">
                       <div className="font-mono font-semibold">{cmd.usage}</div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
                         {cmd.description}
                       </div>
                     </div>
-                    <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                    <span className="text-xs font-mono text-zinc-400 shrink-0">
                       {cmd.source}
                     </span>
                   </button>
@@ -3183,7 +3226,7 @@ export function CodeStudioView({
               <div
                 role="listbox"
                 aria-label="Context mentions"
-                className="absolute bottom-full left-0 right-0 mb-1.5 z-30 max-h-52 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] shadow-xl divide-y divide-slate-100 dark:divide-slate-800"
+                className="absolute bottom-full left-0 right-0 mb-1.5 z-30 max-h-52 overflow-y-auto rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#18181B] shadow-xl divide-y divide-zinc-100 dark:divide-zinc-800"
               >
                 {mentionCandidates.map((item, idx) => (
                   <button
@@ -3199,11 +3242,11 @@ export function CodeStudioView({
                     className={`w-full text-left px-3 py-1.5 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
                       idx === paletteIndex
                         ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] dark:bg-[#3B82F6]/20 dark:text-[#93C5FD]'
-                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/70 text-slate-800 dark:text-slate-200'
+                        : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/70 text-zinc-800 dark:text-zinc-200'
                     }`}
                   >
                     <span className="font-mono font-medium truncate">{item.label}</span>
-                    <span className="text-[10px] text-slate-500 dark:text-slate-400 shrink-0">
+                    <span className="text-xs text-zinc-500 dark:text-zinc-400 shrink-0">
                       {item.desc}
                     </span>
                   </button>
@@ -3235,7 +3278,7 @@ export function CodeStudioView({
               className={`rounded-xl border transition-colors ${
                 isComposerDragOver
                   ? 'border-[#1D4ED8] bg-[#1D4ED8]/5 dark:bg-[#1D4ED8]/10'
-                  : 'border-slate-300 dark:border-slate-700 bg-[#F8F9FA] dark:bg-[#0B0F19] focus-within:border-[#1D4ED8]'
+                  : 'border-zinc-300 dark:border-zinc-700 bg-[#FAFAFA] dark:bg-[#111114] focus-within:border-[#1D4ED8]'
               }`}
             >
               <ComposerAttachmentList
@@ -3317,7 +3360,7 @@ export function CodeStudioView({
                     ? 'Type / for commands (/plan, /review, /compact) or attach screenshots/files (+)…'
                     : 'Type / for commands (/compact, /fix, /test), @file, or attach files/images (+)…'
                 }
-                className="w-full bg-transparent px-3 pt-2.5 pb-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 resize-none focus:outline-none"
+                className="w-full bg-transparent px-3 pt-2.5 pb-1.5 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 resize-none focus:outline-none"
               />
             <div className="flex flex-wrap items-center justify-between gap-1.5 px-2.5 pb-2 pt-1">
               <div className="flex flex-wrap items-center gap-1">
@@ -3333,7 +3376,7 @@ export function CodeStudioView({
                   aria-label="Coding reasoning depth"
                   value={thinkingLevel}
                   onChange={(e) => setThinkingLevel(e.target.value as ThinkingDepth)}
-                  className="px-1.5 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300"
+                  className="px-1.5 py-1 text-xs font-medium rounded border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300"
                 >
                   {DEPTH_OPTIONS.map((d) => (
                     <option key={d.value} value={d.value}>
@@ -3345,18 +3388,18 @@ export function CodeStudioView({
                 <div
                   role="group"
                   aria-label="Web docs search mode"
-                  className="inline-flex items-center p-0.5 bg-slate-200/70 dark:bg-slate-800 rounded-md"
+                  className="inline-flex items-center p-0.5 bg-zinc-200/70 dark:bg-zinc-800 rounded-md"
                 >
-                  <Globe className="w-3 h-3 mx-1 text-slate-500" aria-hidden="true" />
+                  <Globe className="w-3 h-3 mx-1 text-zinc-500" aria-hidden="true" />
                   {SEARCH_MODES.map((m) => (
                     <button
                       key={m.value}
                       type="button"
                       onClick={() => setWebSearchMode(m.value)}
-                      className={`px-1.5 py-0.5 text-[11px] font-medium rounded transition-colors cursor-pointer ${
+                      className={`px-1.5 py-0.5 text-xs font-medium rounded transition-colors cursor-pointer ${
                         webSearchMode === m.value
-                          ? 'bg-white dark:bg-slate-900 text-[#1D4ED8] dark:text-[#60A5FA]'
-                          : 'text-slate-600 dark:text-slate-400'
+                          ? 'bg-white dark:bg-zinc-900 text-[#1D4ED8] dark:text-[#60A5FA]'
+                          : 'text-zinc-600 dark:text-zinc-400'
                       }`}
                     >
                       {m.label}
@@ -3367,10 +3410,10 @@ export function CodeStudioView({
                 <button
                   type="button"
                   onClick={() => setShowUrlBar((v) => !v)}
-                  className={`inline-flex items-center gap-1 px-1.5 py-1 text-[11px] font-medium rounded border cursor-pointer ${
+                  className={`inline-flex items-center gap-1 px-1.5 py-1 text-xs font-medium rounded border cursor-pointer ${
                     showUrlBar || referenceUrls.length > 0
                       ? 'border-[#1D4ED8]/40 text-[#1D4ED8] dark:text-[#60A5FA] bg-[#1D4ED8]/5'
-                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
+                      : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400'
                   }`}
                 >
                   <Link2 className="w-3 h-3" aria-hidden="true" />
@@ -3406,16 +3449,16 @@ export function CodeStudioView({
           aria-labelledby="new-code-project-title"
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-md bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xl">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="w-full max-w-md bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden shadow-xl">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-200 dark:border-zinc-800">
               <div>
                 <h2
                   id="new-code-project-title"
-                  className="text-base font-semibold text-slate-900 dark:text-slate-100"
+                  className="text-base font-semibold text-zinc-900 dark:text-zinc-100"
                 >
                   New Code Project
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                   Start from a template or open a local folder from your computer.
                 </p>
               </div>
@@ -3423,7 +3466,7 @@ export function CodeStudioView({
                 type="button"
                 onClick={() => setCreatingProject(false)}
                 aria-label="Close new project dialog"
-                className="p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded-lg cursor-pointer"
+                className="p-1.5 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -3433,7 +3476,7 @@ export function CodeStudioView({
               <div>
                 <label
                   htmlFor="new-project-name-input"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5"
                 >
                   Project Name
                 </label>
@@ -3444,12 +3487,12 @@ export function CodeStudioView({
                   value={newProjectName}
                   onChange={(e) => setNewProjectName(e.target.value)}
                   placeholder="e.g., kova_training"
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111114] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"
                 />
               </div>
 
               <div>
-                <span className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                <span className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
                   Starter Template
                 </span>
                 <div className="grid grid-cols-1 gap-2">
@@ -3479,11 +3522,11 @@ export function CodeStudioView({
                         className={`text-left px-3 py-2.5 rounded-lg border transition-colors cursor-pointer ${
                           selected
                             ? 'border-[#1D4ED8] bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-[#93C5FD]'
-                            : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
+                            : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800/60 text-zinc-800 dark:text-zinc-200'
                         }`}
                       >
                         <div className="text-xs font-semibold">{tpl.title}</div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        <div className="text-xs text-zinc-500 dark:text-zinc-400">
                           {tpl.desc}
                         </div>
                       </button>
@@ -3492,11 +3535,11 @@ export function CodeStudioView({
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => newProjectFolderInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg cursor-pointer"
                 >
                   <FolderInput className="w-3.5 h-3.5" aria-hidden="true" />
                   Open Local Folder…
@@ -3514,7 +3557,7 @@ export function CodeStudioView({
                   <button
                     type="button"
                     onClick={() => setCreatingProject(false)}
-                    className="px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                    className="px-3 py-2 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg cursor-pointer"
                   >
                     Cancel
                   </button>
