@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { Info } from 'lucide-react';
 
 interface DetailHintProps {
   title?: string;
@@ -9,7 +10,7 @@ interface DetailHintProps {
 }
 
 /**
- * Compact superscript `*` indicator that keeps headings and form labels clean,
+ * Compact inline info icon that keeps headings and form labels clean,
  * revealing the full explanation cleanly when hovered, focused, or tapped.
  */
 export function DetailHint({
@@ -75,7 +76,7 @@ export function DetailHint({
       ref={containerRef}
       onMouseEnter={handleOpen}
       onMouseLeave={handleScheduleClose}
-      className="relative inline-flex items-start align-super shrink-0"
+      className="relative inline-flex items-center align-middle shrink-0"
     >
       <button
         type="button"
@@ -88,9 +89,9 @@ export function DetailHint({
           e.stopPropagation();
           setOpen((v) => !v);
         }}
-        className="inline-flex items-center justify-center min-w-[14px] h-[14px] -mt-1 px-0.5 rounded text-[13px] font-bold leading-none text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-500 cursor-help transition-colors"
+        className="inline-flex items-center justify-center w-4 h-4 rounded text-zinc-400 hover:text-zinc-600 dark:text-zinc-500 dark:hover:text-zinc-300 hover:bg-zinc-500/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 cursor-help transition-colors"
       >
-        *
+        <Info className="w-3.5 h-3.5" aria-hidden="true" />
       </button>
 
       {open && (

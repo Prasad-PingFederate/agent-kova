@@ -378,8 +378,8 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
         {/* Canvas Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#111114]/70">
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-            <span className="text-xs font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mr-1 whitespace-nowrap shrink-0">
-              Add Node
+            <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mr-1 whitespace-nowrap shrink-0">
+              Add node
             </span>
             {ADDABLE_NODE_TYPES.map((type) => (
               <button
@@ -494,9 +494,6 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                           ? '#D97706'
                           : '#64748B';
 
-                  const midX = (x1 + x2) / 2;
-                  const midY = (y1 + y2) / 2;
-
                   return (
                     <g key={edge.id}>
                       <path
@@ -508,28 +505,6 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                         opacity={isSkipped ? 0.45 : 0.85}
                       />
                       <circle cx={x2} cy={y2} r={3.5} fill={strokeColor} />
-                      {src.type === 'ifelse' && (
-                        <g transform={`translate(${midX - 24}, ${midY - 10})`}>
-                          <rect
-                            width="48"
-                            height="20"
-                            rx="4"
-                            fill={edge.sourceHandle === 'false' ? '#FEF3C7' : '#DBEAFE'}
-                            stroke={edge.sourceHandle === 'false' ? '#F59E0B' : '#3B82F6'}
-                            strokeWidth="1"
-                          />
-                          <text
-                            x="24"
-                            y="14"
-                            textAnchor="middle"
-                            fontSize="12"
-                            fontWeight="600"
-                            fill={edge.sourceHandle === 'false' ? '#92400E' : '#1D4ED8'}
-                          >
-                            {edge.sourceHandle === 'false' ? 'FALSE' : 'TRUE'}
-                          </text>
-                        </g>
-                      )}
                     </g>
                   );
                 })}
@@ -600,6 +575,38 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
                       {trace?.summary || node.subtitle || meta.description}
                     </div>
                   </div>
+                );
+              })}
+
+              {/* Branch Labels Layer (above nodes so tight horizontal spacing never clips TRUE/FALSE) */}
+              {workflow.edges.map((edge: WorkflowEdge) => {
+                const src = nodeMap.get(edge.source);
+                const tgt = nodeMap.get(edge.target);
+                if (!src || !tgt || src.type !== 'ifelse') return null;
+
+                const x1 = src.x + NODE_WIDTH;
+                const y1 = src.y + (edge.sourceHandle === 'false' ? NODE_HEIGHT * 0.72 : NODE_HEIGHT * 0.3);
+                const x2 = tgt.x;
+                const y2 = tgt.y + NODE_HEIGHT / 2;
+                const midX = (x1 + x2) / 2;
+                const midY = (y1 + y2) / 2;
+                const isFalse = edge.sourceHandle === 'false';
+
+                return (
+                  <span
+                    key={`label-${edge.id}`}
+                    style={{
+                      left: `${midX}px`,
+                      top: `${midY}px`,
+                    }}
+                    className={`pointer-events-none select-none absolute -translate-x-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded text-[11px] font-semibold leading-none border shadow-sm z-10 ${
+                      isFalse
+                        ? 'bg-amber-50 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border-amber-400 dark:border-amber-700'
+                        : 'bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border-blue-400 dark:border-blue-700'
+                    }`}
+                  >
+                    {isFalse ? 'FALSE' : 'TRUE'}
+                  </span>
                 );
               })}
             </div>

@@ -2074,6 +2074,7 @@ export function TerminalView({
 
   return (
     <div className="h-full flex flex-col bg-[#111114] text-zinc-100">
+      <h1 className="sr-only">Terminal</h1>
       {/* Terminal Toolbar */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-[#18181B] border-b border-zinc-800">
         <div className="flex items-center gap-3 min-w-0">
@@ -2197,7 +2198,7 @@ export function TerminalView({
                     : 'text-zinc-300';
 
           return (
-            <div key={entry.id} className="pl-2 border-l-2 border-zinc-800">
+            <div key={entry.id} className="pl-3">
               {entry.meta && (
                 <div className="text-xs text-zinc-500 mb-0.5 select-none">{entry.meta}</div>
               )}

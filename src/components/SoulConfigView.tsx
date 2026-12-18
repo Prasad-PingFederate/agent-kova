@@ -418,7 +418,7 @@ export function SoulConfigView({
               </div>
               <textarea
                 id="soul-markdown"
-                rows={14}
+                rows={16}
                 value={soulMarkdown}
                 onChange={(e) => setSoulMarkdown(e.target.value)}
                 className="w-full px-3.5 py-3 text-sm font-mono leading-relaxed bg-white dark:bg-[#111114] border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#1D4ED8]"

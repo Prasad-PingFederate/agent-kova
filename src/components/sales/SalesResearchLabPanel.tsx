@@ -730,9 +730,9 @@ export function SalesResearchLabPanel({
               onChange={(e) => setTargetCount(Number(e.target.value) || 8)}
               className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
             >
-              <option value={5}>5 Companies (Fastest)</option>
-              <option value={8}>8 Companies (Recommended)</option>
-              <option value={12}>12 Companies (Deep Scan)</option>
+              <option value={5}>5 Companies · Fast</option>
+              <option value={8}>8 Companies · Best</option>
+              <option value={12}>12 Companies · Deep</option>
             </select>
           </label>
         </div>

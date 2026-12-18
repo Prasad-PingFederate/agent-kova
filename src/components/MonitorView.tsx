@@ -1376,13 +1376,13 @@ export function MonitorView({
             {/* OpenSky Voice & Instant Desktop Command Bar */}
             <div className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-3.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 min-w-0">
+                  <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
                     Desktop Voice &amp; Command Bar
                   </span>
                   <span
                     title={lastPrivacyRoute.detail}
-                    className="px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-xs font-mono text-zinc-600 dark:text-zinc-300"
+                    className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap shrink-0"
                   >
                     {lastPrivacyRoute.badge}
                   </span>

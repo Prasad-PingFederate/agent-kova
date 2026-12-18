@@ -843,15 +843,15 @@ export function CiAutopilotView({
             <div
               className={`font-mono tabular-nums text-2xl font-semibold mt-1 ${
                 runs.length === 0
-                  ? 'text-zinc-500 dark:text-zinc-400 text-xl'
+                  ? 'text-zinc-400 dark:text-zinc-500'
                   : 'text-emerald-700 dark:text-emerald-400'
               }`}
             >
-              {runs.length === 0 ? 'No data yet' : `${kpis.passRatePct}%`}
+              {runs.length === 0 ? '—' : `${kpis.passRatePct}%`}
             </div>
             <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
               {runs.length === 0
-                ? 'Trigger or sync runs to measure'
+                ? 'No data yet · Trigger or sync runs'
                 : `Across ${runs.length} tracked run${runs.length === 1 ? '' : 's'}`}
             </div>
           </div>
