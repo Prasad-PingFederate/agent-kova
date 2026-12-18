@@ -5,7 +5,11 @@ import {
   MAX_VIRTUAL_FILES,
   normalizeVirtualPath,
 } from '../src/lib/codeDiff.ts';
-import { shouldIgnoreImportedPath } from '../src/lib/codeFileTree.ts';
+import {
+  parseGitignoreRules,
+  shouldIgnoreImportedPath,
+  type GitignoreRule,
+} from '../src/lib/codeFileTree.ts';
 import {
   validateGitBranchName,
   validateGitHubRepoSlug,
@@ -568,7 +572,7 @@ function filePriorityScore(relPath: string): number {
     const depth = lower.split('/').length;
     return 850 - depth * 12;
   }
-  if (/package-lock\.json$|yarn\.lock$|pnpm-lock\.yaml$/i.test(lower)) return 10;
+  if (/(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|composer\.lock)$/i.test(lower)) return 10;
   if (/\.test\.(ts|tsx|js|jsx|mjs)$/i.test(lower)) return 720;
   return 600 - lower.split('/').length * 10;
 }
@@ -582,6 +586,8 @@ export function selectGitHubFilesForImport(
     subdir?: string;
     requestedPaths?: string[];
     maxFiles?: number;
+    gitignoreRules?: GitignoreRule[];
+    subdirGitignoreRules?: GitignoreRule[];
   } = {},
 ): {
   selected: Array<{ repoPath: string; projectPath: string; sha: string; size: number }>;
@@ -607,7 +613,9 @@ export function selectGitHubFilesForImport(
 
     const relativePath = subdirPrefix ? repoPath.slice(subdirPrefix.length) : repoPath;
     if (!relativePath) continue;
-    if (shouldIgnoreImportedPath(relativePath)) continue;
+    // Match root .gitignore strictly against repo-root paths so rules like `/README.md` or `/config/` don't falsely exclude subfolder files.
+    if (shouldIgnoreImportedPath(repoPath, options.gitignoreRules)) continue;
+    if (shouldIgnoreImportedPath(relativePath, options.subdirGitignoreRules)) continue;
     if (requestedSet && !requestedSet.has(relativePath) && !requestedSet.has(repoPath)) continue;
     if (typeof item.size === 'number' && item.size > MAX_VIRTUAL_FILE_BYTES) continue;
 
@@ -685,12 +693,49 @@ export async function importGitHubRepository(
   }>(token, `${repoBase}/git/trees/${commitData.tree.sha}?recursive=1`);
 
   const blobItems = (treeData.tree || []).filter((t) => t.type === 'blob');
+
+  const fetchGitignoreRules = async (blobSha?: string): Promise<GitignoreRule[]> => {
+    if (!blobSha) return [];
+    try {
+      const giBlob = await githubApiFetch<{ content?: string; encoding?: string }>(
+        token,
+        `${repoBase}/git/blobs/${blobSha}`,
+      );
+      const giText =
+        giBlob.encoding === 'base64' && typeof giBlob.content === 'string'
+          ? Buffer.from(giBlob.content.replace(/\n/g, ''), 'base64').toString('utf8')
+          : typeof giBlob.content === 'string'
+            ? giBlob.content
+            : '';
+      return giText ? parseGitignoreRules(giText.slice(0, 32_000)) : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const cleanSubdirForIgnore = (input.subdir || '')
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\/+|\/+$/g, '');
+  const rootGitignore = blobItems.find((t) => t.path === '.gitignore');
+  const subdirGitignore = cleanSubdirForIgnore
+    ? blobItems.find((t) => t.path === `${cleanSubdirForIgnore}/.gitignore`)
+    : undefined;
+
+  // Parse root (and optional subdir) .gitignore so ignored artifacts (dist, dev-dist, logs, etc.) are excluded automatically
+  const [gitignoreRules, subdirGitignoreRules] = await Promise.all([
+    fetchGitignoreRules(rootGitignore?.sha),
+    fetchGitignoreRules(subdirGitignore?.sha),
+  ]);
+
   const { selected, totalMatchingFiles, truncated } = selectGitHubFilesForImport(
     treeData.tree || [],
     {
       subdir: input.subdir,
       requestedPaths: input.paths,
       maxFiles: MAX_VIRTUAL_FILES,
+      gitignoreRules,
+      subdirGitignoreRules,
     },
   );
 

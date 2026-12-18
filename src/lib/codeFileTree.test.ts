@@ -4,7 +4,9 @@ import {
   buildFileTree,
   clampPaneWidths,
   collectFolderPaths,
+  matchesGitignoreRules,
   moveProjectFile,
+  parseGitignoreRules,
   shouldIgnoreImportedPath,
   stripCommonImportRoot,
 } from './codeFileTree';
@@ -51,13 +53,40 @@ test('moveProjectFile moves files between folders and root and blocks duplicates
   assert.equal(collision.ok, false);
 });
 
-test('shouldIgnoreImportedPath skips node_modules, .git, secrets, and binary files', () => {
+test('shouldIgnoreImportedPath skips node_modules, .git, secrets, binaries, generated bundles, and .gitignore rules', () => {
   assert.equal(shouldIgnoreImportedPath('my-app/node_modules/pkg/index.js'), true);
   assert.equal(shouldIgnoreImportedPath('my-app/.git/config'), true);
   assert.equal(shouldIgnoreImportedPath('my-app/.env.local'), true);
   assert.equal(shouldIgnoreImportedPath('my-app/assets/logo.png'), true);
+  assert.equal(shouldIgnoreImportedPath('my-app/dev-dist/sw.js'), true);
+  assert.equal(shouldIgnoreImportedPath('my-app/server/bundled/index.mjs'), true);
+  assert.equal(shouldIgnoreImportedPath('my-app/public/vendor.min.js'), true);
   assert.equal(shouldIgnoreImportedPath('my-app/src/app.tsx'), false);
   assert.equal(shouldIgnoreImportedPath('my-app/.env.example'), false);
+
+  const rules = parseGitignoreRules([
+    '# generated artifacts',
+    'dist/',
+    '*.log',
+    '.env*',
+    '!.env.example',
+    'standalone-ci-autopilot/',
+  ].join('\n'));
+  assert.equal(shouldIgnoreImportedPath('debug.log', rules), true);
+  assert.equal(shouldIgnoreImportedPath('standalone-ci-autopilot/agent.mjs', rules), true);
+  assert.equal(shouldIgnoreImportedPath('.env.example', rules), false);
+  assert.equal(shouldIgnoreImportedPath('src/App.tsx', rules), false);
+});
+
+test('parseGitignoreRules handles anchored paths, globstars, CRLF, and negations', () => {
+  const rules = parseGitignoreRules('/README.md\r\n**/generated/**\r\n*.tmp\r\n!keep.tmp\r\n*.txt\r\n!keep.txt\r\n');
+  assert.equal(shouldIgnoreImportedPath('README.md', rules), true);
+  assert.equal(shouldIgnoreImportedPath('apps/web/README.md', rules), false);
+  assert.equal(shouldIgnoreImportedPath('src/generated/types.ts', rules), true);
+  assert.equal(matchesGitignoreRules('cache/foo.tmp', rules), true);
+  assert.equal(matchesGitignoreRules('cache/keep.tmp', rules), false);
+  assert.equal(shouldIgnoreImportedPath('notes/scratch.txt', rules), true);
+  assert.equal(shouldIgnoreImportedPath('notes/keep.txt', rules), false);
 });
 
 test('stripCommonImportRoot trims single shared folder prefix cleanly', () => {

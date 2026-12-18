@@ -14,6 +14,7 @@ import {
 } from './githubService.ts';
 import { normalizeOpenRouterCatalogPayload } from './openRouterService.ts';
 import { resetBudgetUsage, updateBudgetSettings } from './budgetGuard.ts';
+import { parseGitignoreRules } from '../src/lib/codeFileTree.ts';
 
 function backupBudgetFile(): string | null {
   const p = path.resolve(process.cwd(), '.kova-budget.json');
@@ -118,6 +119,31 @@ test('selectGitHubFilesForImport filters secrets, node_modules, applies subdir, 
   assert.equal(selected.selected[0].projectPath, 'package.json');
   assert.equal(selected.selected[1].projectPath, 'src/index.ts');
   assert.equal(selected.truncated, false);
+});
+
+test('selectGitHubFilesForImport scopes root .gitignore to repoPath and subdirGitignoreRules to relativePath', () => {
+  const rootRules = [
+    ...parseGitignoreRules('/README.md\n/config/\n'),
+  ];
+  const subdirRules = parseGitignoreRules('local-notes.md\n');
+  const selected = selectGitHubFilesForImport(
+    [
+      { path: 'README.md', type: 'blob', sha: '0', size: 100 },
+      { path: 'apps/web/README.md', type: 'blob', sha: '1', size: 100 },
+      { path: 'apps/web/config/app.json', type: 'blob', sha: '2', size: 100 },
+      { path: 'apps/web/local-notes.md', type: 'blob', sha: '3', size: 100 },
+      { path: 'apps/web/src/main.ts', type: 'blob', sha: '4', size: 100 },
+    ],
+    {
+      subdir: 'apps/web',
+      maxFiles: 64,
+      gitignoreRules: rootRules,
+      subdirGitignoreRules: subdirRules,
+    },
+  );
+
+  const paths = selected.selected.map((f) => f.projectPath).sort();
+  assert.deepEqual(paths, ['README.md', 'config/app.json', 'src/main.ts']);
 });
 
 test('runCodeAgent with OpenRouter amazon/ergo-1.0 writes code, verifies in sandbox, and enforces $5 cap', async () => {

@@ -14,13 +14,108 @@ const IGNORED_SEGMENT_SET = new Set([
   'node_modules',
   '.git',
   'dist',
+  'dev-dist',
   'build',
   '.next',
   '.vercel',
   '.cache',
+  '.vite',
+  '.turbo',
+  '.output',
+  '.nuxt',
+  '.svelte-kit',
+  '.parcel-cache',
+  '.playwright-cli',
+  'bundled',
+  'out',
   'coverage',
   '.DS_Store',
 ]);
+
+export interface GitignoreRule {
+  raw: string;
+  negated: boolean;
+  dirOnly: boolean;
+  anchored: boolean;
+  regex: RegExp;
+}
+
+function gitignoreGlobToRegex(pattern: string, anchored: boolean, dirOnly: boolean): RegExp {
+  let out = anchored ? '^' : '(?:^|/)';
+  let i = 0;
+  while (i < pattern.length) {
+    const ch = pattern[i];
+    if (ch === '*') {
+      if (pattern[i + 1] === '*') {
+        if (pattern[i + 2] === '/') {
+          out += '(?:.*/)?';
+          i += 3;
+        } else {
+          out += '.*';
+          i += 2;
+        }
+      } else {
+        out += '[^/]*';
+        i += 1;
+      }
+    } else if (ch === '?') {
+      out += '[^/]';
+      i += 1;
+    } else {
+      out += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+      i += 1;
+    }
+  }
+  out += dirOnly ? '(?:/|$)' : '(?:/.*|$)';
+  return new RegExp(out);
+}
+
+/**
+ * Parses `.gitignore` lines into matchable rules (last matching rule wins, supporting `!` negations).
+ */
+export function parseGitignoreRules(gitignoreText: string): GitignoreRule[] {
+  const rules: GitignoreRule[] = [];
+  for (const rawLine of String(gitignoreText ?? '').split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    let body = trimmed;
+    let negated = false;
+    if (body.startsWith('!')) {
+      negated = true;
+      body = body.slice(1).trim();
+    }
+    if (!body) continue;
+    const dirOnly = body.endsWith('/');
+    if (dirOnly) body = body.replace(/\/+$/, '');
+    const anchored = body.startsWith('/') || body.includes('/');
+    if (body.startsWith('/')) body = body.slice(1);
+    if (!body) continue;
+    rules.push({
+      raw: trimmed,
+      negated,
+      dirOnly,
+      anchored,
+      regex: gitignoreGlobToRegex(body, anchored, dirOnly),
+    });
+  }
+  return rules;
+}
+
+/**
+ * Evaluates a repository-relative path against parsed `.gitignore` rules.
+ */
+export function matchesGitignoreRules(relPath: string, rules: GitignoreRule[]): boolean {
+  if (!rules || rules.length === 0) return false;
+  const cleaned = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!cleaned) return false;
+  let ignored = false;
+  for (const rule of rules) {
+    if (rule.regex.test(cleaned)) {
+      ignored = !rule.negated;
+    }
+  }
+  return ignored;
+}
 
 const ALLOWED_TEXT_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|json|html|htm|css|scss|md|txt|yml|yaml|toml|py|go|rs|sql|sh|svg|xml|csv|env\.example)$/i;
 
@@ -157,15 +252,19 @@ export function moveProjectFile(
 }
 
 /**
- * Returns true if a dropped/uploaded file path should be skipped (e.g. node_modules, .git, secrets, binaries).
+ * Returns true if a dropped/uploaded file path should be skipped (e.g. node_modules, .git, secrets, binaries, or .gitignore matches).
  */
-export function shouldIgnoreImportedPath(rawPath: string): boolean {
+export function shouldIgnoreImportedPath(rawPath: string, gitignoreRules?: GitignoreRule[]): boolean {
   const cleaned = rawPath.replace(/\\/g, '/').replace(/^\/+/, '');
   const segments = cleaned.split('/').filter(Boolean);
   if (segments.length === 0) return true;
   if (segments.some((seg) => IGNORED_SEGMENT_SET.has(seg))) return true;
   const fileName = segments[segments.length - 1];
   if (/^\.env(\.|$)/i.test(fileName) && !/\.example$/i.test(fileName)) return true;
+  if (/\.(min|bundle)\.(js|mjs|css)$/i.test(fileName)) return true;
+  if (gitignoreRules && gitignoreRules.length > 0 && matchesGitignoreRules(cleaned, gitignoreRules)) {
+    return true;
+  }
   if (!ALLOWED_TEXT_EXT.test(fileName) && fileName.includes('.')) return true;
   return false;
 }
