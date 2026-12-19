@@ -467,7 +467,7 @@ export function MinisView({
                 type="text"
                 value={refinePrompt}
                 onChange={(e) => setRefinePrompt(e.target.value)}
-                placeholder={`Iterate on "${activeMini.name}" (e.g. add dark theme toggle, CSV export, or extra fields)...`}
+                placeholder="Describe a tweak or feature to add…"
                 className="flex-1 min-w-0 px-3 py-2 text-xs sm:text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30 focus:border-[#1D4ED8]"
               />
               <button

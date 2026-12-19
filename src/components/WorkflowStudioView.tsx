@@ -400,7 +400,7 @@ export const WorkflowStudioView: React.FC<WorkflowStudioViewProps> = ({
           <div
             role="tablist"
             aria-label="Workflow Studio Sections"
-            className="flex flex-wrap items-center gap-1 pt-2 border-t border-zinc-100 dark:border-zinc-800"
+            className="flex flex-nowrap sm:flex-wrap items-center gap-1 pt-2 border-t border-zinc-100 dark:border-zinc-800 overflow-x-auto pb-0.5 -mx-1 px-1"
           >
             {tabs.map((tab) => {
               const selected = activeTab === tab.id;

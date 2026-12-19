@@ -776,7 +776,7 @@ export function CiAutopilotView({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
             <button
               type="button"
               onClick={() => setConfigOpen((o) => !o)}
@@ -908,15 +908,30 @@ export function CiAutopilotView({
               <h2 className="font-display text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                 Repository, AI Repair Engine &amp; Status Alerts
               </h2>
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-                {readinessItems.map((item, idx) => (
-                  <span key={item.label} className="inline-flex items-center gap-1">
-                    {idx > 0 && <span aria-hidden="true">·</span>}
-                    <span className={item.ready ? 'text-emerald-700 dark:text-emerald-400 font-medium' : ''}>
-                      {item.label}: {item.ready ? 'Ready' : 'Not set'}
+              <div className="space-y-1.5 mt-1">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                  {readinessItems.filter((i) => i.ready).length} of {readinessItems.length} integrations configured
+                </p>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+                  {readinessItems.map((item) => (
+                    <span
+                      key={item.label}
+                      className={`inline-flex items-center gap-1 ${
+                        item.ready
+                          ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                          : 'text-zinc-500 dark:text-zinc-400'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          item.ready ? 'bg-emerald-500' : 'bg-zinc-300 dark:bg-zinc-600'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span>{item.label}</span>
                     </span>
-                  </span>
-                ))}
+                  ))}
+                </div>
               </div>
             </div>
 

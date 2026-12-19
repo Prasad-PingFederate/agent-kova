@@ -425,18 +425,31 @@ export function GoogleTasksView({
 
   if (!googleAccessToken) {
     return (
-      <div className="h-full overflow-y-auto px-4 sm:px-6 py-10 flex items-center justify-center">
+      <div className="h-full overflow-y-auto px-2 sm:px-6 py-6 sm:py-10 flex items-center justify-center">
         <div className="w-full max-w-md bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 text-center space-y-5">
-          <div className="w-11 h-11 rounded-xl bg-[#1D4ED8]/10 text-[#1D4ED8] dark:bg-[#3B82F6]/15 dark:text-[#93C5FD] flex items-center justify-center mx-auto">
-            <CheckSquare className="w-5 h-5" aria-hidden="true" />
-          </div>
+          <img
+            src="/src/assets/images/kova_google_sync_1797648789848.jpg"
+            alt="Connected Google Tasks and Workspace illustration"
+            className="w-full max-w-[220px] h-36 object-contain mx-auto rounded-xl dark:opacity-90"
+          />
           <div className="space-y-1.5">
             <h2 className="font-display text-lg font-bold text-zinc-900 dark:text-zinc-100">
               Connect Google Tasks
             </h2>
             <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
-              Sign in with Google to view, organize, and update your real Google Task lists directly inside Kova. Every create, edit, or delete requires your explicit confirmation.
+              Sign in with Google to organize your real Task lists, Gmail, Drive, and Calendar directly inside Kova. Every change requires your confirmation.
             </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 text-left text-xs text-zinc-600 dark:text-zinc-300">
+            <div className="px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#111114] border border-zinc-200/70 dark:border-zinc-800">
+              <span className="font-semibold text-zinc-900 dark:text-zinc-100 block">Task Lists</span>
+              Create, check &amp; sort
+            </div>
+            <div className="px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#111114] border border-zinc-200/70 dark:border-zinc-800">
+              <span className="font-semibold text-zinc-900 dark:text-zinc-100 block">Gmail &amp; Drive</span>
+              Read &amp; attach context
+            </div>
           </div>
 
           {error && (

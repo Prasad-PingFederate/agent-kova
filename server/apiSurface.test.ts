@@ -20,9 +20,20 @@ test('Core health, security, budget, cloud-llm, secrets, and stream ping endpoin
   await withServer(async (baseUrl) => {
     const health = await fetch(`${baseUrl}/api/health`);
     assert.equal(health.status, 200);
-    const hData = (await health.json()) as { status: string; agent: string };
+    assert.equal(health.headers.get('cache-control'), 'no-store');
+    const hData = (await health.json()) as { status: string; agent: string; nvidiaConfigured: boolean };
     assert.equal(hData.status, 'ok');
     assert.equal(hData.agent, 'Kova');
+    assert.equal(typeof hData.nvidiaConfigured, 'boolean');
+
+    const badJson = await fetch(`${baseUrl}/api/decision/evaluate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{invalid-json',
+    });
+    assert.equal(badJson.status, 400);
+    const badJsonData = (await badJson.json()) as { error: string };
+    assert.equal(badJsonData.error, 'Invalid JSON request body.');
 
     const sec = await fetch(`${baseUrl}/api/security/status`);
     assert.equal(sec.status, 200);

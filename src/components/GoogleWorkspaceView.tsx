@@ -275,9 +275,10 @@ export function GoogleWorkspaceView({
   return (
     <div className="h-full overflow-y-auto px-4 sm:px-6 py-5">
       <div className="max-w-6xl mx-auto space-y-4">
+        <h1 className="sr-only">Google Workspace</h1>
         {/* Sub-Navigation Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3">
-          <div role="tablist" aria-label="Google Workspace apps" className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+          <div role="tablist" aria-label="Google Workspace apps" className="flex flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto max-w-full pb-0.5 sm:pb-0">
             {[
               { id: 'tasks' as const, label: 'Google Tasks', icon: CheckSquare },
               { id: 'gmail' as const, label: 'Gmail', icon: Mail },
@@ -339,14 +340,37 @@ export function GoogleWorkspaceView({
 
         {/* DISCONNECTED STATE FOR GMAIL / DRIVE / CALENDAR */}
         {subTab !== 'tasks' && !googleAccessToken && (
-          <div className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-8 text-center space-y-4">
+          <div className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 sm:p-8 text-center space-y-5">
+            <img
+              src="/src/assets/images/kova_google_sync_1797648789848.jpg"
+              alt="Connected Google Workspace tools illustration"
+              className="w-full max-w-[260px] h-40 object-contain mx-auto rounded-xl dark:opacity-90"
+            />
             <div className="space-y-1.5 max-w-md mx-auto">
               <h2 className="font-display text-lg font-bold text-zinc-900 dark:text-zinc-100">
                 Connect Google Workspace
               </h2>
               <p className="text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                Sign in with Google to read and send Gmail, browse and save Google Drive docs, manage Calendar events, and sync Google Tasks.
+                Sign in with Google to bring your real inbox, documents, schedule, and task lists into Kova with confirmation before every change.
               </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2 max-w-sm mx-auto text-left text-xs text-zinc-600 dark:text-zinc-300">
+              <div className="px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#111114] border border-zinc-200/70 dark:border-zinc-800">
+                <span className="font-semibold text-zinc-900 dark:text-zinc-100 block">Gmail</span>
+                Read, triage &amp; send
+              </div>
+              <div className="px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#111114] border border-zinc-200/70 dark:border-zinc-800">
+                <span className="font-semibold text-zinc-900 dark:text-zinc-100 block">Drive &amp; Docs</span>
+                Browse &amp; save files
+              </div>
+              <div className="px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#111114] border border-zinc-200/70 dark:border-zinc-800">
+                <span className="font-semibold text-zinc-900 dark:text-zinc-100 block">Calendar</span>
+                Review &amp; plan events
+              </div>
+              <div className="px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#111114] border border-zinc-200/70 dark:border-zinc-800">
+                <span className="font-semibold text-zinc-900 dark:text-zinc-100 block">Tasks</span>
+                Sync &amp; prioritize lists
+              </div>
             </div>
             <div className="flex justify-center">
               <GoogleSignInButton

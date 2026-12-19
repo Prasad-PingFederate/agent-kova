@@ -6500,21 +6500,103 @@ var IGNORED_SEGMENT_SET = /* @__PURE__ */ new Set([
   "node_modules",
   ".git",
   "dist",
+  "dev-dist",
   "build",
   ".next",
   ".vercel",
   ".cache",
+  ".vite",
+  ".turbo",
+  ".output",
+  ".nuxt",
+  ".svelte-kit",
+  ".parcel-cache",
+  ".playwright-cli",
+  "bundled",
+  "out",
   "coverage",
   ".DS_Store"
 ]);
+function gitignoreGlobToRegex(pattern, anchored, dirOnly) {
+  let out = anchored ? "^" : "(?:^|/)";
+  let i = 0;
+  while (i < pattern.length) {
+    const ch = pattern[i];
+    if (ch === "*") {
+      if (pattern[i + 1] === "*") {
+        if (pattern[i + 2] === "/") {
+          out += "(?:.*/)?";
+          i += 3;
+        } else {
+          out += ".*";
+          i += 2;
+        }
+      } else {
+        out += "[^/]*";
+        i += 1;
+      }
+    } else if (ch === "?") {
+      out += "[^/]";
+      i += 1;
+    } else {
+      out += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+      i += 1;
+    }
+  }
+  out += dirOnly ? "(?:/|$)" : "(?:/.*|$)";
+  return new RegExp(out);
+}
+function parseGitignoreRules(gitignoreText) {
+  const rules = [];
+  for (const rawLine of String(gitignoreText ?? "").split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    let body = trimmed;
+    let negated = false;
+    if (body.startsWith("!")) {
+      negated = true;
+      body = body.slice(1).trim();
+    }
+    if (!body) continue;
+    const dirOnly = body.endsWith("/");
+    if (dirOnly) body = body.replace(/\/+$/, "");
+    const anchored = body.startsWith("/") || body.includes("/");
+    if (body.startsWith("/")) body = body.slice(1);
+    if (!body) continue;
+    rules.push({
+      raw: trimmed,
+      negated,
+      dirOnly,
+      anchored,
+      regex: gitignoreGlobToRegex(body, anchored, dirOnly)
+    });
+  }
+  return rules;
+}
+function matchesGitignoreRules(relPath, rules) {
+  if (!rules || rules.length === 0) return false;
+  const cleaned = relPath.replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!cleaned) return false;
+  let ignored = false;
+  for (const rule of rules) {
+    if (rule.regex.test(cleaned)) {
+      ignored = !rule.negated;
+    }
+  }
+  return ignored;
+}
 var ALLOWED_TEXT_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|json|html|htm|css|scss|md|txt|yml|yaml|toml|py|go|rs|sql|sh|svg|xml|csv|env\.example)$/i;
-function shouldIgnoreImportedPath(rawPath) {
+function shouldIgnoreImportedPath(rawPath, gitignoreRules) {
   const cleaned = rawPath.replace(/\\/g, "/").replace(/^\/+/, "");
   const segments = cleaned.split("/").filter(Boolean);
   if (segments.length === 0) return true;
   if (segments.some((seg) => IGNORED_SEGMENT_SET.has(seg))) return true;
   const fileName = segments[segments.length - 1];
   if (/^\.env(\.|$)/i.test(fileName) && !/\.example$/i.test(fileName)) return true;
+  if (/\.(min|bundle)\.(js|mjs|css)$/i.test(fileName)) return true;
+  if (gitignoreRules && gitignoreRules.length > 0 && matchesGitignoreRules(cleaned, gitignoreRules)) {
+    return true;
+  }
   if (!ALLOWED_TEXT_EXT.test(fileName) && fileName.includes(".")) return true;
   return false;
 }
@@ -7322,7 +7404,7 @@ function filePriorityScore(relPath) {
     const depth = lower.split("/").length;
     return 850 - depth * 12;
   }
-  if (/package-lock\.json$|yarn\.lock$|pnpm-lock\.yaml$/i.test(lower)) return 10;
+  if (/(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|composer\.lock)$/i.test(lower)) return 10;
   if (/\.test\.(ts|tsx|js|jsx|mjs)$/i.test(lower)) return 720;
   return 600 - lower.split("/").length * 10;
 }
@@ -7337,7 +7419,8 @@ function selectGitHubFilesForImport(treeEntries, options = {}) {
     if (subdirPrefix && !repoPath.startsWith(subdirPrefix)) continue;
     const relativePath = subdirPrefix ? repoPath.slice(subdirPrefix.length) : repoPath;
     if (!relativePath) continue;
-    if (shouldIgnoreImportedPath(relativePath)) continue;
+    if (shouldIgnoreImportedPath(repoPath, options.gitignoreRules)) continue;
+    if (shouldIgnoreImportedPath(relativePath, options.subdirGitignoreRules)) continue;
     if (requestedSet && !requestedSet.has(relativePath) && !requestedSet.has(repoPath)) continue;
     if (typeof item.size === "number" && item.size > MAX_VIRTUAL_FILE_BYTES) continue;
     let safeProjectPath;
@@ -7389,12 +7472,34 @@ async function importGitHubRepository(token, input) {
   );
   const treeData = await githubApiFetch(token, `${repoBase}/git/trees/${commitData.tree.sha}?recursive=1`);
   const blobItems = (treeData.tree || []).filter((t) => t.type === "blob");
+  const fetchGitignoreRules = async (blobSha) => {
+    if (!blobSha) return [];
+    try {
+      const giBlob = await githubApiFetch(
+        token,
+        `${repoBase}/git/blobs/${blobSha}`
+      );
+      const giText = giBlob.encoding === "base64" && typeof giBlob.content === "string" ? Buffer.from(giBlob.content.replace(/\n/g, ""), "base64").toString("utf8") : typeof giBlob.content === "string" ? giBlob.content : "";
+      return giText ? parseGitignoreRules(giText.slice(0, 32e3)) : [];
+    } catch {
+      return [];
+    }
+  };
+  const cleanSubdirForIgnore = (input.subdir || "").trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  const rootGitignore = blobItems.find((t) => t.path === ".gitignore");
+  const subdirGitignore = cleanSubdirForIgnore ? blobItems.find((t) => t.path === `${cleanSubdirForIgnore}/.gitignore`) : void 0;
+  const [gitignoreRules, subdirGitignoreRules] = await Promise.all([
+    fetchGitignoreRules(rootGitignore?.sha),
+    fetchGitignoreRules(subdirGitignore?.sha)
+  ]);
   const { selected, totalMatchingFiles, truncated } = selectGitHubFilesForImport(
     treeData.tree || [],
     {
       subdir: input.subdir,
       requestedPaths: input.paths,
-      maxFiles: MAX_VIRTUAL_FILES
+      maxFiles: MAX_VIRTUAL_FILES,
+      gitignoreRules,
+      subdirGitignoreRules
     }
   );
   if (selected.length === 0) {
@@ -19327,10 +19432,14 @@ function createApiApp() {
     sensitiveOpsLimiter
   );
   app2.get("/api/health", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     res.json({
       status: "ok",
       agent: "Kova",
       geminiConfigured: Boolean(getGeminiOrGoogleApiKey()),
+      nvidiaConfigured: Boolean(
+        process.env.NVIDIA_API_KEY?.trim() || process.env.NVIDIA_NIM_API_KEY?.trim()
+      ),
       openrouterConfigured: isOpenRouterConfigured(),
       githubOAuthConfigured: Boolean(
         process.env.GITHUB_CLIENT_ID?.trim() && process.env.GITHUB_CLIENT_SECRET?.trim()
@@ -22270,9 +22379,15 @@ data: ${JSON.stringify(event)}
         return;
       }
       if (req.path.startsWith("/api")) {
-        const message = err instanceof Error ? err.message : "Internal server error.";
-        console.error("[API Unhandled Error]", req.path, message);
-        res.status(500).json({ error: message });
+        const rawStatus = typeof err?.status === "number" ? err.status : typeof err?.statusCode === "number" ? err.statusCode : 500;
+        const status = rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500;
+        const isClientError = status >= 400 && status < 500;
+        const errMessage = err instanceof Error ? err.message : "Internal server error.";
+        const responseMessage = isClientError && err?.type === "entity.parse.failed" ? "Invalid JSON request body." : isClientError && err?.type === "entity.too.large" ? "Request payload exceeds the 18 MB limit." : errMessage;
+        if (!isClientError) {
+          console.error("[API Unhandled Error]", req.path, errMessage);
+        }
+        res.status(status).json({ error: responseMessage });
         return;
       }
       next(err);

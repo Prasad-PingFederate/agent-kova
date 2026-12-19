@@ -308,7 +308,7 @@ export function SkillsRegistryView({
           <div
             role="group"
             aria-label="Filter skills by category"
-            className="flex items-center gap-1 p-1 bg-zinc-200/70 dark:bg-zinc-800 rounded-lg overflow-x-auto"
+            className="flex items-center gap-1 p-1 bg-zinc-200/70 dark:bg-zinc-800 rounded-lg overflow-x-auto max-w-full w-full sm:w-auto snap-x"
           >
             {SKILL_TABS.map((tab) => (
               <button

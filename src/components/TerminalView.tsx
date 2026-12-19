@@ -2223,34 +2223,42 @@ export function TerminalView({
           e.preventDefault();
           if (!isBusy) void executeCommand(input);
         }}
-        className="shrink-0 flex items-center gap-2 px-4 py-3 bg-[#18181B] border-t border-zinc-800 font-mono text-sm"
+        className="shrink-0 px-3 sm:px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#18181B] border-t border-zinc-800 font-mono text-sm space-y-1"
       >
-        <span className="text-emerald-400 font-semibold shrink-0 select-none">
-          {promptPrefix}
-        </span>
-        <input
-          ref={inputRef}
-          type="text"
-          value={input}
-          disabled={isBusy}
-          onChange={(e) => {
-            setInput(e.target.value);
-            if (tabHint) setTabHint('');
-          }}
-          onKeyDown={handleKeyDown}
-          placeholder={isBusy ? 'Running command... (Ctrl+C to stop)' : 'Type a command (e.g. git status, git clone owner/repo, ollama show, ask, help)...'}
-          aria-label="Terminal command input"
-          autoComplete="off"
-          spellCheck={false}
-          className="flex-1 min-w-0 bg-transparent text-zinc-100 placeholder-zinc-500 focus:outline-none disabled:opacity-60"
-        />
-        <button
-          type="submit"
-          disabled={isBusy || !input.trim()}
-          className="px-3 py-1 rounded-md text-xs font-semibold bg-[#1D4ED8] hover:bg-[#1E40AF] text-white disabled:opacity-40 cursor-pointer shrink-0"
-        >
-          Run
-        </button>
+        <div className="sm:hidden text-[11px] text-emerald-400/85 truncate select-none">
+          {promptPrefix.replace(/\s*\$$/, '')}
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="hidden sm:inline text-emerald-400 font-semibold shrink-0 select-none">
+            {promptPrefix}
+          </span>
+          <span className="sm:hidden text-emerald-400 font-semibold shrink-0 select-none">
+            $
+          </span>
+          <input
+            ref={inputRef}
+            type="text"
+            value={input}
+            disabled={isBusy}
+            onChange={(e) => {
+              setInput(e.target.value);
+              if (tabHint) setTabHint('');
+            }}
+            onKeyDown={handleKeyDown}
+            placeholder={isBusy ? 'Running... (Ctrl+C to stop)' : 'Type a command (help, git status, ask)...'}
+            aria-label="Terminal command input"
+            autoComplete="off"
+            spellCheck={false}
+            className="flex-1 min-w-0 bg-transparent text-zinc-100 placeholder-zinc-500 focus:outline-none disabled:opacity-60"
+          />
+          <button
+            type="submit"
+            disabled={isBusy || !input.trim()}
+            className="px-3 py-1 rounded-md text-xs font-semibold bg-[#1D4ED8] hover:bg-[#1E40AF] text-white disabled:opacity-40 cursor-pointer shrink-0"
+          >
+            Run
+          </button>
+        </div>
       </form>
     </div>
   );

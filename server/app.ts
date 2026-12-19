@@ -261,10 +261,14 @@ export function createApiApp(): express.Express {
   );
 
   app.get('/api/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       status: 'ok',
       agent: 'Kova',
       geminiConfigured: Boolean(getGeminiOrGoogleApiKey()),
+      nvidiaConfigured: Boolean(
+        process.env.NVIDIA_API_KEY?.trim() || process.env.NVIDIA_NIM_API_KEY?.trim(),
+      ),
       openrouterConfigured: isOpenRouterConfigured(),
       githubOAuthConfigured: Boolean(
         process.env.GITHUB_CLIENT_ID?.trim() && process.env.GITHUB_CLIENT_SECRET?.trim(),
@@ -4102,9 +4106,25 @@ export function createApiApp(): express.Express {
         return;
       }
       if (req.path.startsWith('/api')) {
-        const message = err instanceof Error ? err.message : 'Internal server error.';
-        console.error('[API Unhandled Error]', req.path, message);
-        res.status(500).json({ error: message });
+        const rawStatus =
+          typeof (err as { status?: unknown; statusCode?: unknown })?.status === 'number'
+            ? (err as { status: number }).status
+            : typeof (err as { statusCode?: unknown })?.statusCode === 'number'
+              ? (err as { statusCode: number }).statusCode
+              : 500;
+        const status = rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500;
+        const isClientError = status >= 400 && status < 500;
+        const errMessage = err instanceof Error ? err.message : 'Internal server error.';
+        const responseMessage =
+          isClientError && (err as { type?: string })?.type === 'entity.parse.failed'
+            ? 'Invalid JSON request body.'
+            : isClientError && (err as { type?: string })?.type === 'entity.too.large'
+              ? 'Request payload exceeds the 18 MB limit.'
+              : errMessage;
+        if (!isClientError) {
+          console.error('[API Unhandled Error]', req.path, errMessage);
+        }
+        res.status(status).json({ error: responseMessage });
         return;
       }
       next(err);

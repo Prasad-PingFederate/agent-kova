@@ -2131,7 +2131,7 @@ export function CodeStudioView({
               )}
             </button>
 
-            <div role="tablist" aria-label="Code Studio views" className="inline-flex flex-wrap items-center gap-0.5 p-0.5 bg-zinc-200/70 dark:bg-zinc-800 rounded-lg max-w-full">
+            <div role="tablist" aria-label="Code Studio views" className="inline-flex flex-nowrap items-center gap-0.5 p-0.5 bg-zinc-200/70 dark:bg-zinc-800 rounded-lg max-w-full overflow-x-auto">
               <button
                 type="button"
                 role="tab"

@@ -376,8 +376,8 @@ export const WorkflowCanvasTab: React.FC<WorkflowCanvasTabProps> = ({
       {/* Top: Full-Width Visual DAG Canvas */}
       <div className="flex flex-col rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181B] overflow-hidden">
         {/* Canvas Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#111114]/70">
-          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 px-3.5 py-2.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#111114]/70">
+          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 min-w-0 overflow-x-auto pb-0.5 sm:pb-0">
             <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mr-1 whitespace-nowrap shrink-0">
               Add node
             </span>

@@ -612,12 +612,12 @@ function KovaAppShell() {
         </div>
 
         {/* Scrollable Navigation + Recent Sessions */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-2.5 py-1 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 py-1.5 space-y-4">
           <nav aria-label="Main navigation" className="space-y-4">
             {/* Core Studios */}
             <div className="space-y-0.5">
               {!collapsed && (
-                <div className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                <div className="px-3 pb-1 text-xs font-semibold text-zinc-400 dark:text-zinc-500 tracking-wide">
                   Studio
                 </div>
               )}
@@ -627,7 +627,7 @@ function KovaAppShell() {
             {/* Operations & Memory */}
             <div className="space-y-0.5">
               {!collapsed && (
-                <div className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                <div className="px-3 pb-1 text-xs font-semibold text-zinc-400 dark:text-zinc-500 tracking-wide">
                   Agent
                 </div>
               )}
@@ -671,9 +671,9 @@ function KovaAppShell() {
 
           {/* Recent Sessions (only shown when expanded) */}
           {!collapsed && (
-            <div className="pt-2 border-t border-zinc-200/70 dark:border-zinc-800/70">
+            <div className="pt-2.5 pb-2 border-t border-zinc-200/70 dark:border-zinc-800/70">
               <div className="flex items-center justify-between px-3 mb-1.5">
-                <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                <span className="text-xs font-semibold text-zinc-400 dark:text-zinc-500 tracking-wide">
                   Recent
                 </span>
                 <button
@@ -731,7 +731,7 @@ function KovaAppShell() {
         </div>
 
         {/* Quiet AI-Studio-style Compact Footer */}
-        <div className="p-2.5 border-t border-zinc-200/80 dark:border-zinc-800/80 space-y-2 shrink-0">
+        <div className="relative p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] border-t border-zinc-200/80 dark:border-zinc-800/80 bg-[#F7F7F8] dark:bg-[#131316] shadow-[0_-6px_16px_-12px_rgba(0,0,0,0.18)] space-y-1.5 shrink-0">
           {authDomainIssue ? (
             !collapsed && (
               <div className="p-2 rounded-lg border border-amber-300 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 text-xs text-amber-900 dark:text-amber-200 space-y-1">
@@ -965,7 +965,7 @@ function KovaAppShell() {
   };
 
   return (
-    <div className="h-screen overflow-hidden flex bg-[#FAFAFA] dark:bg-[#111114] text-zinc-900 dark:text-zinc-100">
+    <div className="h-dvh overflow-hidden flex bg-[#FAFAFA] dark:bg-[#111114] text-zinc-900 dark:text-zinc-100">
       {/* Desktop Sidebar */}
       <aside
         className={`hidden lg:block shrink-0 h-full transition-[width] duration-150 ${
@@ -978,12 +978,12 @@ function KovaAppShell() {
       {/* Mobile Navigation Drawer */}
       {mobileNavOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
-          <div className="w-64 max-w-[85vw] h-full">{renderSidebar(true)}</div>
+          <div className="w-[272px] max-w-[85vw] h-full shadow-2xl">{renderSidebar(true)}</div>
           <button
             type="button"
             aria-label="Close navigation backdrop"
             onClick={() => setMobileNavOpen(false)}
-            className="flex-1 bg-black/50 cursor-pointer"
+            className="flex-1 bg-black/45 backdrop-blur-[1px] cursor-pointer"
           />
         </div>
       )}

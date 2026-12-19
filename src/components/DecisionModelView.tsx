@@ -426,12 +426,13 @@ export function DecisionModelView() {
                       </button>
                     </div>
 
-                    <input
-                      type="text"
+                    <textarea
+                      rows={2}
                       value={q.instructions}
                       onChange={(e) => updateQuestion(idx, { instructions: e.target.value })}
                       placeholder="Question instructions..."
-                      className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#18181B] border border-zinc-300 dark:border-zinc-700 rounded text-zinc-900 dark:text-zinc-100"
+                      aria-label={`Question ${idx + 1} instructions`}
+                      className="w-full px-2.5 py-1.5 text-xs leading-relaxed bg-white dark:bg-[#18181B] border border-zinc-300 dark:border-zinc-700 rounded text-zinc-900 dark:text-zinc-100 resize-y"
                     />
 
                     {q.type === 'choice' && (

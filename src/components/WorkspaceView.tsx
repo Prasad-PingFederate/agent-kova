@@ -781,6 +781,16 @@ export function WorkspaceView({
                   </button>
                 </div>
 
+                {/* Subtle Nano Banana Architectural Accent */}
+                <div className="pointer-events-none select-none flex justify-center mb-1">
+                  <img
+                    src="/src/assets/images/kova_workspace_accent_1797648791052.jpg"
+                    alt=""
+                    aria-hidden="true"
+                    className="w-full max-w-[460px] h-28 sm:h-36 object-cover rounded-2xl opacity-75 dark:opacity-15 dark:invert dark:hue-rotate-180 mix-blend-multiply dark:mix-blend-screen [mask-image:radial-gradient(ellipse_at_center,black_45%,transparent_100%)]"
+                  />
+                </div>
+
                 {/* Calm Centered Hero Heading */}
                 <h1 className="text-center font-display text-2xl sm:text-4xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
                   Build and automate with Kova

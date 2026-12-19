@@ -204,8 +204,8 @@ export function CreativeStudioView() {
     <div className="h-full overflow-y-auto px-4 sm:px-6 py-6 bg-[#FAFAFA] dark:bg-[#111114]">
       <div className="max-w-6xl mx-auto space-y-5">
         <h1 className="sr-only">Creative Studio</h1>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3.5">
-          <div role="tablist" aria-label="Creative Studio tools" className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3.5">
+          <div role="tablist" aria-label="Creative Studio tools" className="flex flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto max-w-full pb-0.5 sm:pb-0">
             {[
               { id: 'tts' as const, label: 'Voice Synthesis (TTS)', icon: Volume2 },
               { id: 'podcast' as const, label: 'Dual-Speaker Podcast', icon: Mic },

@@ -2243,7 +2243,7 @@ export function SalesAgentView({
               <div
                 role="tablist"
                 aria-label="Sales workflow stages"
-                className="flex flex-wrap items-center gap-0.5 p-0.5 bg-zinc-100 dark:bg-white/[0.05] rounded-lg"
+                className="flex flex-nowrap sm:flex-wrap items-center gap-0.5 p-0.5 bg-zinc-100 dark:bg-white/[0.05] rounded-lg overflow-x-auto max-w-full"
               >
                 {SALES_WORKFLOW_STAGES.map((stage) => {
                   const stageActive = activeStage.id === stage.id;
@@ -2336,7 +2336,7 @@ export function SalesAgentView({
               <div
                 role="tablist"
                 aria-label={`${activeStage.shortLabel} views`}
-                className="flex flex-wrap items-center gap-1"
+                className="flex flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto max-w-full"
               >
                 {activeStage.tabs.map((tab) => {
                   const active = activeTab === tab.id;
