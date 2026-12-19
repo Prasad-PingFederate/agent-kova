@@ -294,6 +294,7 @@ export async function sendSalesServerEmail(input: {
           ? { headers: { 'In-Reply-To': validated.inReplyTo, References: validated.inReplyTo } }
           : {}),
       }),
+      signal: AbortSignal.timeout(15_000),
     });
     const data = (await response.json().catch(() => ({}))) as {
       messageId?: string;
@@ -334,6 +335,7 @@ export async function sendSalesServerEmail(input: {
           ? { headers: { 'In-Reply-To': validated.inReplyTo, References: validated.inReplyTo } }
           : {}),
       }),
+      signal: AbortSignal.timeout(15_000),
     });
     const data = (await response.json().catch(() => ({}))) as {
       id?: string;
@@ -615,6 +617,7 @@ export async function testSalesMailConnection(params: {
     try {
       const res = await fetch('https://api.brevo.com/v3/account', {
         headers: { 'api-key': brevoApiKey, Accept: 'application/json' },
+        signal: AbortSignal.timeout(12_000),
       });
       const data = (await res.json().catch(() => ({}))) as {
         email?: string;
@@ -635,6 +638,7 @@ export async function testSalesMailConnection(params: {
     try {
       const res = await fetch('https://api.resend.com/domains', {
         headers: { Authorization: `Bearer ${resendApiKey}` },
+        signal: AbortSignal.timeout(12_000),
       });
       const data = (await res.json().catch(() => ({}))) as {
         data?: Array<{ name?: string; status?: string }>;

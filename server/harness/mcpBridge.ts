@@ -1,4 +1,5 @@
 import { sanitizeExternalOutput } from './policy';
+import { validateAndResolveExternalUrl } from '../secretsProxy';
 
 export interface McpServerConfig {
   name: string;
@@ -10,6 +11,10 @@ const registeredServers = new Map<string, McpServerConfig>();
 
 export function registerMcpServer(config: McpServerConfig): void {
   registeredServers.set(config.name, config);
+}
+
+export function removeMcpServer(name: string): boolean {
+  return registeredServers.delete(name);
 }
 
 export function listMcpServers(): McpServerConfig[] {
@@ -32,7 +37,8 @@ export async function callMcpTool(
   }
 
   try {
-    const res = await fetch(server.url, {
+    const safeUrl = await validateAndResolveExternalUrl(server.url);
+    const res = await fetch(safeUrl.toString(), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -44,6 +50,7 @@ export async function callMcpTool(
         method: 'tools/call',
         params: { name: toolName, arguments: args },
       }),
+      signal: AbortSignal.timeout(12_000),
     });
 
     const text = await res.text();

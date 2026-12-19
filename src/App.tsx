@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   Brain,
   Briefcase,
@@ -33,27 +33,66 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { AutomationsView } from './components/AutomationsView';
-import { CiAutopilotStandaloneApp } from './components/CiAutopilotStandaloneApp';
-import { CiAutopilotView } from './components/CiAutopilotView';
-import { CodeStudioView } from './components/CodeStudioView';
-import { CreativeStudioView } from './components/CreativeStudioView';
-import { DecisionModelView } from './components/DecisionModelView';
+import { ConnectionStatusBadge } from './components/ConnectionStatusBadge';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
-import { GoogleWorkspaceView } from './components/GoogleWorkspaceView';
-import { LocalLlmModal } from './components/LocalLlmModal';
-import { MemoryVaultView } from './components/MemoryVaultView';
-import { MinisView } from './components/MinisView';
-import { MonitorView } from './components/MonitorView';
-import { PublicVoiceCallRoom } from './components/PublicVoiceCallRoom';
-import { SalesAgentView } from './components/SalesAgentView';
-import { SkillsRegistryView } from './components/SkillsRegistryView';
-import { SoulConfigView } from './components/SoulConfigView';
-import { TerminalView } from './components/TerminalView';
-import { ConnectionStatusBadge, WindowsDesktopModal } from './components/WindowsDesktopModal';
-import { WorkflowStudioView } from './components/WorkflowStudioView';
 import { WorkspaceView } from './components/WorkspaceView';
+
+// Lazy-load secondary views and heavy modals to keep initial bundle lean
+const AutomationsView = lazy(() =>
+  import('./components/AutomationsView').then((m) => ({ default: m.AutomationsView })),
+);
+const CiAutopilotStandaloneApp = lazy(() =>
+  import('./components/CiAutopilotStandaloneApp').then((m) => ({ default: m.CiAutopilotStandaloneApp })),
+);
+const CiAutopilotView = lazy(() =>
+  import('./components/CiAutopilotView').then((m) => ({ default: m.CiAutopilotView })),
+);
+const CodeStudioView = lazy(() =>
+  import('./components/CodeStudioView').then((m) => ({ default: m.CodeStudioView })),
+);
+const CreativeStudioView = lazy(() =>
+  import('./components/CreativeStudioView').then((m) => ({ default: m.CreativeStudioView })),
+);
+const DecisionModelView = lazy(() =>
+  import('./components/DecisionModelView').then((m) => ({ default: m.DecisionModelView })),
+);
+const GoogleWorkspaceView = lazy(() =>
+  import('./components/GoogleWorkspaceView').then((m) => ({ default: m.GoogleWorkspaceView })),
+);
+const LocalLlmModal = lazy(() =>
+  import('./components/LocalLlmModal').then((m) => ({ default: m.LocalLlmModal })),
+);
+const MemoryVaultView = lazy(() =>
+  import('./components/MemoryVaultView').then((m) => ({ default: m.MemoryVaultView })),
+);
+const MinisView = lazy(() =>
+  import('./components/MinisView').then((m) => ({ default: m.MinisView })),
+);
+const MonitorView = lazy(() =>
+  import('./components/MonitorView').then((m) => ({ default: m.MonitorView })),
+);
+const PublicVoiceCallRoom = lazy(() =>
+  import('./components/PublicVoiceCallRoom').then((m) => ({ default: m.PublicVoiceCallRoom })),
+);
+const SalesAgentView = lazy(() =>
+  import('./components/SalesAgentView').then((m) => ({ default: m.SalesAgentView })),
+);
+const SkillsRegistryView = lazy(() =>
+  import('./components/SkillsRegistryView').then((m) => ({ default: m.SkillsRegistryView })),
+);
+const SoulConfigView = lazy(() =>
+  import('./components/SoulConfigView').then((m) => ({ default: m.SoulConfigView })),
+);
+const TerminalView = lazy(() =>
+  import('./components/TerminalView').then((m) => ({ default: m.TerminalView })),
+);
+const WindowsDesktopModal = lazy(() =>
+  import('./components/WindowsDesktopModal').then((m) => ({ default: m.WindowsDesktopModal })),
+);
+const WorkflowStudioView = lazy(() =>
+  import('./components/WorkflowStudioView').then((m) => ({ default: m.WorkflowStudioView })),
+);
 import { useKovaWorkspace } from './hooks/useKovaWorkspace';
 import { usePWAInstall, useServerHealthStatus } from './hooks/usePWAInstall';
 import { buildWorkspaceExportBundle } from './lib/agentEngine';
@@ -74,7 +113,27 @@ import type { AgentArtifact, LlmRuntimeConfig, WorkspaceView as ActiveView } fro
 const EMBLEM_SRC = '/src/assets/images/agent_kova_logo_1796987745146.jpg';
 const THEME_STORAGE_KEY = 'kova_theme_v1';
 const SIDEBAR_COLLAPSED_KEY = 'kova_sidebar_collapsed_v1';
+const SIDEBAR_MODE_KEY = 'kova_sidebar_mode_v1';
+const CORE_FOCUSED_VIEWS: ActiveView[] = ['workspace', 'code', 'tasks', 'memory', 'soul'];
 const APP_MODULE_VIEWS: ActiveView[] = ['minis', 'monitor', 'creative', 'decisions'];
+
+function ViewLoadingFallback({ label }: { label?: string }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="h-full w-full flex items-center justify-center bg-[#FAFAFA] dark:bg-[#111114] text-xs text-zinc-500 dark:text-zinc-400"
+    >
+      <div className="flex items-center gap-2.5">
+        <span
+          className="w-3.5 h-3.5 rounded-full border-2 border-zinc-300 dark:border-zinc-700 border-t-[#1D4ED8] animate-spin"
+          aria-hidden="true"
+        />
+        <span>{label ? `Loading ${label}…` : 'Loading view…'}</span>
+      </div>
+    </div>
+  );
+}
 
 function KovaAppShell() {
   const {
@@ -139,6 +198,10 @@ function KovaAppShell() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true';
+  });
+  const [sidebarMode, setSidebarMode] = useState<'full' | 'focused'>(() => {
+    if (typeof window === 'undefined') return 'full';
+    return window.localStorage.getItem(SIDEBAR_MODE_KEY) === 'focused' ? 'focused' : 'full';
   });
   const [resourcesOpen, setResourcesOpen] = useState(false);
   const [emblemFailed, setEmblemFailed] = useState(false);
@@ -214,6 +277,12 @@ function KovaAppShell() {
       window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, sidebarCollapsed ? 'true' : 'false');
     }
   }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(SIDEBAR_MODE_KEY, sidebarMode);
+    }
+  }, [sidebarMode]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -621,7 +690,12 @@ function KovaAppShell() {
                   Studio
                 </div>
               )}
-              {studioNavItems.map((item) => renderNavRow(item, collapsed))}
+              {(sidebarMode === 'focused'
+                ? studioNavItems.filter(
+                    (item) => CORE_FOCUSED_VIEWS.includes(item.id) || item.id === activeView,
+                  )
+                : studioNavItems
+              ).map((item) => renderNavRow(item, collapsed))}
             </div>
 
             {/* Operations & Memory */}
@@ -631,40 +705,59 @@ function KovaAppShell() {
                   Agent
                 </div>
               )}
-              {systemNavItems.map((item) => renderNavRow(item, collapsed))}
+              {(sidebarMode === 'focused'
+                ? systemNavItems.filter(
+                    (item) => CORE_FOCUSED_VIEWS.includes(item.id) || item.id === activeView,
+                  )
+                : systemNavItems
+              ).map((item) => renderNavRow(item, collapsed))}
 
-              {!collapsed ? (
-                <div>
-                  <button
-                    type="button"
-                    aria-expanded={appsDrawerOpen}
-                    onClick={() => setAppsDrawerOpen((open) => !open)}
-                    className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 text-[13px] rounded-lg transition-colors cursor-pointer ${
-                      APP_MODULE_VIEWS.includes(activeView)
-                        ? 'text-zinc-950 dark:text-white font-medium'
-                        : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/[0.05] hover:text-zinc-900 dark:hover:text-zinc-100 font-normal'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <Layers className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span className="truncate">Apps</span>
-                    </span>
-                    {appsDrawerOpen ? (
-                      <ChevronDown className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
-                    ) : (
-                      <ChevronRight className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+              {(sidebarMode === 'full' || APP_MODULE_VIEWS.includes(activeView)) &&
+                (!collapsed ? (
+                  <div>
+                    <button
+                      type="button"
+                      aria-expanded={appsDrawerOpen}
+                      onClick={() => setAppsDrawerOpen((open) => !open)}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 text-[13px] rounded-lg transition-colors cursor-pointer ${
+                        APP_MODULE_VIEWS.includes(activeView)
+                          ? 'text-zinc-950 dark:text-white font-medium'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/[0.05] hover:text-zinc-900 dark:hover:text-zinc-100 font-normal'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Layers className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span className="truncate">Apps</span>
+                      </span>
+                      {appsDrawerOpen ? (
+                        <ChevronDown className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+                      )}
+                    </button>
+                    {appsDrawerOpen && (
+                      <div className="mt-0.5 pl-3 space-y-0.5">
+                        {moduleNavItems.map((item) => renderNavRow(item, false, true))}
+                      </div>
                     )}
-                  </button>
-                  {appsDrawerOpen && (
-                    <div className="mt-0.5 pl-3 space-y-0.5">
-                      {moduleNavItems.map((item) => renderNavRow(item, false, true))}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="pt-1 border-t border-zinc-200/70 dark:border-zinc-800/70 space-y-0.5">
-                  {moduleNavItems.map((item) => renderNavRow(item, true))}
-                </div>
+                  </div>
+                ) : (
+                  <div className="pt-1 border-t border-zinc-200/70 dark:border-zinc-800/70 space-y-0.5">
+                    {moduleNavItems.map((item) => renderNavRow(item, true))}
+                  </div>
+                ))}
+
+              {!collapsed && (
+                <button
+                  type="button"
+                  onClick={() => setSidebarMode((m) => (m === 'focused' ? 'full' : 'focused'))}
+                  aria-pressed={sidebarMode === 'focused'}
+                  className="mt-1 w-full flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-white/[0.04] rounded-lg transition-colors cursor-pointer"
+                >
+                  <span>
+                    {sidebarMode === 'focused' ? 'Show all 15 tools' : 'Focus mode'}
+                  </span>
+                </button>
               )}
             </div>
           </nav>
@@ -795,7 +888,13 @@ function KovaAppShell() {
               setModelHubOpen(true);
               setMobileNavOpen(false);
             }}
-            title="Configure Cloud or Local LLM engine"
+            title={`Configure Cloud or Local LLM engine (${
+              llmConfig.engine === 'cloud_open'
+                ? llmConfig.cloudModel || llmConfig.openrouterModel || llmConfig.cloudProvider
+                : llmConfig.engine === 'local_llm'
+                  ? llmConfig.model
+                  : 'Gemini 4 Cloud'
+            })`}
             className={`w-full flex items-center ${
               collapsed ? 'justify-center px-2 py-1.5' : 'justify-between gap-2 px-2.5 py-1.5'
             } text-xs rounded-lg text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/60 dark:hover:bg-white/[0.06] transition-colors cursor-pointer`}
@@ -1034,6 +1133,8 @@ function KovaAppShell() {
 
         {/* Active View Viewport */}
         <main className="flex-1 min-h-0">
+          <ErrorBoundary resetKey={activeView} compact viewLabel={breadcrumbLabel[activeView]}>
+            <Suspense fallback={<ViewLoadingFallback label={breadcrumbLabel[activeView]} />}>
           {activeView === 'workspace' && activeSession && (
             <WorkspaceView
               session={activeSession}
@@ -1255,25 +1356,36 @@ function KovaAppShell() {
               onRevokeApprovalRule={revokeApprovalRule}
               onResetApprovalPolicy={resetApprovalPolicy}
               onOpenModelHub={() => setModelHubOpen(true)}
+              onOpenGoogleWorkspace={() => setActiveView('tasks')}
               onOpenWindowsDesktop={() => setWindowsDesktopOpen(true)}
               onSaveSoul={updateSoul}
               onExportWorkspaceJson={handleExportWorkspaceJson}
             />
           )}
+            </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
 
-      <LocalLlmModal
-        open={modelHubOpen}
-        config={llmConfig}
-        onClose={() => setModelHubOpen(false)}
-        onSaveConfig={(next) => setLlmConfig(next)}
-      />
+      {modelHubOpen && (
+        <Suspense fallback={null}>
+          <LocalLlmModal
+            open={modelHubOpen}
+            config={llmConfig}
+            onClose={() => setModelHubOpen(false)}
+            onSaveConfig={(next) => setLlmConfig(next)}
+          />
+        </Suspense>
+      )}
 
-      <WindowsDesktopModal
-        open={windowsDesktopOpen}
-        onClose={() => setWindowsDesktopOpen(false)}
-      />
+      {windowsDesktopOpen && (
+        <Suspense fallback={null}>
+          <WindowsDesktopModal
+            open={windowsDesktopOpen}
+            onClose={() => setWindowsDesktopOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
@@ -1285,7 +1397,9 @@ export default function App() {
   if (callRoomMatch) {
     return (
       <ErrorBoundary>
-        <PublicVoiceCallRoom roomId={callRoomMatch[1]} />
+        <Suspense fallback={<ViewLoadingFallback label="Voice Call Room" />}>
+          <PublicVoiceCallRoom roomId={callRoomMatch[1]} />
+        </Suspense>
       </ErrorBoundary>
     );
   }
@@ -1293,7 +1407,9 @@ export default function App() {
   if (/^\/ci-autopilot(\/|$)/.test(pathname)) {
     return (
       <ErrorBoundary>
-        <CiAutopilotStandaloneApp />
+        <Suspense fallback={<ViewLoadingFallback label="CI Autopilot" />}>
+          <CiAutopilotStandaloneApp />
+        </Suspense>
       </ErrorBoundary>
     );
   }

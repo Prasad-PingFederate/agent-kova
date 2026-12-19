@@ -211,6 +211,11 @@ export async function transcribeUploadedAudio(input: {
     throw new Error('Audio clip exceeds maximum size (7 MB).');
   }
 
+  const rawMime = (input.mimeType || 'audio/mp3').trim().toLowerCase().split(';')[0];
+  if (!rawMime.startsWith('audio/')) {
+    throw new Error('Only audio MIME types are supported for transcription.');
+  }
+
   assertWithinBudget();
   const ai = getGeminiClient();
 
@@ -220,7 +225,7 @@ export async function transcribeUploadedAudio(input: {
       parts: [
         {
           inlineData: {
-            mimeType: input.mimeType || 'audio/mp3',
+            mimeType: rawMime,
             data: cleanBase64,
           },
         },

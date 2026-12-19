@@ -55,6 +55,7 @@ import { estimateInrCost, formatInrAmount } from '../lib/budgetMath';
 import {
   formatCompactModelChip,
   formatMissionControlsLabel,
+  formatModelAttributionLabel,
 } from '../lib/workspaceControls';
 import { MessageApprovalCardList, NeedsYouBanner } from './ApprovalCards';
 import { ArtifactStudio } from './ArtifactStudio';
@@ -725,7 +726,7 @@ export function WorkspaceView({
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Minimal Context Strip (shown only during active conversation) */}
         {messages.length > 0 && (
-          <div className="flex items-center justify-between gap-4 px-6 py-2.5 min-h-[44px]">
+          <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-2.5 min-h-[44px]">
             <h1 className="text-xs font-medium text-zinc-500 dark:text-zinc-400 truncate">
               {session.title}
             </h1>
@@ -771,6 +772,13 @@ export function WorkspaceView({
                   <button
                     type="button"
                     onClick={onOpenModelHub}
+                    title={`Configure Cloud or Local LLM engine (${
+                      llmConfig.engine === 'cloud_open'
+                        ? llmConfig.cloudModel || llmConfig.openrouterModel || llmConfig.cloudProvider
+                        : llmConfig.engine === 'local_llm'
+                          ? llmConfig.model
+                          : 'Gemini 4 Cloud'
+                    })`}
                     className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-zinc-200/70 dark:bg-white/[0.06] text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-white/[0.1] transition-colors cursor-pointer"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" aria-hidden="true" />
@@ -911,6 +919,14 @@ export function WorkspaceView({
                             <span className="font-display font-semibold text-zinc-900 dark:text-zinc-100">
                               Kova
                             </span>
+                            {msg.modelUsed && (
+                              <span
+                                className="text-zinc-500 dark:text-zinc-400"
+                                title={msg.modelUsed}
+                              >
+                                · {formatModelAttributionLabel(msg.modelUsed)}
+                              </span>
+                            )}
                             {msg.executionMode && msg.executionMode !== 'standard' && (
                               <span className="font-medium text-[#1D4ED8] dark:text-[#60A5FA]">
                                 · {msg.executionMode === 'harness' ? 'Harness²' : 'Auto Router'}

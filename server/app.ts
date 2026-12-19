@@ -42,6 +42,13 @@ import {
   routeMissionDecision,
 } from './decisionEngine.ts';
 import { runHarnessLoop } from './harnessRunner.ts';
+import { createHarnessRouter } from './routers/harnessRouter.ts';
+import { createOpenAiCompatRouter } from './routers/openaiCompatRouter.ts';
+import {
+  buildOpenApiSpec,
+  renderLlmsFullTxt,
+  renderLlmsTxt,
+} from './publicDiscovery.ts';
 import { generateMiniApp } from './miniGenerator.ts';
 import { runSalesAgentAction } from './salesRunner.ts';
 import {
@@ -256,6 +263,17 @@ export function createApiApp(): express.Express {
       '/api/ci-autopilot/trigger',
       '/api/ci-autopilot/heal',
       '/api/ci-autopilot/notify',
+      '/api/mcp/servers',
+      '/api/evals/run',
+      '/api/creative/tts',
+      '/api/creative/podcast',
+      '/api/creative/svg',
+      '/api/creative/transcribe',
+      '/api/decision/evaluate',
+      '/api/cloud-llm/chat',
+      '/api/cloud-llm/stream',
+      '/api/v1/chat/completions',
+      '/api/v1/tokens',
     ],
     sensitiveOpsLimiter,
   );
@@ -4058,6 +4076,37 @@ export function createApiApp(): express.Express {
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to process CI webhook.' });
     }
+  });
+
+  // Agent Harness MCP Server Registry & Regression Eval Runner (extracted router)
+  app.use('/api', createHarnessRouter());
+
+  // OpenAI-Compatible /api/v1 Auto-Router & Editor API (FreeAI-style)
+  app.use('/api/v1', createOpenAiCompatRouter());
+
+  // Machine-readable AI discovery files (llms.txt, llms-full.txt, OpenAPI 3.1.0)
+  app.get('/llms.txt', (req, res) => {
+    const proto = (req.header('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+    const host = req.header('x-forwarded-host') || req.get('host') || 'www.agentkova.com';
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(renderLlmsTxt(`${proto}://${host}`));
+  });
+
+  app.get('/llms-full.txt', (req, res) => {
+    const proto = (req.header('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+    const host = req.header('x-forwarded-host') || req.get('host') || 'www.agentkova.com';
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(renderLlmsFullTxt(`${proto}://${host}`));
+  });
+
+  app.get('/openapi.json', (req, res) => {
+    const proto = (req.header('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+    const host = req.header('x-forwarded-host') || req.get('host') || 'www.agentkova.com';
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json(buildOpenApiSpec(`${proto}://${host}`));
   });
 
   // Crawlable Public Product, Docs, Pricing, Privacy Policy, and Terms of Service SSR Routes

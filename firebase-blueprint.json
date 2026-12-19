@@ -235,6 +235,19 @@
         "status", "durationSec", "failureCount", "engineUsed", "prUrl", "summary",
         "createdAt", "updatedAt"
       ]
+    },
+    "McpServer": {
+      "title": "McpServer",
+      "description": "User-scoped external HTTPS MCP tool server endpoint saved for Kova's Harness registry.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9._\\-]+$" },
+        "url": { "type": "string", "minLength": 8, "maxLength": 320, "pattern": "^https://.*" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "url", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -281,6 +294,10 @@
     "/users/{userId}/ciRuns/{runId}": {
       "schema": { "$ref": "#/entities/CiWorkflowRunSummary" },
       "description": "User-scoped CI Autopilot tracked workflow run summaries."
+    },
+    "/users/{userId}/mcpServers/{serverId}": {
+      "schema": { "$ref": "#/entities/McpServer" },
+      "description": "User-scoped HTTPS MCP server endpoints registered in Kova Harness."
     }
   }
 }

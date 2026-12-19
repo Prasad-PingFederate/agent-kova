@@ -6924,7 +6924,10 @@ async function fetchGooglePublicCerts() {
   if (certCache && now < certCache.expiresAtMs) {
     return certCache.certs;
   }
-  const res = await fetch(GOOGLE_CERTS_URL, { method: "GET" });
+  const res = await fetch(GOOGLE_CERTS_URL, {
+    method: "GET",
+    signal: AbortSignal.timeout(1e4)
+  });
   if (!res.ok) {
     throw new Error(`Unable to fetch Google Auth public certificates (HTTP ${res.status}).`);
   }
@@ -8527,6 +8530,1810 @@ ${probeDossier}
     mutations: combinedMutations,
     tokenUsage: totalTokenUsage,
     thinkingTrace: composeRes.thinkingTrace
+  };
+}
+
+// server/routers/harnessRouter.ts
+import { Router } from "express";
+
+// server/harness/policy.ts
+var READ_ONLY_TOOLS = /* @__PURE__ */ new Set([
+  "memory_recall",
+  "safe_calculate",
+  "sandbox_eval",
+  "mcp_list_tools",
+  "workspace_read_file",
+  "verify_workspace"
+]);
+var WRITE_OR_EXTERNAL_TOOLS = /* @__PURE__ */ new Set([
+  "memory_save",
+  "skill_create",
+  "automation_create",
+  "artifact_create",
+  "spawn_subagent",
+  "mcp_call",
+  "workspace_write_file",
+  "workspace_run_command"
+]);
+function evaluateToolPolicy(toolName, mode = "allow_all") {
+  if (mode === "allow_all") {
+    return { allowed: true, requiresConfirmation: false };
+  }
+  if (READ_ONLY_TOOLS.has(toolName)) {
+    return { allowed: true, requiresConfirmation: false };
+  }
+  if (mode === "read_only" && WRITE_OR_EXTERNAL_TOOLS.has(toolName)) {
+    return {
+      allowed: false,
+      requiresConfirmation: false,
+      reason: `Tool "${toolName}" is blocked under read_only policy.`
+    };
+  }
+  if (mode === "ask_on_write" && WRITE_OR_EXTERNAL_TOOLS.has(toolName)) {
+    return {
+      allowed: true,
+      requiresConfirmation: true,
+      reason: `Tool "${toolName}" modifies state or calls external services.`
+    };
+  }
+  return { allowed: true, requiresConfirmation: false };
+}
+var SECRET_PATTERNS = [
+  /AIza[0-9A-Za-z\-_]{35}/g,
+  // Google / Gemini API keys
+  /sk-[0-9A-Za-z]{20,}/g,
+  // OpenAI / Anthropic style keys
+  /ghp_[0-9A-Za-z]{36}/g,
+  // GitHub PAT
+  /gho_[0-9A-Za-z]{36}/g,
+  // GitHub OAuth
+  /Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi
+];
+function redactSecrets(input) {
+  let output = input;
+  for (const pattern of SECRET_PATTERNS) {
+    output = output.replace(pattern, "[REDACTED_SECRET]");
+  }
+  return output;
+}
+
+// server/harness/mcpBridge.ts
+var registeredServers = /* @__PURE__ */ new Map();
+function registerMcpServer(config) {
+  registeredServers.set(config.name, config);
+}
+function removeMcpServer(name) {
+  return registeredServers.delete(name);
+}
+function listMcpServers() {
+  return Array.from(registeredServers.values());
+}
+
+// server/harness/compaction.ts
+function createBudgetState(maxTurns = 12, maxCharsBudget = 12e4) {
+  return {
+    turnsUsed: 0,
+    maxTurns,
+    estimatedCharsUsed: 0,
+    maxCharsBudget,
+    recentToolSignatures: []
+  };
+}
+function recordTurnAndCheckLoop(budget, toolName, args, charsDelta = 0) {
+  budget.turnsUsed += 1;
+  budget.estimatedCharsUsed += charsDelta;
+  if (budget.turnsUsed > budget.maxTurns) {
+    budget.abortedReason = `Turn budget exceeded (${budget.maxTurns} turns).`;
+    return { ok: false, reason: budget.abortedReason };
+  }
+  if (budget.estimatedCharsUsed > budget.maxCharsBudget) {
+    budget.abortedReason = `Context character budget exceeded (${budget.maxCharsBudget} chars).`;
+    return { ok: false, reason: budget.abortedReason };
+  }
+  const signature = `${toolName}:${JSON.stringify(args)}`;
+  budget.recentToolSignatures.push(signature);
+  if (budget.recentToolSignatures.length > 6) {
+    budget.recentToolSignatures.shift();
+  }
+  const len = budget.recentToolSignatures.length;
+  if (len >= 3 && budget.recentToolSignatures[len - 1] === budget.recentToolSignatures[len - 2] && budget.recentToolSignatures[len - 2] === budget.recentToolSignatures[len - 3]) {
+    budget.abortedReason = `Loop detected: "${toolName}" called 3 times in a row with identical arguments.`;
+    return { ok: false, reason: budget.abortedReason };
+  }
+  return { ok: true };
+}
+function compactHistory(history, maxChars = 16e3, keepRecent = 4) {
+  const totalChars = history.reduce((sum, m) => sum + m.content.length, 0);
+  if (totalChars <= maxChars || history.length <= keepRecent) {
+    return { history, compacted: false };
+  }
+  const older = history.slice(0, history.length - keepRecent);
+  const recent = history.slice(history.length - keepRecent);
+  const summaryLines = older.map((m) => {
+    const snippet = m.content.replace(/\s+/g, " ").slice(0, 180);
+    return `- [${m.role}]: ${snippet}${m.content.length > 180 ? "..." : ""}`;
+  });
+  const compactedSummary = {
+    role: "assistant",
+    content: `[Compacted earlier context (${older.length} messages)]
+${summaryLines.join("\n")}`
+  };
+  return {
+    history: [compactedSummary, ...recent],
+    compacted: true
+  };
+}
+
+// server/harness/sandbox.ts
+import vm from "node:vm";
+function runSandboxedJs(code, timeoutMs = 1500) {
+  const start = Date.now();
+  const logs = [];
+  const safeConsole = {
+    log: (...args) => {
+      logs.push(args.map((a) => formatValue(a)).join(" "));
+    },
+    warn: (...args) => {
+      logs.push(`[warn] ${args.map((a) => formatValue(a)).join(" ")}`);
+    },
+    error: (...args) => {
+      logs.push(`[error] ${args.map((a) => formatValue(a)).join(" ")}`);
+    }
+  };
+  const sandbox = {
+    console: safeConsole,
+    Math,
+    JSON,
+    Date,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    Map,
+    Set
+  };
+  try {
+    const context = vm.createContext(sandbox);
+    const script = new vm.Script(`"use strict";
+${code}`);
+    const rawResult = script.runInContext(context, { timeout: timeoutMs });
+    return {
+      ok: true,
+      result: redactSecrets(formatValue(rawResult)),
+      logs: logs.slice(0, 50).map(redactSecrets),
+      durationMs: Date.now() - start
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      logs: logs.slice(0, 50).map(redactSecrets),
+      error: redactSecrets(err instanceof Error ? err.message : String(err)),
+      durationMs: Date.now() - start
+    };
+  }
+}
+function formatValue(val) {
+  if (val === void 0) return "undefined";
+  if (val === null) return "null";
+  if (typeof val === "string") return val;
+  try {
+    return JSON.stringify(val, null, 2);
+  } catch {
+    return String(val);
+  }
+}
+
+// server/harness/evalRunner.ts
+async function runHarnessEvalSuite() {
+  const results = [];
+  const cases = [
+    {
+      name: "sandbox_js_execution",
+      fn: async () => {
+        const res = runSandboxedJs("const x = [1,2,3].reduce((a,b)=>a+b, 0); x * 2;");
+        return {
+          ok: res.ok && res.result === "12",
+          details: res.ok ? `result=${res.result}` : `error=${res.error}`
+        };
+      }
+    },
+    {
+      name: "sandbox_timeout_protection",
+      fn: async () => {
+        const res = runSandboxedJs("while(true){}", 100);
+        return {
+          ok: !res.ok && Boolean(res.error),
+          details: res.error ?? "did not timeout"
+        };
+      }
+    },
+    {
+      name: "policy_read_only_blocks_writes",
+      fn: async () => {
+        const d = evaluateToolPolicy("workspace_write_file", "read_only");
+        const r = evaluateToolPolicy("memory_recall", "read_only");
+        return {
+          ok: !d.allowed && r.allowed,
+          details: `writeAllowed=${d.allowed}, readAllowed=${r.allowed}`
+        };
+      }
+    },
+    {
+      name: "secret_redaction",
+      fn: async () => {
+        const out = redactSecrets("key=AIzaSyDummyKey1234567890123456789012345");
+        return {
+          ok: out.includes("[REDACTED_SECRET]") && !out.includes("AIzaSy"),
+          details: out
+        };
+      }
+    },
+    {
+      name: "loop_detection_aborts_after_3_identical_calls",
+      fn: async () => {
+        const b = createBudgetState(10, 5e4);
+        const c1 = recordTurnAndCheckLoop(b, "memory_recall", { query: "test" });
+        const c2 = recordTurnAndCheckLoop(b, "memory_recall", { query: "test" });
+        const c3 = recordTurnAndCheckLoop(b, "memory_recall", { query: "test" });
+        return {
+          ok: c1.ok && c2.ok && !c3.ok,
+          details: c3.reason ?? "no loop detected"
+        };
+      }
+    },
+    {
+      name: "history_compaction_triggers_over_limit",
+      fn: async () => {
+        const longHistory = Array.from({ length: 10 }, (_, i) => ({
+          role: i % 2 === 0 ? "user" : "assistant",
+          content: "x".repeat(2500)
+        }));
+        const res = compactHistory(longHistory, 5e3, 2);
+        return {
+          ok: res.compacted && res.history.length === 3,
+          details: `compacted=${res.compacted}, len=${res.history.length}`
+        };
+      }
+    }
+  ];
+  for (const c of cases) {
+    const start = Date.now();
+    try {
+      const outcome = await c.fn();
+      results.push({
+        name: c.name,
+        passed: outcome.ok,
+        durationMs: Date.now() - start,
+        details: outcome.details
+      });
+    } catch (err) {
+      results.push({
+        name: c.name,
+        passed: false,
+        durationMs: Date.now() - start,
+        details: err instanceof Error ? err.message : String(err)
+      });
+    }
+  }
+  const passed = results.filter((r) => r.passed).length;
+  return {
+    passed,
+    total: results.length,
+    passRate: results.length > 0 ? Math.round(passed / results.length * 100) : 0,
+    results
+  };
+}
+
+// server/routers/harnessRouter.ts
+var MAX_MCP_SERVERS = 20;
+var MCP_NAME_RE = /^[a-zA-Z0-9._-]+$/;
+function createHarnessRouter() {
+  const router = Router();
+  router.get("/mcp/servers", (_req, res) => {
+    res.json({
+      servers: listMcpServers().map((s) => ({ name: s.name, url: s.url }))
+    });
+  });
+  router.post("/mcp/servers", async (req, res) => {
+    if (!await enforceSalesOutboundAccess(req, res)) return;
+    const body = req.body;
+    const name = typeof body?.name === "string" ? body.name.trim().slice(0, 64) : "";
+    const rawUrl = typeof body?.url === "string" ? body.url.trim() : "";
+    if (!name || !MCP_NAME_RE.test(name)) {
+      res.status(400).json({
+        error: "Provide a valid MCP server name (letters, numbers, dots, dashes, underscores)."
+      });
+      return;
+    }
+    if (!rawUrl) {
+      res.status(400).json({ error: "Provide an HTTPS MCP server URL." });
+      return;
+    }
+    const existing = listMcpServers();
+    if (existing.length >= MAX_MCP_SERVERS && !existing.some((s) => s.name === name)) {
+      res.status(400).json({ error: `Maximum of ${MAX_MCP_SERVERS} registered MCP servers reached.` });
+      return;
+    }
+    try {
+      const safeUrl = await validateAndResolveExternalUrl(rawUrl);
+      registerMcpServer({ name, url: safeUrl.toString() });
+      res.status(201).json({
+        ok: true,
+        server: { name, url: safeUrl.toString() },
+        servers: listMcpServers().map((s) => ({ name: s.name, url: s.url }))
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : "MCP server URL was rejected by network safety check."
+      });
+    }
+  });
+  router.delete("/mcp/servers/:name", async (req, res) => {
+    if (!await enforceSalesOutboundAccess(req, res)) return;
+    const name = String(req.params.name || "").trim();
+    const removed = removeMcpServer(name);
+    if (!removed) {
+      res.status(404).json({ error: `MCP server "${name}" not found.` });
+      return;
+    }
+    res.json({
+      ok: true,
+      servers: listMcpServers().map((s) => ({ name: s.name, url: s.url }))
+    });
+  });
+  router.post("/evals/run", async (req, res) => {
+    if (!await enforceSalesOutboundAccess(req, res)) return;
+    try {
+      const report = await runHarnessEvalSuite();
+      res.json(report);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : "Failed to run harness eval suite."
+      });
+    }
+  });
+  return router;
+}
+
+// server/routers/openaiCompatRouter.ts
+import { Router as Router2 } from "express";
+
+// src/lib/freeModelRouter.ts
+var FREE_AUTO_ROUTES = [
+  {
+    id: "auto/coding:free",
+    name: "Auto Coding (Free)",
+    shortLabel: "Auto \xB7 Coding",
+    description: "Routes to the best available free coding model and automatically falls back on rate limits or capacity errors.",
+    taskKind: "coding"
+  },
+  {
+    id: "auto/reasoning:free",
+    name: "Auto Reasoning (Free)",
+    shortLabel: "Auto \xB7 Reasoning",
+    description: "Routes to the strongest free reasoning and planning model with automatic cross-provider failover.",
+    taskKind: "reasoning"
+  },
+  {
+    id: "auto/chat:free",
+    name: "Auto Chat (Free)",
+    shortLabel: "Auto \xB7 Chat",
+    description: "Routes to the fastest healthy free conversational model for low-latency replies.",
+    taskKind: "chat"
+  },
+  {
+    id: "auto/free",
+    name: "Auto Free",
+    shortLabel: "Auto \xB7 Free",
+    description: "Balanced zero-cost router across configured open-weight cloud providers with automatic failover.",
+    taskKind: "general"
+  }
+];
+var FREE_ROUTER_CANDIDATE_POOL = [
+  // Coding-first strong open models across all 4 supported providers
+  {
+    provider: "nvidia",
+    model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    label: "NVIDIA Nemotron 3.5 Super VL 120B",
+    strengths: ["coding", "reasoning", "general"],
+    priority: 100,
+    contextLength: 131072
+  },
+  {
+    provider: "huggingface",
+    model: "Qwen/Qwen2.5-Coder-32B-Instruct",
+    label: "Qwen 2.5 Coder 32B Instruct",
+    strengths: ["coding", "general"],
+    priority: 98,
+    contextLength: 32768
+  },
+  {
+    provider: "openrouter",
+    model: "openrouter/free",
+    label: "OpenRouter Auto Free",
+    strengths: ["general", "coding", "chat"],
+    priority: 92,
+    contextLength: 131072
+  },
+  {
+    provider: "openrouter",
+    model: "nvidia/nemotron-3-super-120b-a12b:free",
+    label: "Nemotron 3 Super 120B (OpenRouter Free)",
+    strengths: ["coding", "reasoning", "general"],
+    priority: 95,
+    contextLength: 131072
+  },
+  {
+    provider: "groq",
+    model: "llama-3.3-70b-versatile",
+    label: "Llama 3.3 70B Versatile (Groq)",
+    strengths: ["chat", "general", "coding"],
+    priority: 94,
+    contextLength: 131072
+  },
+  {
+    provider: "nvidia",
+    model: "nvidia/nemotron-3.5-lightning-30b-a3b",
+    label: "NVIDIA Nemotron 3.5 Lightning 30B",
+    strengths: ["chat", "coding", "general"],
+    priority: 91,
+    contextLength: 131072
+  },
+  {
+    provider: "huggingface",
+    model: "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16",
+    label: "Nemotron 3.5 Super VL 120B (HF)",
+    strengths: ["reasoning", "general", "coding"],
+    priority: 96,
+    contextLength: 131072
+  },
+  {
+    provider: "nvidia",
+    model: "nvidia/nemotron-3-ultra-550b-a55b",
+    label: "NVIDIA Nemotron 3 Ultra 550B",
+    strengths: ["reasoning", "coding"],
+    priority: 97,
+    contextLength: 131072
+  },
+  {
+    provider: "huggingface",
+    model: "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B",
+    label: "Nemotron 3 Super 120B (HF)",
+    strengths: ["chat", "general", "reasoning"],
+    priority: 89,
+    contextLength: 262144
+  },
+  {
+    provider: "openrouter",
+    model: "nvidia/nemotron-nano-9b-v2:free",
+    label: "Nemotron Nano 9B v2 (OpenRouter Free)",
+    strengths: ["chat", "general"],
+    priority: 84,
+    contextLength: 131072
+  }
+];
+function isFreeAutoRouteAlias(modelId) {
+  const normalized = modelId.trim().toLowerCase();
+  return normalized === "auto/free" || normalized === "auto/coding:free" || normalized === "auto/reasoning:free" || normalized === "auto/chat:free" || normalized === "auto";
+}
+function normalizeFreeAutoAlias(modelId) {
+  const normalized = modelId.trim().toLowerCase();
+  if (normalized === "auto/coding:free") return "auto/coding:free";
+  if (normalized === "auto/reasoning:free") return "auto/reasoning:free";
+  if (normalized === "auto/chat:free") return "auto/chat:free";
+  return "auto/free";
+}
+function candidateHealthKey(provider, model) {
+  return `${provider}:${model}`;
+}
+function isRetryableFallbackStatus(status) {
+  return status === 404 || status === 408 || status === 429 || status >= 500 && status <= 599;
+}
+function computeCooldownMs(status, retryAfterSec) {
+  if (typeof retryAfterSec === "number" && Number.isFinite(retryAfterSec) && retryAfterSec > 0) {
+    return Math.min(Math.max(Math.round(retryAfterSec * 1e3), 1e4), 3e5);
+  }
+  if (status === 429) return 6e4;
+  if (status === 404) return 18e4;
+  if (status >= 500) return 3e4;
+  return 15e3;
+}
+function buildFreeRouteFallbackChain(options) {
+  const {
+    alias,
+    configuredProviders,
+    healthByKey = {},
+    nowMs = Date.now(),
+    pool = FREE_ROUTER_CANDIDATE_POOL
+  } = options;
+  const descriptor = FREE_AUTO_ROUTES.find((r) => r.id === alias) ?? FREE_AUTO_ROUTES[FREE_AUTO_ROUTES.length - 1];
+  const available = pool.filter((candidate) => Boolean(configuredProviders[candidate.provider]));
+  return [...available].sort((a, b) => {
+    const aHealth = healthByKey[candidateHealthKey(a.provider, a.model)];
+    const bHealth = healthByKey[candidateHealthKey(b.provider, b.model)];
+    const aCooling = Boolean(aHealth && aHealth.cooldownUntilMs > nowMs);
+    const bCooling = Boolean(bHealth && bHealth.cooldownUntilMs > nowMs);
+    if (aCooling !== bCooling) return aCooling ? 1 : -1;
+    const aStrength = a.strengths.indexOf(descriptor.taskKind);
+    const bStrength = b.strengths.indexOf(descriptor.taskKind);
+    const aScore = a.priority + (aStrength === 0 ? 30 : aStrength > 0 ? 12 : 0);
+    const bScore = b.priority + (bStrength === 0 ? 30 : bStrength > 0 ? 12 : 0);
+    return bScore - aScore;
+  });
+}
+
+// src/lib/cloudOpenModels.ts
+var CLOUD_OPEN_PROVIDERS = [
+  {
+    id: "huggingface",
+    name: "Hugging Face Inference Router",
+    shortName: "Hugging Face",
+    envVar: "HF_TOKEN",
+    baseUrl: "https://router.huggingface.co/v1",
+    modelsUrl: "https://router.huggingface.co/v1/models",
+    chatCompletionsUrl: "https://router.huggingface.co/v1/chat/completions",
+    allowedHost: "router.huggingface.co",
+    defaultModel: "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16",
+    keySetupUrl: "https://huggingface.co/settings/tokens",
+    catalogUrl: "https://huggingface.co/collections/nvidia/nvidia-nemotron-v3",
+    freeTierHint: 'Uses your server HF_TOKEN (make sure "Make calls to Inference Providers" is enabled) against router.huggingface.co.'
+  },
+  {
+    id: "nvidia",
+    name: "NVIDIA NIM Free API",
+    shortName: "NVIDIA NIM",
+    envVar: "NVIDIA_API_KEY",
+    baseUrl: "https://integrate.api.nvidia.com/v1",
+    modelsUrl: "https://integrate.api.nvidia.com/v1/models",
+    chatCompletionsUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
+    allowedHost: "integrate.api.nvidia.com",
+    defaultModel: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    keySetupUrl: "https://build.nvidia.com/",
+    catalogUrl: "https://build.nvidia.com/models",
+    freeTierHint: "Official NVIDIA NIM serverless endpoint using NVIDIA_API_KEY (nvapi-\u2026) for Nemotron 3.5 / v3, Qwen 4, Kimi K3.1 & Cosmos."
+  },
+  {
+    id: "openrouter",
+    name: "OpenRouter Free Tier",
+    shortName: "OpenRouter Free",
+    envVar: "OPENROUTER_API_KEY",
+    baseUrl: "https://openrouter.ai/api/v1",
+    modelsUrl: "https://openrouter.ai/api/v1/models",
+    chatCompletionsUrl: "https://openrouter.ai/api/v1/chat/completions",
+    allowedHost: "openrouter.ai",
+    defaultModel: "nvidia/nemotron-3-super-120b-a12b:free",
+    keySetupUrl: "https://openrouter.ai/settings/keys",
+    catalogUrl: "https://openrouter.ai/models?q=nvidia%20free",
+    freeTierHint: "Routes NVIDIA :free models (Nemotron 3 Super 120B, Nemotron Nano 9B v2, Llama 3.1 Nemotron 70B) at $0 cost."
+  },
+  {
+    id: "groq",
+    name: "Groq Free Tier",
+    shortName: "Groq Cloud",
+    envVar: "GROQ_API_KEY",
+    baseUrl: "https://api.groq.com/openai/v1",
+    modelsUrl: "https://api.groq.com/openai/v1/models",
+    chatCompletionsUrl: "https://api.groq.com/openai/v1/chat/completions",
+    allowedHost: "api.groq.com",
+    defaultModel: "llama-3.3-70b-versatile",
+    keySetupUrl: "https://console.groq.com/keys",
+    catalogUrl: "https://console.groq.com/docs/models",
+    freeTierHint: "Ultra-fast free-tier LPU inference via GROQ_API_KEY."
+  }
+];
+var CURATED_NVIDIA_AND_FREE_MODELS = [
+  // ── Hugging Face Inference & Hub NVIDIA Nemotron 3.5 / v3 Collection ──
+  {
+    id: "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16",
+    name: "NVIDIA Nemotron 3.5 Super VL (120B-A12B BF16)",
+    provider: "huggingface",
+    family: "nemotron-3.5",
+    modality: "vision-language",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: true,
+    badge: "Nemotron 3.5 \xB7 Vision + Text",
+    contextLength: 131072,
+    description: "Flagship multimodal NVIDIA Nemotron 3.5 120B MoE (12B active) for reasoning, coding, and vision-language tasks.",
+    supportsChat: true
+  },
+  {
+    id: "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4",
+    name: "NVIDIA Nemotron 3.5 Super VL (120B-A12B NVFP4)",
+    provider: "huggingface",
+    family: "nemotron-3.5",
+    modality: "vision-language",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: true,
+    badge: "Nemotron 3.5 \xB7 NVFP4",
+    contextLength: 131072,
+    description: "High-throughput NVFP4 quantized Nemotron 3.5 Super VL MoE checkpoint.",
+    supportsChat: true
+  },
+  {
+    id: "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-Base-BF16",
+    name: "NVIDIA Nemotron 3.5 Super VL Base (120B-A12B)",
+    provider: "huggingface",
+    family: "nemotron-3.5",
+    modality: "vision-language",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: false,
+    badge: "Nemotron 3.5 \xB7 Base",
+    contextLength: 131072,
+    description: "Base pretrained Nemotron 3.5 Super VL 120B-A12B checkpoint on Hugging Face.",
+    supportsChat: true
+  },
+  {
+    id: "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B",
+    name: "NVIDIA Nemotron 3 Super (120B-A12B)",
+    provider: "huggingface",
+    family: "nemotron-3",
+    modality: "text",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: true,
+    badge: "Nemotron 3 \xB7 Agentic",
+    contextLength: 262144,
+    description: "Hybrid Mamba-Transformer 120B MoE (12B active) built for multi-step agentic coding and complex reasoning.",
+    supportsChat: true
+  },
+  {
+    id: "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B",
+    name: "NVIDIA Nemotron 3 Nano (30B-A3B)",
+    provider: "huggingface",
+    family: "nemotron-3",
+    modality: "text",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: true,
+    badge: "Nemotron 3 \xB7 Fast MoE",
+    contextLength: 262144,
+    description: "30B MoE with 3.5B active parameters for fast coding, tool calling, and math.",
+    supportsChat: true
+  },
+  {
+    id: "nvidia/NVIDIA-Nemotron-Nano-9B-v2",
+    name: "NVIDIA Nemotron Nano 9B v2",
+    provider: "huggingface",
+    family: "nemotron-3",
+    modality: "text",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: true,
+    badge: "Nano 9B v2",
+    contextLength: 131072,
+    description: "Compact reasoning + non-reasoning switchable NVIDIA Nemotron 9B model.",
+    supportsChat: true
+  },
+  {
+    id: "nvidia/Llama-3.3-Nemotron-Super-49B-v1_5",
+    name: "Llama 3.3 Nemotron Super 49B v1.5",
+    provider: "huggingface",
+    family: "nemotron-llama",
+    modality: "text",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: true,
+    badge: "Super 49B",
+    contextLength: 131072,
+    description: "High-accuracy NVIDIA post-trained 49B reasoning & instruction model.",
+    supportsChat: true
+  },
+  {
+    id: "nvidia/Llama-3.1-Nemotron-70B-Instruct-HF",
+    name: "Llama 3.1 Nemotron 70B Instruct",
+    provider: "huggingface",
+    family: "nemotron-llama",
+    modality: "text",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: true,
+    badge: "Nemotron 70B",
+    contextLength: 131072,
+    description: "NVIDIA RLHF-tuned 70B instruct model widely served across HF inference providers.",
+    supportsChat: true
+  },
+  {
+    id: "nvidia/Llama-3.1-Nemotron-Ultra-253B-v1",
+    name: "Llama 3.1 Nemotron Ultra 253B v1",
+    provider: "huggingface",
+    family: "nemotron-llama",
+    modality: "text",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: true,
+    badge: "Ultra 253B",
+    contextLength: 131072,
+    description: "NVIDIA frontier 253B reasoning & scientific engineering model.",
+    supportsChat: true
+  },
+  {
+    id: "nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16",
+    name: "NVIDIA Nemotron 3.5 Decision 8B",
+    provider: "huggingface",
+    family: "nemotron-3.5",
+    modality: "decision",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: false,
+    badge: "Decision 8B",
+    contextLength: 32768,
+    description: "Calibrated agentic decision & classification checkpoint from Nemotron 3.5.",
+    supportsChat: true
+  },
+  {
+    id: "nvidia/NVIDIA-Nemotron-3.5-Embed-1B-v1",
+    name: "NVIDIA Nemotron 3.5 Retriever Embed 1B",
+    provider: "huggingface",
+    family: "retriever",
+    modality: "embedding",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: false,
+    badge: "Embedding Only",
+    contextLength: 8192,
+    description: "Dense embedding model for RAG retrieval (use embeddings endpoint, not chat).",
+    supportsChat: false
+  },
+  {
+    id: "Qwen/Qwen2.5-Coder-32B-Instruct",
+    name: "Qwen 2.5 Coder 32B Instruct (HF Router)",
+    provider: "huggingface",
+    family: "open-free",
+    modality: "text",
+    isFreeTier: true,
+    isNvidia: false,
+    inferenceReady: true,
+    badge: "HF Router \xB7 Coding",
+    contextLength: 32768,
+    description: "Open-weights coding powerhouse served on Hugging Face Inference Providers.",
+    supportsChat: true
+  },
+  // ── NVIDIA NIM Free Serverless API (integrate.api.nvidia.com) ──
+  {
+    id: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    name: "NVIDIA Nemotron 3.5 Super VL 120B (NIM)",
+    provider: "nvidia",
+    family: "nemotron-3.5",
+    modality: "vision-language",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: true,
+    badge: "NIM Free \xB7 Flagship VL",
+    contextLength: 131072,
+    description: "Flagship multimodal Nemotron 3.5 Super VL 120B-A12B live on NVIDIA NIM.",
+    supportsChat: true
+  },
+  {
+    id: "nvidia/nemotron-3.5-lightning-30b-a3b",
+    name: "NVIDIA Nemotron 3.5 Lightning 30B (NIM)",
+    provider: "nvidia",
+    family: "nemotron-3.5",
+    modality: "text",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: true,
+    badge: "NIM Free \xB7 Fast MoE",
+    contextLength: 131072,
+    description: "High-speed NVIDIA Nemotron 3.5 Lightning 30B-A3B hosted on NVIDIA NIM.",
+    supportsChat: true
+  },
+  {
+    id: "nvidia/nemotron-3-ultra-550b-a55b",
+    name: "NVIDIA Nemotron 3 Ultra 550B (NIM)",
+    provider: "nvidia",
+    family: "nemotron-3",
+    modality: "text",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: true,
+    badge: "NIM Free \xB7 550B Ultra",
+    contextLength: 262144,
+    description: "Frontier 550B MoE (55B active) NVIDIA Nemotron 3 Ultra on build.nvidia.com.",
+    supportsChat: true
+  },
+  {
+    id: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    name: "NVIDIA Nemotron 3 Nano Omni Reasoning (NIM)",
+    provider: "nvidia",
+    family: "nemotron-3",
+    modality: "text",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: true,
+    badge: "NIM Free \xB7 Reasoning",
+    contextLength: 131072,
+    description: "Multimodal reasoning NVIDIA Nemotron 3 Nano Omni 30B-A3B on NVIDIA NIM.",
+    supportsChat: true
+  },
+  {
+    id: "nvidia/nemotron-3.5-bolt-e4b",
+    name: "NVIDIA Nemotron 3.5 Bolt E4B (NIM)",
+    provider: "nvidia",
+    family: "nemotron-3.5",
+    modality: "text",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: true,
+    badge: "NIM Free \xB7 Ultra-Fast",
+    contextLength: 131072,
+    description: "Ultra-low-latency NVIDIA Nemotron 3.5 Bolt E4B on build.nvidia.com.",
+    supportsChat: true
+  },
+  {
+    id: "nvidia/cosmos-reason2-8b",
+    name: "NVIDIA Cosmos Reason 2 8B (NIM)",
+    provider: "nvidia",
+    family: "nemotron-3",
+    modality: "vision-language",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: true,
+    badge: "NIM Free \xB7 Physical AI",
+    contextLength: 131072,
+    description: "NVIDIA Cosmos Reason 2 multimodal spatial reasoning model on NIM.",
+    supportsChat: true
+  },
+  {
+    id: "qwen/qwen4-35b-a3b",
+    name: "Qwen 4 35B-A3B (NIM Free \xB7 1M Context)",
+    provider: "nvidia",
+    family: "open-free",
+    modality: "vision-language",
+    isFreeTier: true,
+    isNvidia: false,
+    inferenceReady: true,
+    badge: "NIM Free \xB7 Tools + 1M",
+    contextLength: 1048576,
+    description: "1M-context multimodal & tool-calling Qwen 4 hosted free on NVIDIA NIM.",
+    supportsChat: true
+  },
+  {
+    id: "moonshotai/kimi-k3.1-pro",
+    name: "Kimi K3.1 Pro (NIM Free \xB7 1M Context)",
+    provider: "nvidia",
+    family: "open-free",
+    modality: "vision-language",
+    isFreeTier: true,
+    isNvidia: false,
+    inferenceReady: true,
+    badge: "NIM Free \xB7 Tools + 1M",
+    contextLength: 1048576,
+    description: "1M-context reasoning & coding model hosted free on NVIDIA NIM.",
+    supportsChat: true
+  },
+  // ── OpenRouter Free NVIDIA Models ──
+  {
+    id: "nvidia/nemotron-3-super-120b-a12b:free",
+    name: "NVIDIA Nemotron 3 Super 120B (Free)",
+    provider: "openrouter",
+    family: "nemotron-3",
+    modality: "text",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: true,
+    badge: "$0 Free Tier",
+    contextLength: 262144,
+    description: "Zero-cost NVIDIA Nemotron 3 Super 120B MoE on OpenRouter.",
+    supportsChat: true
+  },
+  {
+    id: "nvidia/nemotron-nano-9b-v2:free",
+    name: "NVIDIA Nemotron Nano 9B v2 (Free)",
+    provider: "openrouter",
+    family: "nemotron-3",
+    modality: "text",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: true,
+    badge: "$0 Free Tier",
+    contextLength: 128e3,
+    description: "Zero-cost fast NVIDIA Nemotron Nano 9B v2 on OpenRouter.",
+    supportsChat: true
+  },
+  {
+    id: "nvidia/llama-3.1-nemotron-70b-instruct:free",
+    name: "Llama 3.1 Nemotron 70B Instruct (Free)",
+    provider: "openrouter",
+    family: "nemotron-llama",
+    modality: "text",
+    isFreeTier: true,
+    isNvidia: true,
+    inferenceReady: true,
+    badge: "$0 Free Tier",
+    contextLength: 131072,
+    description: "Zero-cost NVIDIA Nemotron 70B on OpenRouter.",
+    supportsChat: true
+  },
+  {
+    id: "qwen/qwen3-coder:free",
+    name: "Qwen 3 Coder (Free)",
+    provider: "openrouter",
+    family: "open-free",
+    modality: "text",
+    isFreeTier: true,
+    isNvidia: false,
+    inferenceReady: true,
+    badge: "$0 Free \xB7 Coding",
+    contextLength: 262144,
+    description: "Free agentic coding model on OpenRouter.",
+    supportsChat: true
+  },
+  // ── Groq Cloud Free Tier ──
+  {
+    id: "llama-3.3-70b-versatile",
+    name: "Llama 3.3 70B Versatile (Groq Free)",
+    provider: "groq",
+    family: "open-free",
+    modality: "text",
+    isFreeTier: true,
+    isNvidia: false,
+    inferenceReady: true,
+    badge: "Groq Free \xB7 Ultra-Fast",
+    contextLength: 131072,
+    description: "High-speed LPU inference on Groq free tier.",
+    supportsChat: true
+  },
+  {
+    id: "deepseek-r1-distill-llama-70b",
+    name: "DeepSeek R1 Distill Llama 70B (Groq Free)",
+    provider: "groq",
+    family: "open-free",
+    modality: "text",
+    isFreeTier: true,
+    isNvidia: false,
+    inferenceReady: true,
+    badge: "Groq Free \xB7 Reasoning",
+    contextLength: 131072,
+    description: "Fast reasoning distillation running on Groq LPUs.",
+    supportsChat: true
+  }
+];
+function getCloudOpenProviderSpec(provider) {
+  return CLOUD_OPEN_PROVIDERS.find((p) => p.id === provider) ?? CLOUD_OPEN_PROVIDERS[0];
+}
+function detectCloudProviderFromApiKey(rawKey) {
+  const key = rawKey.trim();
+  if (!key) return null;
+  if (key.startsWith("nvapi-")) return "nvidia";
+  if (key.startsWith("hf_")) return "huggingface";
+  if (key.startsWith("sk-or-")) return "openrouter";
+  if (key.startsWith("gsk_")) return "groq";
+  return null;
+}
+function mapHfModelToNvidiaNimId(rawModelId) {
+  const clean = rawModelId.trim().replace(/:(fastest|cheapest)$/i, "");
+  const lower = clean.toLowerCase();
+  if (!clean) return "nvidia/nemotron-3.5-super-vl-120b-a12b";
+  if (lower.includes("3.5") && lower.includes("lightning")) {
+    return "nvidia/nemotron-3.5-lightning-30b-a3b";
+  }
+  if (lower.includes("3.5") && lower.includes("bolt")) {
+    return "nvidia/nemotron-3.5-bolt-e4b";
+  }
+  if (lower.includes("3.5") && lower.includes("super")) {
+    return "nvidia/nemotron-3.5-super-vl-120b-a12b";
+  }
+  if (lower.includes("ultra") && lower.includes("550b")) {
+    return "nvidia/nemotron-3-ultra-550b-a55b";
+  }
+  if (lower.includes("nano") && (lower.includes("omni") || lower.includes("30b"))) {
+    return "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning";
+  }
+  if (lower.includes("cosmos-reason2-8b")) {
+    return "nvidia/cosmos-reason2-8b";
+  }
+  if (lower.startsWith("nvidia/") && !/-bf16$|-fp8$|-nvfp4|-lilicorr|-hf$/i.test(lower) && lower === clean) {
+    return clean;
+  }
+  return "nvidia/nemotron-3.5-super-vl-120b-a12b";
+}
+function isNvidiaModelId(modelId) {
+  const lower = modelId.trim().toLowerCase();
+  return lower.startsWith("nvidia/") || lower.includes("nemotron");
+}
+function isFreeCloudModelId(modelId, pricing) {
+  const lower = modelId.trim().toLowerCase();
+  if (lower.endsWith(":free")) return true;
+  if (pricing && typeof pricing === "object") {
+    const p = pricing;
+    const promptCost = Number(p.prompt ?? NaN);
+    const completionCost = Number(p.completion ?? NaN);
+    if (promptCost === 0 && completionCost === 0) return true;
+  }
+  return false;
+}
+function validateCloudModelId(raw) {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: "Select or enter a cloud model ID (e.g. nvidia/nemotron-3.5-super-vl-120b-a12b)." };
+  }
+  if (trimmed.length > 180) {
+    return { ok: false, error: "Model ID exceeds maximum length of 180 characters." };
+  }
+  if (!/^[A-Za-z0-9._:/-]+$/.test(trimmed) || /\.\./.test(trimmed)) {
+    return { ok: false, error: "Model ID contains unsupported characters." };
+  }
+  return { ok: true, model: trimmed };
+}
+function resolveHfRoutedModelId(modelId, preference = "default") {
+  const clean = modelId.trim();
+  if (!clean) return clean;
+  if (preference === "default" || clean.includes(":")) return clean;
+  return `${clean}:${preference}`;
+}
+function inferModalityFromIdAndTag(id, pipelineTag, modelType, supportedEndpoints) {
+  const lowerId = id.toLowerCase();
+  const lowerTag = (pipelineTag ?? "").toLowerCase();
+  const lowerType = (modelType ?? "").toLowerCase();
+  const endpoints = Array.isArray(supportedEndpoints) ? supportedEndpoints.map((e) => String(e).toLowerCase()) : [];
+  if (endpoints.includes("/v1/decisions") || lowerId.includes("decision")) {
+    return "decision";
+  }
+  if (lowerTag.includes("feature-extraction") || lowerId.includes("embed") || lowerId.includes("retriever") || lowerId.includes("nvclip") || lowerId.includes("rerank")) {
+    return "embedding";
+  }
+  if (lowerTag.includes("audio") || lowerTag.includes("speech") || lowerId.includes("transcribe") || lowerId.includes("asr") || lowerId.includes("riva-translate")) {
+    return "audio";
+  }
+  if (lowerType === "vlm" || lowerTag.includes("image-text") || lowerTag.includes("visual") || lowerId.includes("-vl-") || lowerId.endsWith("-vl") || lowerId.includes("vision") || lowerId.includes("cosmos-reason")) {
+    return "vision-language";
+  }
+  return "text";
+}
+function isNonChatSpecialNvidiaId(id, supportedEndpoints) {
+  const lower = id.toLowerCase();
+  if (Array.isArray(supportedEndpoints) && supportedEndpoints.includes("/v1/decisions")) {
+    return true;
+  }
+  return lower.includes("embed") || lower.includes("nvclip") || lower.includes("gliner") || lower.includes("detector") || lower.includes("guard") || lower.includes("ising-calibration") || lower.includes("riva-translate");
+}
+function normalizeOpenAiModelsResponse(provider, payload) {
+  if (!payload || typeof payload !== "object") return [];
+  const data = payload.data;
+  if (!Array.isArray(data)) return [];
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of data) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item;
+    const id = String(obj.id ?? obj.name ?? "").trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const isNvidia = isNvidiaModelId(id);
+    const isFree = provider === "nvidia" || provider === "groq" || provider === "huggingface" || isFreeCloudModelId(id, obj.pricing);
+    const rawName = typeof obj.name === "string" && obj.name.trim() ? obj.name.trim() : id;
+    const modality = inferModalityFromIdAndTag(
+      id,
+      typeof obj.pipeline_tag === "string" ? obj.pipeline_tag : void 0,
+      typeof obj.model_type === "string" ? obj.model_type : void 0,
+      obj.supported_endpoints
+    );
+    const contextLength = typeof obj.context_length === "number" ? obj.context_length : typeof obj.context_window === "number" ? obj.context_window : typeof obj.top_provider === "object" && obj.top_provider && typeof obj.top_provider.context_length === "number" ? obj.top_provider.context_length : void 0;
+    const supportsChat = modality !== "embedding" && modality !== "audio" && modality !== "decision" && !isNonChatSpecialNvidiaId(id, obj.supported_endpoints);
+    out.push({
+      id,
+      name: rawName,
+      provider,
+      family: isNvidia ? id.toLowerCase().includes("3.5") ? "nemotron-3.5" : "nemotron-3" : "open-free",
+      modality,
+      isFreeTier: isFree,
+      isNvidia,
+      inferenceReady: true,
+      badge: !supportsChat ? modality === "decision" ? "Decisions Endpoint" : "Specialized / Embed" : isNvidia ? isFree ? "NVIDIA \xB7 Live" : "NVIDIA" : isFree ? "Live Free" : "Live Cloud",
+      contextLength,
+      description: typeof obj.description === "string" && obj.description.trim() ? obj.description.trim().slice(0, 180) : `Live model discovered from ${getCloudOpenProviderSpec(provider).shortName}.`,
+      supportsChat
+    });
+  }
+  return out;
+}
+function normalizeHfHubNvidiaModels(payload, opts) {
+  if (!Array.isArray(payload)) return [];
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of payload) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item;
+    const id = String(obj.id ?? obj.modelId ?? "").trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const pipelineTag = typeof obj.pipeline_tag === "string" ? obj.pipeline_tag : "";
+    const modality = inferModalityFromIdAndTag(id, pipelineTag);
+    const hasMappingArray = Array.isArray(obj.inferenceProviderMapping) && obj.inferenceProviderMapping.length > 0;
+    const hasMappingObject = Boolean(obj.inferenceProviderMapping) && !Array.isArray(obj.inferenceProviderMapping) && typeof obj.inferenceProviderMapping === "object" && Object.keys(obj.inferenceProviderMapping).length > 0;
+    const hasInferenceProvider = Boolean(opts?.fromInferenceProviderQuery) || hasMappingArray || hasMappingObject || Boolean(obj.inference && obj.inference !== "disabled");
+    const likes = typeof obj.likes === "number" ? obj.likes : 0;
+    const downloads = typeof obj.downloads === "number" ? obj.downloads : 0;
+    out.push({
+      id,
+      name: id.replace(/^nvidia\//i, "").replace(/-/g, " "),
+      provider: "huggingface",
+      family: id.toLowerCase().includes("3.5") ? "nemotron-3.5" : id.toLowerCase().includes("nemotron") ? "nemotron-3" : "nvidia-hub",
+      modality,
+      isFreeTier: true,
+      isNvidia: true,
+      inferenceReady: hasInferenceProvider,
+      badge: hasInferenceProvider ? "HF Inference Ready" : "HF Hub Weights",
+      description: pipelineTag ? `${pipelineTag} \xB7 ${likes.toLocaleString()} likes on Hugging Face` : "NVIDIA official Hugging Face repository",
+      supportsChat: modality !== "embedding" && modality !== "audio",
+      likes,
+      downloads
+    });
+  }
+  return out;
+}
+function mergeAndRankCloudModels(provider, curated, discovered, opts) {
+  const byId = /* @__PURE__ */ new Map();
+  for (const item of curated) {
+    if (item.provider !== provider) continue;
+    byId.set(item.id.toLowerCase(), item);
+  }
+  for (const item of discovered) {
+    if (item.provider !== provider) continue;
+    const key = item.id.toLowerCase();
+    const existing = byId.get(key);
+    if (existing) {
+      const mergedInferenceReady = Boolean(existing.inferenceReady || item.inferenceReady);
+      const upgradedBadge = mergedInferenceReady && existing.badge === "HF Hub Weights" ? "HF Inference Ready" : existing.badge;
+      byId.set(key, {
+        ...existing,
+        inferenceReady: mergedInferenceReady,
+        badge: upgradedBadge,
+        contextLength: item.contextLength ?? existing.contextLength,
+        likes: item.likes ?? existing.likes,
+        downloads: item.downloads ?? existing.downloads
+      });
+    } else {
+      byId.set(key, item);
+    }
+  }
+  const query = opts?.search?.trim().toLowerCase() ?? "";
+  const items = Array.from(byId.values()).filter((m) => {
+    if (opts?.nvidiaOnly && !m.isNvidia) return false;
+    if (opts?.freeOnly && !m.isFreeTier) return false;
+    if (query) {
+      const hay = `${m.id} ${m.name} ${m.badge} ${m.description} ${m.family}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+  return items.sort((a, b) => {
+    const score = (m) => {
+      let s = 0;
+      if (m.isNvidia) s += 1e3;
+      if (m.supportsChat) s += 400;
+      if (m.inferenceReady) s += 300;
+      if (m.isFreeTier) s += 150;
+      if (m.family === "nemotron-3.5") s += 80;
+      if (m.family === "nemotron-3") s += 60;
+      return s;
+    };
+    const diff = score(b) - score(a);
+    if (diff !== 0) return diff;
+    return (b.likes ?? 0) - (a.likes ?? 0);
+  });
+}
+function formatCloudOpenErrorHint(provider, statusCode, rawError, modelId) {
+  const spec = getCloudOpenProviderSpec(provider);
+  const snippet = rawError.trim().slice(0, 260);
+  if (statusCode === 401) {
+    return `${spec.shortName} rejected the API token (HTTP 401). Check ${spec.envVar} or generate a new token at ${spec.keySetupUrl}.`;
+  }
+  if (statusCode === 403) {
+    if (provider === "huggingface") {
+      return `Hugging Face token lacks Inference Providers permission (HTTP 403). Edit your token at huggingface.co/settings/tokens and enable "Make calls to Inference Providers", or switch to NVIDIA NIM / OpenRouter Free.`;
+    }
+    return `${spec.shortName} denied access (HTTP 403): ${snippet}`;
+  }
+  if (statusCode === 402) {
+    return `${spec.shortName} free inference credits exhausted for this period (HTTP 402). Switch to NVIDIA NIM (free credits) or OpenRouter ":free" models, or try another model.`;
+  }
+  if (statusCode === 404 || /not found|not supported|no inference provider/i.test(snippet)) {
+    return `${spec.shortName} has no live serverless endpoint for "${modelId}". Pick an Inference-Ready model (such as nvidia/NVIDIA-Nemotron-3-Super-120B-A12B or switch to NVIDIA NIM / OpenRouter Free).`;
+  }
+  if (statusCode === 429) {
+    return `${spec.shortName} rate limit reached (HTTP 429). Wait a few seconds and retry, or switch to another NVIDIA model.`;
+  }
+  return `${spec.shortName} error (HTTP ${statusCode}): ${snippet || "Upstream request failed."}`;
+}
+
+// server/ai/freeModelRouter.ts
+var healthRegistry = /* @__PURE__ */ new Map();
+function getConfiguredProvidersMap() {
+  return {
+    nvidia: Boolean(process.env.NVIDIA_API_KEY?.trim() || process.env.NVIDIA_NIM_API_KEY?.trim()),
+    huggingface: Boolean(process.env.HF_TOKEN?.trim()),
+    openrouter: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
+    groq: Boolean(process.env.GROQ_API_KEY?.trim())
+  };
+}
+function getProviderApiKey(provider) {
+  if (provider === "nvidia") {
+    return (process.env.NVIDIA_API_KEY ?? process.env.NVIDIA_NIM_API_KEY ?? "").trim();
+  }
+  const spec = getCloudOpenProviderSpec(provider);
+  return (process.env[spec.envVar] ?? "").trim();
+}
+function recordOutcome(params) {
+  const key = candidateHealthKey(params.provider, params.model);
+  const existing = healthRegistry.get(key) ?? {
+    key,
+    provider: params.provider,
+    model: params.model,
+    successCount: 0,
+    failureCount: 0,
+    rateLimitCount: 0,
+    avgLatencyMs: null,
+    cooldownUntilMs: 0
+  };
+  existing.lastUsedAt = (/* @__PURE__ */ new Date()).toISOString();
+  if (params.ok) {
+    existing.successCount += 1;
+    existing.cooldownUntilMs = 0;
+    existing.lastError = void 0;
+    existing.avgLatencyMs = existing.avgLatencyMs === null ? Math.round(params.latencyMs) : Math.round(existing.avgLatencyMs * 0.7 + params.latencyMs * 0.3);
+  } else {
+    existing.failureCount += 1;
+    if (params.status === 429) {
+      existing.rateLimitCount += 1;
+    }
+    existing.lastError = (params.errorText || `HTTP ${params.status ?? 0}`).slice(0, 180);
+    existing.cooldownUntilMs = Date.now() + computeCooldownMs(params.status ?? 500, params.retryAfterSec);
+  }
+  healthRegistry.set(key, existing);
+}
+function getHealthSnapshotObject() {
+  const out = {};
+  for (const [k, v] of healthRegistry.entries()) {
+    out[k] = { ...v };
+  }
+  return out;
+}
+function getFreeRouterTelemetry() {
+  const configuredProviders = getConfiguredProvidersMap();
+  const healthByKey = getHealthSnapshotObject();
+  const nowMs = Date.now();
+  const routes = FREE_AUTO_ROUTES.map((route) => {
+    const chain = buildFreeRouteFallbackChain({
+      alias: route.id,
+      configuredProviders,
+      healthByKey,
+      nowMs
+    });
+    return {
+      ...route,
+      availableCount: chain.length,
+      primary: chain[0] ? {
+        provider: chain[0].provider,
+        model: chain[0].model,
+        label: chain[0].label,
+        contextLength: chain[0].contextLength
+      } : null,
+      chain: chain.map((c) => {
+        const h = healthByKey[candidateHealthKey(c.provider, c.model)];
+        return {
+          provider: c.provider,
+          model: c.model,
+          label: c.label,
+          contextLength: c.contextLength,
+          avgLatencyMs: h?.avgLatencyMs ?? null,
+          successCount: h?.successCount ?? 0,
+          failureCount: h?.failureCount ?? 0,
+          rateLimitCount: h?.rateLimitCount ?? 0,
+          coolingDown: Boolean(h && h.cooldownUntilMs > nowMs)
+        };
+      })
+    };
+  });
+  return {
+    configuredProviders,
+    configuredProviderCount: Object.values(configuredProviders).filter(Boolean).length,
+    routes
+  };
+}
+async function executeAutoRoutedCompletion(params) {
+  const configuredProviders = getConfiguredProvidersMap();
+  const chain = buildFreeRouteFallbackChain({
+    alias: params.alias,
+    configuredProviders,
+    healthByKey: getHealthSnapshotObject()
+  });
+  if (chain.length === 0) {
+    return {
+      ok: false,
+      status: 503,
+      error: "No cloud open-model provider key is configured yet. Set NVIDIA_API_KEY, HF_TOKEN, OPENROUTER_API_KEY, or GROQ_API_KEY on the server.",
+      attemptedModels: []
+    };
+  }
+  const maxAttempts = Math.min(chain.length, 4);
+  const attemptedModels = [];
+  let lastError = "All configured free models were unavailable.";
+  let lastStatus = 502;
+  for (let i = 0; i < maxAttempts; i += 1) {
+    const candidate = chain[i];
+    const apiKey = getProviderApiKey(candidate.provider);
+    if (!apiKey) continue;
+    const spec = getCloudOpenProviderSpec(candidate.provider);
+    attemptedModels.push(`${candidate.provider}:${candidate.model}`);
+    const headers = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`
+    };
+    if (candidate.provider === "openrouter") {
+      headers["HTTP-Referer"] = "https://www.agentkova.com";
+      headers["X-Title"] = "Kova Agent";
+    }
+    const payload = {
+      model: candidate.model,
+      messages: params.messages,
+      temperature: params.temperature,
+      max_tokens: params.maxTokens,
+      stream: params.stream
+    };
+    if (params.jsonMode) {
+      payload.response_format = { type: "json_object" };
+    }
+    if (!params.stream && Array.isArray(params.tools) && params.tools.length > 0) {
+      payload.tools = params.tools;
+      payload.tool_choice = params.toolChoice === "none" ? "none" : "auto";
+    }
+    const attemptStart = Date.now();
+    const attemptController = new AbortController();
+    const timer = setTimeout(() => attemptController.abort(), 35e3);
+    const onAbort = () => attemptController.abort();
+    params.signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      const upstream = await fetch(spec.chatCompletionsUrl, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload),
+        signal: attemptController.signal
+      });
+      clearTimeout(timer);
+      params.signal?.removeEventListener("abort", onAbort);
+      const latencyMs = Date.now() - attemptStart;
+      if (upstream.ok) {
+        recordOutcome({
+          provider: candidate.provider,
+          model: candidate.model,
+          ok: true,
+          latencyMs
+        });
+        return {
+          ok: true,
+          upstream,
+          provider: candidate.provider,
+          model: candidate.model,
+          apiKey,
+          routeAlias: params.alias,
+          fallbackAttempts: i,
+          attemptedModels,
+          latencyMs
+        };
+      }
+      const rawErr = await upstream.text().catch(() => upstream.statusText);
+      const safeErr = maskSecretOccurrences(rawErr, apiKey);
+      const retryAfterRaw = Number(upstream.headers.get("retry-after"));
+      recordOutcome({
+        provider: candidate.provider,
+        model: candidate.model,
+        ok: false,
+        latencyMs,
+        status: upstream.status,
+        errorText: safeErr,
+        retryAfterSec: Number.isFinite(retryAfterRaw) ? retryAfterRaw : void 0
+      });
+      lastStatus = upstream.status === 429 ? 429 : upstream.status >= 500 ? 502 : upstream.status;
+      lastError = `${spec.shortName} (${candidate.model}) returned HTTP ${upstream.status}.`;
+      if (!isRetryableFallbackStatus(upstream.status)) {
+        break;
+      }
+    } catch (err) {
+      clearTimeout(timer);
+      params.signal?.removeEventListener("abort", onAbort);
+      const latencyMs = Date.now() - attemptStart;
+      const isTimeout = err instanceof Error && err.name === "AbortError";
+      if (params.signal?.aborted) {
+        return {
+          ok: false,
+          status: 499,
+          error: "Request canceled by client.",
+          attemptedModels
+        };
+      }
+      recordOutcome({
+        provider: candidate.provider,
+        model: candidate.model,
+        ok: false,
+        latencyMs,
+        status: isTimeout ? 408 : 502,
+        errorText: isTimeout ? "Request timed out" : err instanceof Error ? err.message : "Network error"
+      });
+      lastStatus = isTimeout ? 504 : 502;
+      lastError = `${spec.shortName} (${candidate.model}) ${isTimeout ? "timed out" : "was unreachable"}.`;
+    }
+  }
+  return {
+    ok: false,
+    status: lastStatus,
+    error: `${lastError} Attempted ${attemptedModels.length} model(s).`,
+    attemptedModels
+  };
+}
+
+// server/routers/openaiCompatRouter.ts
+var EDITOR_TOKEN_SUBJECT = "openai-compat-v1";
+var EDITOR_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1e3;
+function sanitizeChatMessages(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw.slice(-32)) {
+    if (!item || typeof item !== "object") continue;
+    const msg = item;
+    const role = msg.role;
+    if (role !== "system" && role !== "user" && role !== "assistant" && role !== "tool") continue;
+    if (typeof msg.content === "string" && msg.content.length > 0) {
+      out.push({
+        role,
+        content: msg.content.slice(0, 32e3)
+      });
+    } else if (Array.isArray(msg.content)) {
+      const parts = msg.content.slice(0, 6);
+      if (parts.length > 0) {
+        out.push({ role, content: parts });
+      }
+    }
+  }
+  return out;
+}
+async function authorizeV1Request(req, res) {
+  const token = extractBearerToken(req.headers.authorization);
+  if (token && verifyCapabilityToken(token, EDITOR_TOKEN_SUBJECT, "run-capability-v1")) {
+    return true;
+  }
+  const check = await checkSalesOutboundAccess(token);
+  if (check.allowed) {
+    return true;
+  }
+  res.status(check.status).json({
+    error: {
+      message: check.reason || "Provide a valid Kova Editor API token or signed-in owner Bearer token.",
+      type: "authentication_error"
+    }
+  });
+  return false;
+}
+function createOpenAiCompatRouter() {
+  const router = Router2();
+  router.get("/models", (_req, res) => {
+    const telemetry = getFreeRouterTelemetry();
+    const created = Math.floor(Date.now() / 1e3);
+    const aliasEntries = FREE_AUTO_ROUTES.map((route) => {
+      const live = telemetry.routes.find((r) => r.id === route.id);
+      return {
+        id: route.id,
+        object: "model",
+        created,
+        owned_by: "agentkova-router",
+        name: route.name,
+        description: route.description,
+        context_length: live?.primary?.contextLength ?? 131072,
+        free: true,
+        available: Boolean(live && live.availableCount > 0),
+        primary_model: live?.primary?.model ?? null
+      };
+    });
+    const candidateEntries = FREE_ROUTER_CANDIDATE_POOL.filter(
+      (c) => telemetry.configuredProviders[c.provider]
+    ).map((c) => ({
+      id: c.model,
+      object: "model",
+      created,
+      owned_by: c.provider,
+      name: c.label,
+      description: `Open-weight model via ${c.provider}.`,
+      context_length: c.contextLength,
+      free: true,
+      available: true
+    }));
+    res.json({
+      object: "list",
+      data: [...aliasEntries, ...candidateEntries]
+    });
+  });
+  router.get("/router/status", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(getFreeRouterTelemetry());
+  });
+  router.post("/tokens", async (req, res) => {
+    if (!await enforceSalesOutboundAccess(req, res)) return;
+    const token = signCapabilityToken(EDITOR_TOKEN_SUBJECT, EDITOR_TOKEN_TTL_MS, "run-capability-v1");
+    res.status(201).json({
+      token,
+      expiresAt: new Date(Date.now() + EDITOR_TOKEN_TTL_MS).toISOString(),
+      defaultModel: "auto/coding:free",
+      scope: EDITOR_TOKEN_SUBJECT
+    });
+  });
+  router.post("/chat/completions", async (req, res) => {
+    if (!await authorizeV1Request(req, res)) return;
+    const body = req.body ?? {};
+    const messages = sanitizeChatMessages(body.messages);
+    if (messages.length === 0) {
+      res.status(400).json({
+        error: {
+          message: 'Provide at least one message in "messages".',
+          type: "invalid_request_error"
+        }
+      });
+      return;
+    }
+    const rawModel = typeof body.model === "string" && body.model.trim() ? body.model.trim() : "auto/coding:free";
+    const alias = isFreeAutoRouteAlias(rawModel) ? normalizeFreeAutoAlias(rawModel) : "auto/free";
+    const temperature = typeof body.temperature === "number" && Number.isFinite(body.temperature) ? Math.min(Math.max(body.temperature, 0), 1.5) : 0.2;
+    const rawMaxTokens = typeof body.max_tokens === "number" ? body.max_tokens : body.maxTokens;
+    const maxTokens = typeof rawMaxTokens === "number" && Number.isFinite(rawMaxTokens) ? Math.min(Math.max(Math.round(rawMaxTokens), 64), 8192) : 2048;
+    const stream = Boolean(body.stream);
+    const jsonMode = Boolean(body.response_format) && typeof body.response_format === "object" && body.response_format.type === "json_object";
+    const controller = new AbortController();
+    let responseCompleted = false;
+    res.on("close", () => {
+      if (!responseCompleted && !res.writableFinished && !res.writableEnded) {
+        controller.abort();
+      }
+    });
+    const outcome = await executeAutoRoutedCompletion({
+      alias,
+      messages,
+      temperature,
+      maxTokens,
+      stream,
+      tools: Array.isArray(body.tools) ? body.tools.slice(0, 20) : void 0,
+      toolChoice: body.tool_choice,
+      jsonMode,
+      signal: controller.signal
+    });
+    if (!outcome.ok) {
+      responseCompleted = true;
+      res.status(outcome.status === 499 ? 499 : outcome.status).json({
+        error: {
+          message: outcome.error,
+          type: outcome.status === 429 ? "rate_limit_error" : "api_error",
+          attempted_models: outcome.attemptedModels
+        }
+      });
+      return;
+    }
+    res.setHeader("X-Kova-Route-Alias", outcome.routeAlias);
+    res.setHeader("X-Kova-Provider", outcome.provider);
+    res.setHeader("X-Kova-Model-Used", outcome.model);
+    res.setHeader("X-Kova-Fallback-Attempts", String(outcome.fallbackAttempts));
+    if (!stream) {
+      const rawText = await outcome.upstream.text();
+      const masked = maskSecretOccurrences(rawText, outcome.apiKey);
+      responseCompleted = true;
+      try {
+        const parsed = JSON.parse(masked);
+        res.json({
+          ...parsed,
+          kova_router: {
+            alias: outcome.routeAlias,
+            provider: outcome.provider,
+            modelUsed: outcome.model,
+            fallbackAttempts: outcome.fallbackAttempts,
+            latencyMs: outcome.latencyMs
+          }
+        });
+      } catch {
+        res.status(502).json({
+          error: { message: "Upstream model returned invalid JSON.", type: "api_error" }
+        });
+      }
+      return;
+    }
+    const contentType = outcome.upstream.headers.get("content-type") || "";
+    if (!outcome.upstream.body || contentType.includes("application/json")) {
+      const rawJson = await outcome.upstream.text();
+      const masked = maskSecretOccurrences(rawJson, outcome.apiKey);
+      responseCompleted = true;
+      try {
+        res.json(JSON.parse(masked));
+      } catch {
+        res.status(502).json({
+          error: { message: "Upstream model returned invalid JSON.", type: "api_error" }
+        });
+      }
+      return;
+    }
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
+    const reader = outcome.upstream.body.getReader();
+    const decoder = new TextDecoder();
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const chunk = maskSecretOccurrences(decoder.decode(value, { stream: true }), outcome.apiKey);
+        if (chunk) res.write(chunk);
+      }
+      const tail = maskSecretOccurrences(decoder.decode(), outcome.apiKey);
+      if (tail) res.write(tail);
+    } finally {
+      responseCompleted = true;
+      if (!res.writableEnded) res.end();
+    }
+  });
+  return router;
+}
+
+// server/publicDiscovery.ts
+function renderLlmsTxt(origin) {
+  const base = origin.replace(/\/+$/, "");
+  return `# Agent Kova
+
+> Kova provides free-tier multi-model routing through an OpenAI-compatible Chat Completions API with automatic cross-provider failover.
+
+Base URL: ${base}/api/v1
+Default model: auto/coding:free
+Header: \`Authorization: Bearer <Kova API token>\`
+Create a scoped token in Soul & Identity \u2192 Auto-Router & OpenAI-Compatible API. Never paste API tokens into prompts.
+
+- GET ${base}/api/v1/models lists auto-routing aliases and configured open-weight models in \`data[].id\`.
+- POST ${base}/api/v1/chat/completions accepts JSON with \`model\` and \`messages\`. Set \`stream: true\` for SSE streaming.
+- Responses include \`X-Kova-Route-Alias\`, \`X-Kova-Model-Used\`, \`X-Kova-Provider\`, and \`X-Kova-Fallback-Attempts\` headers so clients can always attribute which model answered.
+- On HTTP 429, wait \`Retry-After\` seconds.
+
+## Discovery & Documentation
+- [Overview](${base}/overview)
+- [Documentation](${base}/docs)
+- [llms-full.txt](${base}/llms-full.txt)
+- [OpenAPI 3.1 Spec](${base}/openapi.json)
+- [Privacy](${base}/privacy)
+`;
+}
+function renderLlmsFullTxt(origin) {
+  const base = origin.replace(/\/+$/, "");
+  const aliasLines = FREE_AUTO_ROUTES.map(
+    (r) => `- \`${r.id}\`: ${r.description}`
+  ).join("\n");
+  return `${renderLlmsTxt(base)}
+## Auto-Routing Aliases
+${aliasLines}
+
+## OpenAI SDK Quickstart (TypeScript)
+\`\`\`ts
+import OpenAI from "openai";
+
+const kova = new OpenAI({
+  baseURL: "${base}/api/v1",
+  apiKey: process.env.KOVA_API_KEY,
+});
+
+const reply = await kova.chat.completions.create({
+  model: "auto/coding:free",
+  messages: [{ role: "user", content: "Write a debounce helper in TypeScript" }],
+});
+
+console.log(reply.choices[0].message.content);
+\`\`\`
+
+## Python Quickstart
+\`\`\`python
+from openai import OpenAI
+import os
+
+client = OpenAI(
+    base_url="${base}/api/v1",
+    api_key=os.environ["KOVA_API_KEY"],
+)
+
+resp = client.chat.completions.create(
+    model="auto/coding:free",
+    messages=[{"role": "user", "content": "Explain binary search briefly"}],
+)
+print(resp.choices[0].message.content)
+\`\`\`
+
+## Candidate Model Families
+${FREE_ROUTER_CANDIDATE_POOL.map((c) => `- \`${c.model}\` (${c.provider}, ctx ${c.contextLength})`).join("\n")}
+`;
+}
+function buildOpenApiSpec(origin) {
+  const base = origin.replace(/\/+$/, "");
+  return {
+    openapi: "3.1.0",
+    info: {
+      title: "Agent Kova OpenAI-Compatible API",
+      version: "1.0.0",
+      description: "List auto-routing free aliases and configured open-weight models, and execute OpenAI-compatible chat completions with automatic cross-provider failover."
+    },
+    servers: [{ url: `${base}/api/v1` }],
+    security: [{ bearerAuth: [] }],
+    components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: "http",
+          scheme: "bearer",
+          description: "Use a Firebase ID token or a scoped Kova Editor API token generated in Soul & Identity."
+        }
+      },
+      schemas: {
+        ModelObject: {
+          type: "object",
+          required: ["id", "object", "created", "owned_by", "free"],
+          properties: {
+            id: { type: "string", example: "auto/coding:free" },
+            object: { type: "string", const: "model" },
+            created: { type: "integer" },
+            owned_by: { type: "string" },
+            name: { type: "string" },
+            description: { type: "string" },
+            context_length: { type: "integer" },
+            free: { type: "boolean" }
+          }
+        },
+        ChatCompletionRequest: {
+          type: "object",
+          required: ["model", "messages"],
+          properties: {
+            model: { type: "string", default: "auto/coding:free" },
+            messages: {
+              type: "array",
+              items: {
+                type: "object",
+                required: ["role", "content"],
+                properties: {
+                  role: { type: "string", enum: ["system", "user", "assistant", "tool"] },
+                  content: { type: "string" }
+                }
+              }
+            },
+            temperature: { type: "number", minimum: 0, maximum: 1.5 },
+            max_tokens: { type: "integer", minimum: 64, maximum: 8192 },
+            stream: { type: "boolean", default: false }
+          }
+        }
+      }
+    },
+    paths: {
+      "/models": {
+        get: {
+          summary: "List available auto-routing aliases and models",
+          responses: {
+            "200": {
+              description: "OpenAI-compatible model list"
+            }
+          }
+        }
+      },
+      "/chat/completions": {
+        post: {
+          summary: "Create a chat completion (supports auto/*:free failover and SSE streaming)",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/ChatCompletionRequest" }
+              }
+            }
+          },
+          responses: {
+            "200": { description: "Chat completion JSON or SSE stream" },
+            "400": { description: "Invalid request payload" },
+            "401": { description: "Missing or invalid bearer token" },
+            "429": { description: "Rate limit reached (honor Retry-After)" }
+          }
+        }
+      }
+    }
   };
 }
 
@@ -10977,7 +12784,8 @@ async function sendSalesServerEmail(input) {
         subject: validated.subject,
         textContent: validated.body,
         ...validated.inReplyTo ? { headers: { "In-Reply-To": validated.inReplyTo, References: validated.inReplyTo } } : {}
-      })
+      }),
+      signal: AbortSignal.timeout(15e3)
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
@@ -11010,7 +12818,8 @@ async function sendSalesServerEmail(input) {
         subject: validated.subject,
         text: validated.body,
         ...validated.inReplyTo ? { headers: { "In-Reply-To": validated.inReplyTo, References: validated.inReplyTo } } : {}
-      })
+      }),
+      signal: AbortSignal.timeout(15e3)
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
@@ -11220,7 +13029,8 @@ async function testSalesMailConnection(params) {
     outbound = { tested: true, ok: false, provider: "Brevo API", detail: "" };
     try {
       const res = await fetch("https://api.brevo.com/v3/account", {
-        headers: { "api-key": brevoApiKey, Accept: "application/json" }
+        headers: { "api-key": brevoApiKey, Accept: "application/json" },
+        signal: AbortSignal.timeout(12e3)
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -11236,7 +13046,8 @@ async function testSalesMailConnection(params) {
     outbound = { tested: true, ok: false, provider: "Resend API", detail: "" };
     try {
       const res = await fetch("https://api.resend.com/domains", {
-        headers: { Authorization: `Bearer ${resendApiKey}` }
+        headers: { Authorization: `Bearer ${resendApiKey}` },
+        signal: AbortSignal.timeout(12e3)
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -15772,6 +17583,10 @@ async function transcribeUploadedAudio(input) {
   if (cleanBase64.length > 1e7) {
     throw new Error("Audio clip exceeds maximum size (7 MB).");
   }
+  const rawMime = (input.mimeType || "audio/mp3").trim().toLowerCase().split(";")[0];
+  if (!rawMime.startsWith("audio/")) {
+    throw new Error("Only audio MIME types are supported for transcription.");
+  }
   assertWithinBudget();
   const ai = getGeminiClient();
   const response = await ai.models.generateContent({
@@ -15780,7 +17595,7 @@ async function transcribeUploadedAudio(input) {
       parts: [
         {
           inlineData: {
-            mimeType: input.mimeType || "audio/mp3",
+            mimeType: rawMime,
             data: cleanBase64
           }
         },
@@ -16428,7 +18243,8 @@ async function placeLowCostPstnSalesCall(input) {
         to: check.normalized,
         from: from2,
         answering_machine_detection: "disabled"
-      })
+      }),
+      signal: AbortSignal.timeout(15e3)
     });
     const payload2 = await response2.json().catch(() => ({}));
     const callId = payload2.data?.call_control_id || payload2.data?.call_leg_id;
@@ -16449,7 +18265,8 @@ async function placeLowCostPstnSalesCall(input) {
             payload: safeMsg,
             voice: "female",
             language: "en-US"
-          })
+          }),
+          signal: AbortSignal.timeout(1e4)
         }
       ).catch(() => {
       });
@@ -16487,7 +18304,8 @@ async function placeLowCostPstnSalesCall(input) {
           answer_url: answerUrl,
           answer_method: "GET",
           ...safeDigits ? { send_digits: safeDigits } : {}
-        })
+        }),
+        signal: AbortSignal.timeout(15e3)
       }
     );
     const payload2 = await response2.json().catch(() => ({}));
@@ -16525,7 +18343,8 @@ async function placeLowCostPstnSalesCall(input) {
         Authorization: `Basic ${authHeader}`,
         "Content-Type": "application/x-www-form-urlencoded"
       },
-      body: form.toString()
+      body: form.toString(),
+      signal: AbortSignal.timeout(15e3)
     }
   );
   const payload = await response.json().catch(() => ({}));
@@ -16912,684 +18731,6 @@ async function analyzeDeviceFrame(req) {
   };
 }
 
-// src/lib/cloudOpenModels.ts
-var CLOUD_OPEN_PROVIDERS = [
-  {
-    id: "huggingface",
-    name: "Hugging Face Inference Router",
-    shortName: "Hugging Face",
-    envVar: "HF_TOKEN",
-    baseUrl: "https://router.huggingface.co/v1",
-    modelsUrl: "https://router.huggingface.co/v1/models",
-    chatCompletionsUrl: "https://router.huggingface.co/v1/chat/completions",
-    allowedHost: "router.huggingface.co",
-    defaultModel: "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16",
-    keySetupUrl: "https://huggingface.co/settings/tokens",
-    catalogUrl: "https://huggingface.co/collections/nvidia/nvidia-nemotron-v3",
-    freeTierHint: 'Uses your server HF_TOKEN (make sure "Make calls to Inference Providers" is enabled) against router.huggingface.co.'
-  },
-  {
-    id: "nvidia",
-    name: "NVIDIA NIM Free API",
-    shortName: "NVIDIA NIM",
-    envVar: "NVIDIA_API_KEY",
-    baseUrl: "https://integrate.api.nvidia.com/v1",
-    modelsUrl: "https://integrate.api.nvidia.com/v1/models",
-    chatCompletionsUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
-    allowedHost: "integrate.api.nvidia.com",
-    defaultModel: "nvidia/nemotron-3.5-super-vl-120b-a12b",
-    keySetupUrl: "https://build.nvidia.com/",
-    catalogUrl: "https://build.nvidia.com/models",
-    freeTierHint: "Official NVIDIA NIM serverless endpoint using NVIDIA_API_KEY (nvapi-\u2026) for Nemotron 3.5 / v3, Qwen 4, Kimi K3.1 & Cosmos."
-  },
-  {
-    id: "openrouter",
-    name: "OpenRouter Free Tier",
-    shortName: "OpenRouter Free",
-    envVar: "OPENROUTER_API_KEY",
-    baseUrl: "https://openrouter.ai/api/v1",
-    modelsUrl: "https://openrouter.ai/api/v1/models",
-    chatCompletionsUrl: "https://openrouter.ai/api/v1/chat/completions",
-    allowedHost: "openrouter.ai",
-    defaultModel: "nvidia/nemotron-3-super-120b-a12b:free",
-    keySetupUrl: "https://openrouter.ai/settings/keys",
-    catalogUrl: "https://openrouter.ai/models?q=nvidia%20free",
-    freeTierHint: "Routes NVIDIA :free models (Nemotron 3 Super 120B, Nemotron Nano 9B v2, Llama 3.1 Nemotron 70B) at $0 cost."
-  },
-  {
-    id: "groq",
-    name: "Groq Free Tier",
-    shortName: "Groq Cloud",
-    envVar: "GROQ_API_KEY",
-    baseUrl: "https://api.groq.com/openai/v1",
-    modelsUrl: "https://api.groq.com/openai/v1/models",
-    chatCompletionsUrl: "https://api.groq.com/openai/v1/chat/completions",
-    allowedHost: "api.groq.com",
-    defaultModel: "llama-3.3-70b-versatile",
-    keySetupUrl: "https://console.groq.com/keys",
-    catalogUrl: "https://console.groq.com/docs/models",
-    freeTierHint: "Ultra-fast free-tier LPU inference via GROQ_API_KEY."
-  }
-];
-var CURATED_NVIDIA_AND_FREE_MODELS = [
-  // ── Hugging Face Inference & Hub NVIDIA Nemotron 3.5 / v3 Collection ──
-  {
-    id: "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16",
-    name: "NVIDIA Nemotron 3.5 Super VL (120B-A12B BF16)",
-    provider: "huggingface",
-    family: "nemotron-3.5",
-    modality: "vision-language",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: "Nemotron 3.5 \xB7 Vision + Text",
-    contextLength: 131072,
-    description: "Flagship multimodal NVIDIA Nemotron 3.5 120B MoE (12B active) for reasoning, coding, and vision-language tasks.",
-    supportsChat: true
-  },
-  {
-    id: "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4",
-    name: "NVIDIA Nemotron 3.5 Super VL (120B-A12B NVFP4)",
-    provider: "huggingface",
-    family: "nemotron-3.5",
-    modality: "vision-language",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: "Nemotron 3.5 \xB7 NVFP4",
-    contextLength: 131072,
-    description: "High-throughput NVFP4 quantized Nemotron 3.5 Super VL MoE checkpoint.",
-    supportsChat: true
-  },
-  {
-    id: "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-Base-BF16",
-    name: "NVIDIA Nemotron 3.5 Super VL Base (120B-A12B)",
-    provider: "huggingface",
-    family: "nemotron-3.5",
-    modality: "vision-language",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: false,
-    badge: "Nemotron 3.5 \xB7 Base",
-    contextLength: 131072,
-    description: "Base pretrained Nemotron 3.5 Super VL 120B-A12B checkpoint on Hugging Face.",
-    supportsChat: true
-  },
-  {
-    id: "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B",
-    name: "NVIDIA Nemotron 3 Super (120B-A12B)",
-    provider: "huggingface",
-    family: "nemotron-3",
-    modality: "text",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: "Nemotron 3 \xB7 Agentic",
-    contextLength: 262144,
-    description: "Hybrid Mamba-Transformer 120B MoE (12B active) built for multi-step agentic coding and complex reasoning.",
-    supportsChat: true
-  },
-  {
-    id: "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B",
-    name: "NVIDIA Nemotron 3 Nano (30B-A3B)",
-    provider: "huggingface",
-    family: "nemotron-3",
-    modality: "text",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: "Nemotron 3 \xB7 Fast MoE",
-    contextLength: 262144,
-    description: "30B MoE with 3.5B active parameters for fast coding, tool calling, and math.",
-    supportsChat: true
-  },
-  {
-    id: "nvidia/NVIDIA-Nemotron-Nano-9B-v2",
-    name: "NVIDIA Nemotron Nano 9B v2",
-    provider: "huggingface",
-    family: "nemotron-3",
-    modality: "text",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: "Nano 9B v2",
-    contextLength: 131072,
-    description: "Compact reasoning + non-reasoning switchable NVIDIA Nemotron 9B model.",
-    supportsChat: true
-  },
-  {
-    id: "nvidia/Llama-3.3-Nemotron-Super-49B-v1_5",
-    name: "Llama 3.3 Nemotron Super 49B v1.5",
-    provider: "huggingface",
-    family: "nemotron-llama",
-    modality: "text",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: "Super 49B",
-    contextLength: 131072,
-    description: "High-accuracy NVIDIA post-trained 49B reasoning & instruction model.",
-    supportsChat: true
-  },
-  {
-    id: "nvidia/Llama-3.1-Nemotron-70B-Instruct-HF",
-    name: "Llama 3.1 Nemotron 70B Instruct",
-    provider: "huggingface",
-    family: "nemotron-llama",
-    modality: "text",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: "Nemotron 70B",
-    contextLength: 131072,
-    description: "NVIDIA RLHF-tuned 70B instruct model widely served across HF inference providers.",
-    supportsChat: true
-  },
-  {
-    id: "nvidia/Llama-3.1-Nemotron-Ultra-253B-v1",
-    name: "Llama 3.1 Nemotron Ultra 253B v1",
-    provider: "huggingface",
-    family: "nemotron-llama",
-    modality: "text",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: "Ultra 253B",
-    contextLength: 131072,
-    description: "NVIDIA frontier 253B reasoning & scientific engineering model.",
-    supportsChat: true
-  },
-  {
-    id: "nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16",
-    name: "NVIDIA Nemotron 3.5 Decision 8B",
-    provider: "huggingface",
-    family: "nemotron-3.5",
-    modality: "decision",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: false,
-    badge: "Decision 8B",
-    contextLength: 32768,
-    description: "Calibrated agentic decision & classification checkpoint from Nemotron 3.5.",
-    supportsChat: true
-  },
-  {
-    id: "nvidia/NVIDIA-Nemotron-3.5-Embed-1B-v1",
-    name: "NVIDIA Nemotron 3.5 Retriever Embed 1B",
-    provider: "huggingface",
-    family: "retriever",
-    modality: "embedding",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: false,
-    badge: "Embedding Only",
-    contextLength: 8192,
-    description: "Dense embedding model for RAG retrieval (use embeddings endpoint, not chat).",
-    supportsChat: false
-  },
-  {
-    id: "Qwen/Qwen2.5-Coder-32B-Instruct",
-    name: "Qwen 2.5 Coder 32B Instruct (HF Router)",
-    provider: "huggingface",
-    family: "open-free",
-    modality: "text",
-    isFreeTier: true,
-    isNvidia: false,
-    inferenceReady: true,
-    badge: "HF Router \xB7 Coding",
-    contextLength: 32768,
-    description: "Open-weights coding powerhouse served on Hugging Face Inference Providers.",
-    supportsChat: true
-  },
-  // ── NVIDIA NIM Free Serverless API (integrate.api.nvidia.com) ──
-  {
-    id: "nvidia/nemotron-3.5-super-vl-120b-a12b",
-    name: "NVIDIA Nemotron 3.5 Super VL 120B (NIM)",
-    provider: "nvidia",
-    family: "nemotron-3.5",
-    modality: "vision-language",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: "NIM Free \xB7 Flagship VL",
-    contextLength: 131072,
-    description: "Flagship multimodal Nemotron 3.5 Super VL 120B-A12B live on NVIDIA NIM.",
-    supportsChat: true
-  },
-  {
-    id: "nvidia/nemotron-3.5-lightning-30b-a3b",
-    name: "NVIDIA Nemotron 3.5 Lightning 30B (NIM)",
-    provider: "nvidia",
-    family: "nemotron-3.5",
-    modality: "text",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: "NIM Free \xB7 Fast MoE",
-    contextLength: 131072,
-    description: "High-speed NVIDIA Nemotron 3.5 Lightning 30B-A3B hosted on NVIDIA NIM.",
-    supportsChat: true
-  },
-  {
-    id: "nvidia/nemotron-3-ultra-550b-a55b",
-    name: "NVIDIA Nemotron 3 Ultra 550B (NIM)",
-    provider: "nvidia",
-    family: "nemotron-3",
-    modality: "text",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: "NIM Free \xB7 550B Ultra",
-    contextLength: 262144,
-    description: "Frontier 550B MoE (55B active) NVIDIA Nemotron 3 Ultra on build.nvidia.com.",
-    supportsChat: true
-  },
-  {
-    id: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
-    name: "NVIDIA Nemotron 3 Nano Omni Reasoning (NIM)",
-    provider: "nvidia",
-    family: "nemotron-3",
-    modality: "text",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: "NIM Free \xB7 Reasoning",
-    contextLength: 131072,
-    description: "Multimodal reasoning NVIDIA Nemotron 3 Nano Omni 30B-A3B on NVIDIA NIM.",
-    supportsChat: true
-  },
-  {
-    id: "nvidia/nemotron-3.5-bolt-e4b",
-    name: "NVIDIA Nemotron 3.5 Bolt E4B (NIM)",
-    provider: "nvidia",
-    family: "nemotron-3.5",
-    modality: "text",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: "NIM Free \xB7 Ultra-Fast",
-    contextLength: 131072,
-    description: "Ultra-low-latency NVIDIA Nemotron 3.5 Bolt E4B on build.nvidia.com.",
-    supportsChat: true
-  },
-  {
-    id: "nvidia/cosmos-reason2-8b",
-    name: "NVIDIA Cosmos Reason 2 8B (NIM)",
-    provider: "nvidia",
-    family: "nemotron-3",
-    modality: "vision-language",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: "NIM Free \xB7 Physical AI",
-    contextLength: 131072,
-    description: "NVIDIA Cosmos Reason 2 multimodal spatial reasoning model on NIM.",
-    supportsChat: true
-  },
-  {
-    id: "qwen/qwen4-35b-a3b",
-    name: "Qwen 4 35B-A3B (NIM Free \xB7 1M Context)",
-    provider: "nvidia",
-    family: "open-free",
-    modality: "vision-language",
-    isFreeTier: true,
-    isNvidia: false,
-    inferenceReady: true,
-    badge: "NIM Free \xB7 Tools + 1M",
-    contextLength: 1048576,
-    description: "1M-context multimodal & tool-calling Qwen 4 hosted free on NVIDIA NIM.",
-    supportsChat: true
-  },
-  {
-    id: "moonshotai/kimi-k3.1-pro",
-    name: "Kimi K3.1 Pro (NIM Free \xB7 1M Context)",
-    provider: "nvidia",
-    family: "open-free",
-    modality: "vision-language",
-    isFreeTier: true,
-    isNvidia: false,
-    inferenceReady: true,
-    badge: "NIM Free \xB7 Tools + 1M",
-    contextLength: 1048576,
-    description: "1M-context reasoning & coding model hosted free on NVIDIA NIM.",
-    supportsChat: true
-  },
-  // ── OpenRouter Free NVIDIA Models ──
-  {
-    id: "nvidia/nemotron-3-super-120b-a12b:free",
-    name: "NVIDIA Nemotron 3 Super 120B (Free)",
-    provider: "openrouter",
-    family: "nemotron-3",
-    modality: "text",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: "$0 Free Tier",
-    contextLength: 262144,
-    description: "Zero-cost NVIDIA Nemotron 3 Super 120B MoE on OpenRouter.",
-    supportsChat: true
-  },
-  {
-    id: "nvidia/nemotron-nano-9b-v2:free",
-    name: "NVIDIA Nemotron Nano 9B v2 (Free)",
-    provider: "openrouter",
-    family: "nemotron-3",
-    modality: "text",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: "$0 Free Tier",
-    contextLength: 128e3,
-    description: "Zero-cost fast NVIDIA Nemotron Nano 9B v2 on OpenRouter.",
-    supportsChat: true
-  },
-  {
-    id: "nvidia/llama-3.1-nemotron-70b-instruct:free",
-    name: "Llama 3.1 Nemotron 70B Instruct (Free)",
-    provider: "openrouter",
-    family: "nemotron-llama",
-    modality: "text",
-    isFreeTier: true,
-    isNvidia: true,
-    inferenceReady: true,
-    badge: "$0 Free Tier",
-    contextLength: 131072,
-    description: "Zero-cost NVIDIA Nemotron 70B on OpenRouter.",
-    supportsChat: true
-  },
-  {
-    id: "qwen/qwen3-coder:free",
-    name: "Qwen 3 Coder (Free)",
-    provider: "openrouter",
-    family: "open-free",
-    modality: "text",
-    isFreeTier: true,
-    isNvidia: false,
-    inferenceReady: true,
-    badge: "$0 Free \xB7 Coding",
-    contextLength: 262144,
-    description: "Free agentic coding model on OpenRouter.",
-    supportsChat: true
-  },
-  // ── Groq Cloud Free Tier ──
-  {
-    id: "llama-3.3-70b-versatile",
-    name: "Llama 3.3 70B Versatile (Groq Free)",
-    provider: "groq",
-    family: "open-free",
-    modality: "text",
-    isFreeTier: true,
-    isNvidia: false,
-    inferenceReady: true,
-    badge: "Groq Free \xB7 Ultra-Fast",
-    contextLength: 131072,
-    description: "High-speed LPU inference on Groq free tier.",
-    supportsChat: true
-  },
-  {
-    id: "deepseek-r1-distill-llama-70b",
-    name: "DeepSeek R1 Distill Llama 70B (Groq Free)",
-    provider: "groq",
-    family: "open-free",
-    modality: "text",
-    isFreeTier: true,
-    isNvidia: false,
-    inferenceReady: true,
-    badge: "Groq Free \xB7 Reasoning",
-    contextLength: 131072,
-    description: "Fast reasoning distillation running on Groq LPUs.",
-    supportsChat: true
-  }
-];
-function getCloudOpenProviderSpec(provider) {
-  return CLOUD_OPEN_PROVIDERS.find((p) => p.id === provider) ?? CLOUD_OPEN_PROVIDERS[0];
-}
-function detectCloudProviderFromApiKey(rawKey) {
-  const key = rawKey.trim();
-  if (!key) return null;
-  if (key.startsWith("nvapi-")) return "nvidia";
-  if (key.startsWith("hf_")) return "huggingface";
-  if (key.startsWith("sk-or-")) return "openrouter";
-  if (key.startsWith("gsk_")) return "groq";
-  return null;
-}
-function mapHfModelToNvidiaNimId(rawModelId) {
-  const clean = rawModelId.trim().replace(/:(fastest|cheapest)$/i, "");
-  const lower = clean.toLowerCase();
-  if (!clean) return "nvidia/nemotron-3.5-super-vl-120b-a12b";
-  if (lower.includes("3.5") && lower.includes("lightning")) {
-    return "nvidia/nemotron-3.5-lightning-30b-a3b";
-  }
-  if (lower.includes("3.5") && lower.includes("bolt")) {
-    return "nvidia/nemotron-3.5-bolt-e4b";
-  }
-  if (lower.includes("3.5") && lower.includes("super")) {
-    return "nvidia/nemotron-3.5-super-vl-120b-a12b";
-  }
-  if (lower.includes("ultra") && lower.includes("550b")) {
-    return "nvidia/nemotron-3-ultra-550b-a55b";
-  }
-  if (lower.includes("nano") && (lower.includes("omni") || lower.includes("30b"))) {
-    return "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning";
-  }
-  if (lower.includes("cosmos-reason2-8b")) {
-    return "nvidia/cosmos-reason2-8b";
-  }
-  if (lower.startsWith("nvidia/") && !/-bf16$|-fp8$|-nvfp4|-lilicorr|-hf$/i.test(lower) && lower === clean) {
-    return clean;
-  }
-  return "nvidia/nemotron-3.5-super-vl-120b-a12b";
-}
-function isNvidiaModelId(modelId) {
-  const lower = modelId.trim().toLowerCase();
-  return lower.startsWith("nvidia/") || lower.includes("nemotron");
-}
-function isFreeCloudModelId(modelId, pricing) {
-  const lower = modelId.trim().toLowerCase();
-  if (lower.endsWith(":free")) return true;
-  if (pricing && typeof pricing === "object") {
-    const p = pricing;
-    const promptCost = Number(p.prompt ?? NaN);
-    const completionCost = Number(p.completion ?? NaN);
-    if (promptCost === 0 && completionCost === 0) return true;
-  }
-  return false;
-}
-function validateCloudModelId(raw) {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return { ok: false, error: "Select or enter a cloud model ID (e.g. nvidia/nemotron-3.5-super-vl-120b-a12b)." };
-  }
-  if (trimmed.length > 180) {
-    return { ok: false, error: "Model ID exceeds maximum length of 180 characters." };
-  }
-  if (!/^[A-Za-z0-9._:/-]+$/.test(trimmed) || /\.\./.test(trimmed)) {
-    return { ok: false, error: "Model ID contains unsupported characters." };
-  }
-  return { ok: true, model: trimmed };
-}
-function resolveHfRoutedModelId(modelId, preference = "default") {
-  const clean = modelId.trim();
-  if (!clean) return clean;
-  if (preference === "default" || clean.includes(":")) return clean;
-  return `${clean}:${preference}`;
-}
-function inferModalityFromIdAndTag(id, pipelineTag, modelType, supportedEndpoints) {
-  const lowerId = id.toLowerCase();
-  const lowerTag = (pipelineTag ?? "").toLowerCase();
-  const lowerType = (modelType ?? "").toLowerCase();
-  const endpoints = Array.isArray(supportedEndpoints) ? supportedEndpoints.map((e) => String(e).toLowerCase()) : [];
-  if (endpoints.includes("/v1/decisions") || lowerId.includes("decision")) {
-    return "decision";
-  }
-  if (lowerTag.includes("feature-extraction") || lowerId.includes("embed") || lowerId.includes("retriever") || lowerId.includes("nvclip") || lowerId.includes("rerank")) {
-    return "embedding";
-  }
-  if (lowerTag.includes("audio") || lowerTag.includes("speech") || lowerId.includes("transcribe") || lowerId.includes("asr") || lowerId.includes("riva-translate")) {
-    return "audio";
-  }
-  if (lowerType === "vlm" || lowerTag.includes("image-text") || lowerTag.includes("visual") || lowerId.includes("-vl-") || lowerId.endsWith("-vl") || lowerId.includes("vision") || lowerId.includes("cosmos-reason")) {
-    return "vision-language";
-  }
-  return "text";
-}
-function isNonChatSpecialNvidiaId(id, supportedEndpoints) {
-  const lower = id.toLowerCase();
-  if (Array.isArray(supportedEndpoints) && supportedEndpoints.includes("/v1/decisions")) {
-    return true;
-  }
-  return lower.includes("embed") || lower.includes("nvclip") || lower.includes("gliner") || lower.includes("detector") || lower.includes("guard") || lower.includes("ising-calibration") || lower.includes("riva-translate");
-}
-function normalizeOpenAiModelsResponse(provider, payload) {
-  if (!payload || typeof payload !== "object") return [];
-  const data = payload.data;
-  if (!Array.isArray(data)) return [];
-  const out = [];
-  const seen = /* @__PURE__ */ new Set();
-  for (const item of data) {
-    if (!item || typeof item !== "object") continue;
-    const obj = item;
-    const id = String(obj.id ?? obj.name ?? "").trim();
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    const isNvidia = isNvidiaModelId(id);
-    const isFree = provider === "nvidia" || provider === "groq" || provider === "huggingface" || isFreeCloudModelId(id, obj.pricing);
-    const rawName = typeof obj.name === "string" && obj.name.trim() ? obj.name.trim() : id;
-    const modality = inferModalityFromIdAndTag(
-      id,
-      typeof obj.pipeline_tag === "string" ? obj.pipeline_tag : void 0,
-      typeof obj.model_type === "string" ? obj.model_type : void 0,
-      obj.supported_endpoints
-    );
-    const contextLength = typeof obj.context_length === "number" ? obj.context_length : typeof obj.context_window === "number" ? obj.context_window : typeof obj.top_provider === "object" && obj.top_provider && typeof obj.top_provider.context_length === "number" ? obj.top_provider.context_length : void 0;
-    const supportsChat = modality !== "embedding" && modality !== "audio" && modality !== "decision" && !isNonChatSpecialNvidiaId(id, obj.supported_endpoints);
-    out.push({
-      id,
-      name: rawName,
-      provider,
-      family: isNvidia ? id.toLowerCase().includes("3.5") ? "nemotron-3.5" : "nemotron-3" : "open-free",
-      modality,
-      isFreeTier: isFree,
-      isNvidia,
-      inferenceReady: true,
-      badge: !supportsChat ? modality === "decision" ? "Decisions Endpoint" : "Specialized / Embed" : isNvidia ? isFree ? "NVIDIA \xB7 Live" : "NVIDIA" : isFree ? "Live Free" : "Live Cloud",
-      contextLength,
-      description: typeof obj.description === "string" && obj.description.trim() ? obj.description.trim().slice(0, 180) : `Live model discovered from ${getCloudOpenProviderSpec(provider).shortName}.`,
-      supportsChat
-    });
-  }
-  return out;
-}
-function normalizeHfHubNvidiaModels(payload, opts) {
-  if (!Array.isArray(payload)) return [];
-  const out = [];
-  const seen = /* @__PURE__ */ new Set();
-  for (const item of payload) {
-    if (!item || typeof item !== "object") continue;
-    const obj = item;
-    const id = String(obj.id ?? obj.modelId ?? "").trim();
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    const pipelineTag = typeof obj.pipeline_tag === "string" ? obj.pipeline_tag : "";
-    const modality = inferModalityFromIdAndTag(id, pipelineTag);
-    const hasMappingArray = Array.isArray(obj.inferenceProviderMapping) && obj.inferenceProviderMapping.length > 0;
-    const hasMappingObject = Boolean(obj.inferenceProviderMapping) && !Array.isArray(obj.inferenceProviderMapping) && typeof obj.inferenceProviderMapping === "object" && Object.keys(obj.inferenceProviderMapping).length > 0;
-    const hasInferenceProvider = Boolean(opts?.fromInferenceProviderQuery) || hasMappingArray || hasMappingObject || Boolean(obj.inference && obj.inference !== "disabled");
-    const likes = typeof obj.likes === "number" ? obj.likes : 0;
-    const downloads = typeof obj.downloads === "number" ? obj.downloads : 0;
-    out.push({
-      id,
-      name: id.replace(/^nvidia\//i, "").replace(/-/g, " "),
-      provider: "huggingface",
-      family: id.toLowerCase().includes("3.5") ? "nemotron-3.5" : id.toLowerCase().includes("nemotron") ? "nemotron-3" : "nvidia-hub",
-      modality,
-      isFreeTier: true,
-      isNvidia: true,
-      inferenceReady: hasInferenceProvider,
-      badge: hasInferenceProvider ? "HF Inference Ready" : "HF Hub Weights",
-      description: pipelineTag ? `${pipelineTag} \xB7 ${likes.toLocaleString()} likes on Hugging Face` : "NVIDIA official Hugging Face repository",
-      supportsChat: modality !== "embedding" && modality !== "audio",
-      likes,
-      downloads
-    });
-  }
-  return out;
-}
-function mergeAndRankCloudModels(provider, curated, discovered, opts) {
-  const byId = /* @__PURE__ */ new Map();
-  for (const item of curated) {
-    if (item.provider !== provider) continue;
-    byId.set(item.id.toLowerCase(), item);
-  }
-  for (const item of discovered) {
-    if (item.provider !== provider) continue;
-    const key = item.id.toLowerCase();
-    const existing = byId.get(key);
-    if (existing) {
-      const mergedInferenceReady = Boolean(existing.inferenceReady || item.inferenceReady);
-      const upgradedBadge = mergedInferenceReady && existing.badge === "HF Hub Weights" ? "HF Inference Ready" : existing.badge;
-      byId.set(key, {
-        ...existing,
-        inferenceReady: mergedInferenceReady,
-        badge: upgradedBadge,
-        contextLength: item.contextLength ?? existing.contextLength,
-        likes: item.likes ?? existing.likes,
-        downloads: item.downloads ?? existing.downloads
-      });
-    } else {
-      byId.set(key, item);
-    }
-  }
-  const query = opts?.search?.trim().toLowerCase() ?? "";
-  const items = Array.from(byId.values()).filter((m) => {
-    if (opts?.nvidiaOnly && !m.isNvidia) return false;
-    if (opts?.freeOnly && !m.isFreeTier) return false;
-    if (query) {
-      const hay = `${m.id} ${m.name} ${m.badge} ${m.description} ${m.family}`.toLowerCase();
-      if (!hay.includes(query)) return false;
-    }
-    return true;
-  });
-  return items.sort((a, b) => {
-    const score = (m) => {
-      let s = 0;
-      if (m.isNvidia) s += 1e3;
-      if (m.supportsChat) s += 400;
-      if (m.inferenceReady) s += 300;
-      if (m.isFreeTier) s += 150;
-      if (m.family === "nemotron-3.5") s += 80;
-      if (m.family === "nemotron-3") s += 60;
-      return s;
-    };
-    const diff = score(b) - score(a);
-    if (diff !== 0) return diff;
-    return (b.likes ?? 0) - (a.likes ?? 0);
-  });
-}
-function formatCloudOpenErrorHint(provider, statusCode, rawError, modelId) {
-  const spec = getCloudOpenProviderSpec(provider);
-  const snippet = rawError.trim().slice(0, 260);
-  if (statusCode === 401) {
-    return `${spec.shortName} rejected the API token (HTTP 401). Check ${spec.envVar} or generate a new token at ${spec.keySetupUrl}.`;
-  }
-  if (statusCode === 403) {
-    if (provider === "huggingface") {
-      return `Hugging Face token lacks Inference Providers permission (HTTP 403). Edit your token at huggingface.co/settings/tokens and enable "Make calls to Inference Providers", or switch to NVIDIA NIM / OpenRouter Free.`;
-    }
-    return `${spec.shortName} denied access (HTTP 403): ${snippet}`;
-  }
-  if (statusCode === 402) {
-    return `${spec.shortName} free inference credits exhausted for this period (HTTP 402). Switch to NVIDIA NIM (free credits) or OpenRouter ":free" models, or try another model.`;
-  }
-  if (statusCode === 404 || /not found|not supported|no inference provider/i.test(snippet)) {
-    return `${spec.shortName} has no live serverless endpoint for "${modelId}". Pick an Inference-Ready model (such as nvidia/NVIDIA-Nemotron-3-Super-120B-A12B or switch to NVIDIA NIM / OpenRouter Free).`;
-  }
-  if (statusCode === 429) {
-    return `${spec.shortName} rate limit reached (HTTP 429). Wait a few seconds and retry, or switch to another NVIDIA model.`;
-  }
-  return `${spec.shortName} error (HTTP ${statusCode}): ${snippet || "Upstream request failed."}`;
-}
-
 // server/cloudOpenLlm.ts
 function isValidProviderId(raw) {
   return raw === "huggingface" || raw === "nvidia" || raw === "openrouter" || raw === "groq";
@@ -17809,6 +18950,83 @@ async function handleCloudOpenChatOrStreamRoute(req, res, stream) {
   const body = req.body ?? {};
   const requestedProvider = isValidProviderId(body.provider) ? body.provider : "nvidia";
   const requestedRawModel = typeof body.model === "string" && body.model.trim() ? body.model.trim() : getCloudOpenProviderSpec(requestedProvider).defaultModel;
+  if (isFreeAutoRouteAlias(requestedRawModel)) {
+    const alias = normalizeFreeAutoAlias(requestedRawModel);
+    const messages2 = sanitizeMessages(body.messages);
+    if (messages2.length === 0) {
+      res.status(400).json({ error: "At least one valid chat message is required." });
+      return;
+    }
+    const temperature2 = typeof body.temperature === "number" && Number.isFinite(body.temperature) ? Math.min(Math.max(body.temperature, 0), 1.5) : 0.2;
+    const maxTokens2 = typeof body.maxTokens === "number" && Number.isFinite(body.maxTokens) ? Math.min(Math.max(Math.round(body.maxTokens), 64), 8192) : 2048;
+    const controller2 = new AbortController();
+    let autoDone = false;
+    res.on("close", () => {
+      if (!autoDone && !res.writableFinished && !res.writableEnded) {
+        controller2.abort();
+      }
+    });
+    const autoOutcome = await executeAutoRoutedCompletion({
+      alias,
+      messages: messages2,
+      temperature: temperature2,
+      maxTokens: maxTokens2,
+      stream,
+      tools: Array.isArray(body.tools) ? body.tools.slice(0, 20) : void 0,
+      toolChoice: body.toolChoice,
+      jsonMode: Boolean(body.jsonMode),
+      signal: controller2.signal
+    });
+    if (!autoOutcome.ok) {
+      autoDone = true;
+      res.status(autoOutcome.status === 499 ? 499 : autoOutcome.status).json({
+        error: autoOutcome.error,
+        attemptedModels: autoOutcome.attemptedModels
+      });
+      return;
+    }
+    res.setHeader("X-Cloud-Provider", autoOutcome.provider);
+    res.setHeader("X-Cloud-Model", autoOutcome.model);
+    res.setHeader("X-Kova-Route-Alias", autoOutcome.routeAlias);
+    res.setHeader("X-Kova-Fallback-Attempts", String(autoOutcome.fallbackAttempts));
+    if (!stream) {
+      const rawText = await autoOutcome.upstream.text();
+      const masked = maskSecretOccurrences(rawText, autoOutcome.apiKey);
+      autoDone = true;
+      try {
+        const parsed = JSON.parse(masked);
+        res.json({
+          ...parsed,
+          resolvedProvider: autoOutcome.provider,
+          resolvedModel: autoOutcome.model,
+          routeAlias: autoOutcome.routeAlias,
+          fallbackAttempts: autoOutcome.fallbackAttempts
+        });
+      } catch {
+        res.status(502).json({ error: "Routed model returned invalid JSON." });
+      }
+      return;
+    }
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
+    if (autoOutcome.upstream.body) {
+      const reader = autoOutcome.upstream.body.getReader();
+      const decoder = new TextDecoder();
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const chunk = maskSecretOccurrences(decoder.decode(value, { stream: true }), autoOutcome.apiKey);
+        if (chunk) res.write(chunk);
+      }
+      const tail = maskSecretOccurrences(decoder.decode(), autoOutcome.apiKey);
+      if (tail) res.write(tail);
+    }
+    autoDone = true;
+    if (!res.writableEnded) res.end();
+    return;
+  }
   const target = resolveExecutionTarget(requestedProvider, requestedRawModel, req);
   const provider = target.provider;
   const spec = getCloudOpenProviderSpec(provider);
@@ -19427,7 +20645,18 @@ function createApiApp() {
       "/api/github/push",
       "/api/ci-autopilot/trigger",
       "/api/ci-autopilot/heal",
-      "/api/ci-autopilot/notify"
+      "/api/ci-autopilot/notify",
+      "/api/mcp/servers",
+      "/api/evals/run",
+      "/api/creative/tts",
+      "/api/creative/podcast",
+      "/api/creative/svg",
+      "/api/creative/transcribe",
+      "/api/decision/evaluate",
+      "/api/cloud-llm/chat",
+      "/api/cloud-llm/stream",
+      "/api/v1/chat/completions",
+      "/api/v1/tokens"
     ],
     sensitiveOpsLimiter
   );
@@ -22343,6 +23572,29 @@ data: ${JSON.stringify(event)}
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : "Failed to process CI webhook." });
     }
+  });
+  app2.use("/api", createHarnessRouter());
+  app2.use("/api/v1", createOpenAiCompatRouter());
+  app2.get("/llms.txt", (req, res) => {
+    const proto = (req.header("x-forwarded-proto") || req.protocol || "https").split(",")[0].trim();
+    const host = req.header("x-forwarded-host") || req.get("host") || "www.agentkova.com";
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(renderLlmsTxt(`${proto}://${host}`));
+  });
+  app2.get("/llms-full.txt", (req, res) => {
+    const proto = (req.header("x-forwarded-proto") || req.protocol || "https").split(",")[0].trim();
+    const host = req.header("x-forwarded-host") || req.get("host") || "www.agentkova.com";
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(renderLlmsFullTxt(`${proto}://${host}`));
+  });
+  app2.get("/openapi.json", (req, res) => {
+    const proto = (req.header("x-forwarded-proto") || req.protocol || "https").split(",")[0].trim();
+    const host = req.header("x-forwarded-host") || req.get("host") || "www.agentkova.com";
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json(buildOpenApiSpec(`${proto}://${host}`));
   });
   app2.get(["/overview", "/docs", "/pricing", "/privacy", "/terms"], (req, res) => {
     const slug = req.path.replace(/^\/+/, "");

@@ -178,3 +178,60 @@ test('Decision evaluator input validation and SEO/crawlable public pages behave 
     }
   });
 });
+
+test('Harness MCP registry requires owner auth when locked, blocks SSRF targets, and eval suite executes cleanly', async () => {
+  const prevPublic = process.env.SALES_PUBLIC_OUTBOUND_ACCESS;
+  await withServer(async (baseUrl) => {
+    const listRes = await fetch(`${baseUrl}/api/mcp/servers`);
+    assert.equal(listRes.status, 200);
+    const listData = (await listRes.json()) as { servers: unknown[] };
+    assert.equal(Array.isArray(listData.servers), true);
+
+    // Locked mode must reject unauthenticated MCP mutations & eval execution
+    process.env.SALES_PUBLIC_OUTBOUND_ACCESS = 'false';
+    const lockedPost = await fetch(`${baseUrl}/api/mcp/servers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'demo', url: 'https://example.com/rpc' }),
+    });
+    assert.equal(lockedPost.status, 401);
+
+    const lockedDel = await fetch(`${baseUrl}/api/mcp/servers/demo`, { method: 'DELETE' });
+    assert.equal(lockedDel.status, 401);
+
+    const lockedEval = await fetch(`${baseUrl}/api/evals/run`, { method: 'POST' });
+    assert.equal(lockedEval.status, 401);
+
+    // Unlocked mode verifies input validation, SSRF protection, and deterministic eval execution
+    process.env.SALES_PUBLIC_OUTBOUND_ACCESS = 'true';
+    try {
+      const ssrfMcp = await fetch(`${baseUrl}/api/mcp/servers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'bad-meta', url: 'https://169.254.169.254/latest/meta-data/' }),
+      });
+      assert.equal(ssrfMcp.status, 400);
+
+      const badName = await fetch(`${baseUrl}/api/mcp/servers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'bad name!', url: 'https://example.com/rpc' }),
+      });
+      assert.equal(badName.status, 400);
+
+      const evalRes = await fetch(`${baseUrl}/api/evals/run`, { method: 'POST' });
+      assert.equal(evalRes.status, 200);
+      const report = (await evalRes.json()) as { passed: number; total: number; passRate: number };
+      assert.equal(report.total >= 6, true);
+      assert.equal(report.passed, report.total);
+      assert.equal(report.passRate, 100);
+    } finally {
+      if (prevPublic === undefined) {
+        delete process.env.SALES_PUBLIC_OUTBOUND_ACCESS;
+      } else {
+        process.env.SALES_PUBLIC_OUTBOUND_ACCESS = prevPublic;
+      }
+    }
+  });
+});
+

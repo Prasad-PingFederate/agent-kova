@@ -15,6 +15,11 @@ import {
   type CuratedCloudModel,
 } from '../src/lib/cloudOpenModels.ts';
 import { maskSecretOccurrences } from '../src/lib/secretsCatalog.ts';
+import {
+  isFreeAutoRouteAlias,
+  normalizeFreeAutoAlias,
+} from '../src/lib/freeModelRouter.ts';
+import { executeAutoRoutedCompletion } from './ai/freeModelRouter.ts';
 import type { CloudOpenProviderId } from '../src/lib/types.ts';
 
 function isValidProviderId(raw: unknown): raw is CloudOpenProviderId {
@@ -355,6 +360,93 @@ export async function handleCloudOpenChatOrStreamRoute(
     typeof body.model === 'string' && body.model.trim()
       ? body.model.trim()
       : getCloudOpenProviderSpec(requestedProvider).defaultModel;
+
+  // FreeAI-style auto-routing with automatic cross-provider capacity/429 failover
+  if (isFreeAutoRouteAlias(requestedRawModel)) {
+    const alias = normalizeFreeAutoAlias(requestedRawModel);
+    const messages = sanitizeMessages(body.messages);
+    if (messages.length === 0) {
+      res.status(400).json({ error: 'At least one valid chat message is required.' });
+      return;
+    }
+    const temperature =
+      typeof body.temperature === 'number' && Number.isFinite(body.temperature)
+        ? Math.min(Math.max(body.temperature, 0), 1.5)
+        : 0.2;
+    const maxTokens =
+      typeof body.maxTokens === 'number' && Number.isFinite(body.maxTokens)
+        ? Math.min(Math.max(Math.round(body.maxTokens), 64), 8192)
+        : 2048;
+    const controller = new AbortController();
+    let autoDone = false;
+    res.on('close', () => {
+      if (!autoDone && !res.writableFinished && !res.writableEnded) {
+        controller.abort();
+      }
+    });
+    const autoOutcome = await executeAutoRoutedCompletion({
+      alias,
+      messages,
+      temperature,
+      maxTokens,
+      stream,
+      tools: Array.isArray(body.tools) ? body.tools.slice(0, 20) : undefined,
+      toolChoice: body.toolChoice,
+      jsonMode: Boolean(body.jsonMode),
+      signal: controller.signal,
+    });
+    if (!autoOutcome.ok) {
+      autoDone = true;
+      res.status(autoOutcome.status === 499 ? 499 : autoOutcome.status).json({
+        error: autoOutcome.error,
+        attemptedModels: autoOutcome.attemptedModels,
+      });
+      return;
+    }
+    res.setHeader('X-Cloud-Provider', autoOutcome.provider);
+    res.setHeader('X-Cloud-Model', autoOutcome.model);
+    res.setHeader('X-Kova-Route-Alias', autoOutcome.routeAlias);
+    res.setHeader('X-Kova-Fallback-Attempts', String(autoOutcome.fallbackAttempts));
+
+    if (!stream) {
+      const rawText = await autoOutcome.upstream.text();
+      const masked = maskSecretOccurrences(rawText, autoOutcome.apiKey);
+      autoDone = true;
+      try {
+        const parsed = JSON.parse(masked) as Record<string, unknown>;
+        res.json({
+          ...parsed,
+          resolvedProvider: autoOutcome.provider,
+          resolvedModel: autoOutcome.model,
+          routeAlias: autoOutcome.routeAlias,
+          fallbackAttempts: autoOutcome.fallbackAttempts,
+        });
+      } catch {
+        res.status(502).json({ error: 'Routed model returned invalid JSON.' });
+      }
+      return;
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    if (autoOutcome.upstream.body) {
+      const reader = autoOutcome.upstream.body.getReader();
+      const decoder = new TextDecoder();
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const chunk = maskSecretOccurrences(decoder.decode(value, { stream: true }), autoOutcome.apiKey);
+        if (chunk) res.write(chunk);
+      }
+      const tail = maskSecretOccurrences(decoder.decode(), autoOutcome.apiKey);
+      if (tail) res.write(tail);
+    }
+    autoDone = true;
+    if (!res.writableEnded) res.end();
+    return;
+  }
 
   const target = resolveExecutionTarget(requestedProvider, requestedRawModel, req);
   const provider = target.provider;

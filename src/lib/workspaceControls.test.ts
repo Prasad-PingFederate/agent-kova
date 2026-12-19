@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   formatCompactModelChip,
   formatMissionControlsLabel,
+  formatModelAttributionLabel,
 } from './workspaceControls.ts';
 import type { LlmRuntimeConfig } from './types.ts';
 
@@ -84,7 +85,56 @@ describe('workspaceControls helpers', () => {
         },
         'idle',
       ),
-      { label: 'HF · Nemotron-3.5-Super-V…', tone: 'cloud' },
+      { label: 'HF · Nemotron 3.5 Super', tone: 'cloud' },
     );
+
+    assert.deepEqual(
+      formatCompactModelChip(
+        {
+          ...baseCloudConfig,
+          engine: 'cloud_open',
+          cloudProvider: 'nvidia',
+          cloudModel: 'nvidia/nemotron-3.5-super-vl',
+        },
+        'idle',
+      ),
+      { label: 'NIM · Nemotron 3.5 Super', tone: 'cloud' },
+    );
+
+    assert.deepEqual(
+      formatCompactModelChip(
+        {
+          ...baseCloudConfig,
+          engine: 'cloud_open',
+          cloudProvider: 'openrouter',
+          cloudModel: 'openrouter/free',
+        },
+        'idle',
+      ),
+      { label: 'OpenRouter · Auto Free', tone: 'cloud' },
+    );
+
+    assert.deepEqual(
+      formatCompactModelChip(
+        {
+          ...baseCloudConfig,
+          engine: 'cloud_open',
+          cloudProvider: 'openrouter',
+          cloudModel: 'auto/coding:free',
+        },
+        'idle',
+      ),
+      { label: 'Auto · Coding', tone: 'cloud' },
+    );
+  });
+
+  it('formats assistant reply model attribution labels cleanly', () => {
+    assert.equal(formatModelAttributionLabel('auto/coding:free'), 'Auto · Coding');
+    assert.equal(formatModelAttributionLabel('auto/reasoning:free'), 'Auto · Reasoning');
+    assert.equal(formatModelAttributionLabel('gemini-4-hydrogen'), 'Gemini 4');
+    assert.equal(formatModelAttributionLabel('gemini-2.5-flash'), 'Gemini Flash');
+    assert.equal(formatModelAttributionLabel('nvidia/nemotron-3.5-super-vl'), 'Nemotron 3.5 Super');
+    assert.equal(formatModelAttributionLabel('openrouter/free'), 'Auto Free');
+    assert.equal(formatModelAttributionLabel(''), 'Gemini 4');
   });
 });

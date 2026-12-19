@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Download, FileUp, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 import { parseSkillMarkdown, serializeSkillMarkdown } from '../lib/agentEngine';
 import { HERMES_STARTER_SKILLS } from '../lib/starterSkills';
 import type { AgentSkill, SkillCategory } from '../lib/types';
@@ -98,6 +99,16 @@ export function SkillsRegistryView({
     setFormError(null);
     onCloseExternalModal();
   };
+
+  const skillDialogRef = useDialogFocusTrap<HTMLDivElement>({
+    open: isModalVisible && !importModalOpen,
+    onClose: closeModal,
+  });
+
+  const importDialogRef = useDialogFocusTrap<HTMLDivElement>({
+    open: importModalOpen,
+    onClose: () => setImportModalOpen(false),
+  });
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -436,9 +447,13 @@ export function SkillsRegistryView({
       {/* Create / Edit Skill Modal */}
       {isModalVisible && (
         <div
+          ref={skillDialogRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby="skill-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeModal();
+          }}
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
         >
           <div className="w-full max-w-xl max-h-[90vh] flex flex-col bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
@@ -582,9 +597,13 @@ export function SkillsRegistryView({
       {/* Import SKILL.md Modal */}
       {importModalOpen && (
         <div
+          ref={importDialogRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby="import-skill-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setImportModalOpen(false);
+          }}
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
         >
           <div className="w-full max-w-xl bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">

@@ -68,6 +68,7 @@ import type {
   LocalLlmProviderId,
 } from '../lib/types';
 import { ErgoSetupPanel } from './ErgoSetupPanel';
+import { OpenRouterHubPanel } from './OpenRouterHubPanel';
 
 interface LocalLlmModalProps {
   open: boolean;
@@ -734,6 +735,20 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
                 )}
               </div>
 
+              {activeCloudProvider === 'openrouter' ? (
+                <OpenRouterHubPanel
+                  draft={draft}
+                  onChangeDraft={(updater) =>
+                    setDraft((prev) => {
+                      const next = updater(prev);
+                      return next.openrouterModel && next.openrouterModel !== prev.openrouterModel
+                        ? { ...next, cloudModel: next.openrouterModel }
+                        : next;
+                    })
+                  }
+                />
+              ) : (
+                <>
               {/* Active Model Input + Routing + Optional Memory-Only Fallback Token */}
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                 <div className="sm:col-span-6">
@@ -946,6 +961,8 @@ export function LocalLlmModal({ open, config, onClose, onSaveConfig }: LocalLlmM
                   )}
                 </div>
               </div>
+                </>
+              )}
             </div>
           )}
 

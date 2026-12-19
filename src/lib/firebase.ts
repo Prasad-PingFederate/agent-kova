@@ -967,3 +967,84 @@ export async function saveCiRunSummaryToCloud(uid: string, run: CiWorkflowRun): 
     handleFirestoreError(err, OperationType.CREATE, path);
   }
 }
+
+export interface CloudMcpServer {
+  id: string;
+  name: string;
+  url: string;
+  updatedAt?: string;
+}
+
+function toSafeMcpDocId(name: string): string {
+  const cleaned = name.trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
+  return cleaned && isValidEntityId(cleaned) ? cleaned : `mcp_${Date.now().toString(36)}`;
+}
+
+export async function loadMcpServersFromCloud(uid: string): Promise<CloudMcpServer[]> {
+  const colPath = `users/${uid}/mcpServers`;
+  try {
+    const q = query(
+      collection(db, colPath),
+      where('ownerId', '==', uid),
+      limit(20),
+    );
+    const snap = await getDocs(q);
+    const rows: CloudMcpServer[] = [];
+    for (const d of snap.docs) {
+      const data = d.data();
+      if (typeof data.name === 'string' && typeof data.url === 'string') {
+        rows.push({
+          id: d.id,
+          name: data.name,
+          url: data.url,
+          updatedAt: timestampToIso(data.updatedAt),
+        });
+      }
+    }
+    return rows;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, colPath);
+  }
+}
+
+export async function saveMcpServerToCloud(
+  uid: string,
+  server: { name: string; url: string },
+): Promise<CloudMcpServer> {
+  const docId = toSafeMcpDocId(server.name);
+  const path = `users/${uid}/mcpServers/${docId}`;
+  const cleanName = server.name.trim().slice(0, 64);
+  const cleanUrl = server.url.trim().slice(0, 320);
+  try {
+    const existingSnap = await getDocFromServer(doc(db, path)).catch(() => null);
+    if (existingSnap && existingSnap.exists()) {
+      await updateDoc(doc(db, path), {
+        name: cleanName,
+        url: cleanUrl,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(doc(db, path), {
+        ownerId: uid,
+        name: cleanName,
+        url: cleanUrl,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return { id: docId, name: cleanName, url: cleanUrl };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteMcpServerFromCloud(uid: string, name: string): Promise<void> {
+  const docId = toSafeMcpDocId(name);
+  const path = `users/${uid}/mcpServers/${docId}`;
+  try {
+    await deleteDoc(doc(db, path));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+

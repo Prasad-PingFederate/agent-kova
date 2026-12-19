@@ -868,6 +868,7 @@ export async function placeLowCostPstnSalesCall(input: {
         from,
         answering_machine_detection: 'disabled',
       }),
+      signal: AbortSignal.timeout(15_000),
     });
     const payload = (await response.json().catch(() => ({}))) as {
       data?: { call_control_id?: string; call_leg_id?: string; is_alive?: boolean };
@@ -894,6 +895,7 @@ export async function placeLowCostPstnSalesCall(input: {
             voice: 'female',
             language: 'en-US',
           }),
+          signal: AbortSignal.timeout(10_000),
         },
       ).catch(() => {});
     }
@@ -935,6 +937,7 @@ export async function placeLowCostPstnSalesCall(input: {
           answer_method: 'GET',
           ...(safeDigits ? { send_digits: safeDigits } : {}),
         }),
+        signal: AbortSignal.timeout(15_000),
       },
     );
     const payload = (await response.json().catch(() => ({}))) as {
@@ -984,6 +987,7 @@ export async function placeLowCostPstnSalesCall(input: {
         'Content-Type': 'application/x-www-form-urlencoded',
       },
       body: form.toString(),
+      signal: AbortSignal.timeout(15_000),
     },
   );
 

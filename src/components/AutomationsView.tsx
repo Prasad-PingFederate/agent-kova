@@ -14,6 +14,7 @@ import {
 import { defaultScheduleLabel, formatRelativeDate } from '../lib/agentEngine';
 import { loadStoredCodeProjects } from '../lib/codeProjectStore';
 import { formatCountdownLabel } from '../lib/miniSandbox';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 import type { AutomationCadence, AutomationJob, ScheduledRunLog } from '../lib/types';
 
 interface AutomationsViewProps {
@@ -174,6 +175,11 @@ export function AutomationsView({
     setFormError(null);
     onCloseExternalModal();
   };
+
+  const dialogRef = useDialogFocusTrap<HTMLDivElement>({
+    open: isModalVisible,
+    onClose: closeModal,
+  });
 
   const handleCadenceChange = (next: AutomationCadence) => {
     setCadence(next);
@@ -602,9 +608,13 @@ export function AutomationsView({
       {/* Create Scheduled Task Modal */}
       {isModalVisible && (
         <div
+          ref={dialogRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby="automation-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeModal();
+          }}
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
         >
           <div className="w-full max-w-lg bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden max-h-[90vh] flex flex-col">

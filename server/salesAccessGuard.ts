@@ -53,7 +53,10 @@ async function fetchGooglePublicCerts(): Promise<Record<string, string>> {
   if (certCache && now < certCache.expiresAtMs) {
     return certCache.certs;
   }
-  const res = await fetch(GOOGLE_CERTS_URL, { method: 'GET' });
+  const res = await fetch(GOOGLE_CERTS_URL, {
+    method: 'GET',
+    signal: AbortSignal.timeout(10_000),
+  });
   if (!res.ok) {
     throw new Error(`Unable to fetch Google Auth public certificates (HTTP ${res.status}).`);
   }

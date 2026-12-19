@@ -2152,7 +2152,7 @@ export function TerminalView({
       </div>
 
       {/* Quick-Run Command Strip */}
-      <div className="shrink-0 flex items-center gap-1.5 px-4 py-2 bg-[#111114] border-b border-zinc-800/80 overflow-x-auto">
+      <div className="shrink-0 flex items-center gap-1.5 px-3 sm:px-4 py-2 bg-[#111114] border-b border-zinc-800/80 overflow-x-auto snap-x">
         <span className="text-xs font-mono text-zinc-500 shrink-0 mr-1">Quick run:</span>
         {QUICK_COMMANDS.map((q) => (
           <button

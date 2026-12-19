@@ -253,13 +253,17 @@ export function CreativeStudioView() {
           <div className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                <label
+                  htmlFor="creative-tts-voice"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
+                >
                   Voice Persona
                 </label>
                 <select
+                  id="creative-tts-voice"
                   value={ttsVoice}
                   onChange={(e) => setTtsVoice(e.target.value as TtsVoiceName)}
-                  className="w-full px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
+                  className="w-full px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                 >
                   {TTS_VOICES.map((v) => (
                     <option key={v.id} value={v.id}>
@@ -269,24 +273,29 @@ export function CreativeStudioView() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                <label
+                  htmlFor="creative-tts-style"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
+                >
                   Delivery Style
                 </label>
                 <input
+                  id="creative-tts-style"
                   type="text"
                   value={ttsStyle}
                   onChange={(e) => setTtsStyle(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
+                  className="w-full px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                 />
               </div>
             </div>
 
             <textarea
               rows={5}
+              aria-label="Narration script"
               value={ttsText}
               onChange={(e) => setTtsText(e.target.value)}
               placeholder="Enter narration script..."
-              className="w-full px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
+              className="w-full px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
             />
 
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -306,7 +315,7 @@ export function CreativeStudioView() {
                   <a
                     href={ttsAudioUrl}
                     download="kova-voiceover.wav"
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
                   >
                     <Download className="w-3.5 h-3.5" aria-hidden="true" />
                     WAV
@@ -322,13 +331,17 @@ export function CreativeStudioView() {
           <div className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                <label
+                  htmlFor="creative-host-voice"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
+                >
                   Host Voice (Alex)
                 </label>
                 <select
+                  id="creative-host-voice"
                   value={hostVoice}
                   onChange={(e) => setHostVoice(e.target.value as TtsVoiceName)}
-                  className="w-full px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
+                  className="w-full px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                 >
                   {TTS_VOICES.map((v) => (
                     <option key={v.id} value={v.id}>
@@ -338,13 +351,17 @@ export function CreativeStudioView() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                <label
+                  htmlFor="creative-guest-voice"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
+                >
                   Guest Voice (Sam)
                 </label>
                 <select
+                  id="creative-guest-voice"
                   value={guestVoice}
                   onChange={(e) => setGuestVoice(e.target.value as TtsVoiceName)}
-                  className="w-full px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
+                  className="w-full px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                 >
                   {TTS_VOICES.map((v) => (
                     <option key={v.id} value={v.id}>
@@ -357,10 +374,11 @@ export function CreativeStudioView() {
 
             <textarea
               rows={6}
+              aria-label="Podcast dialogue script"
               value={podcastScript}
               onChange={(e) => setPodcastScript(e.target.value)}
               placeholder="Alex: Opening line...\nSam: Response..."
-              className="w-full px-3 py-2 text-sm font-mono bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
+              className="w-full px-3 py-2 text-sm font-mono text-zinc-900 dark:text-zinc-100 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
             />
 
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -380,7 +398,7 @@ export function CreativeStudioView() {
                   <a
                     href={podcastAudioUrl}
                     download="kova-podcast.wav"
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium border border-zinc-200 dark:border-zinc-700 rounded-lg"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg whitespace-nowrap shrink-0"
                   >
                     <Download className="w-3.5 h-3.5" aria-hidden="true" />
                     WAV
@@ -396,13 +414,17 @@ export function CreativeStudioView() {
           <div className="bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                <label
+                  htmlFor="creative-svg-style"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
+                >
                   Visual Style
                 </label>
                 <select
+                  id="creative-svg-style"
                   value={svgStyle}
                   onChange={(e) => setSvgStyle(e.target.value as typeof svgStyle)}
-                  className="w-full px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
+                  className="w-full px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                 >
                   <option value="technical">Technical System Diagram</option>
                   <option value="editorial">Editorial Illustration</option>
@@ -411,13 +433,17 @@ export function CreativeStudioView() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                <label
+                  htmlFor="creative-svg-aspect"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1"
+                >
                   Aspect Ratio
                 </label>
                 <select
+                  id="creative-svg-aspect"
                   value={svgAspect}
                   onChange={(e) => setSvgAspect(e.target.value as typeof svgAspect)}
-                  className="w-full px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
+                  className="w-full px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                 >
                   <option value="16:9">16:9 Widescreen (1200×675)</option>
                   <option value="4:3">4:3 Presentation (960×720)</option>
@@ -428,10 +454,11 @@ export function CreativeStudioView() {
 
             <textarea
               rows={3}
+              aria-label="Vector artwork prompt"
               value={svgPrompt}
               onChange={(e) => setSvgPrompt(e.target.value)}
               placeholder="Describe the diagram, UI wireframe, or vector artwork..."
-              className="w-full px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg"
+              className="w-full px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
             />
 
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -450,7 +477,7 @@ export function CreativeStudioView() {
                   <button
                     type="button"
                     onClick={handleDownloadSvg}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium border border-zinc-200 dark:border-zinc-700 rounded-lg cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" aria-hidden="true" />
                     Export SVG
@@ -458,7 +485,7 @@ export function CreativeStudioView() {
                   <button
                     type="button"
                     onClick={handleDownloadPng}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium border border-zinc-200 dark:border-zinc-700 rounded-lg cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg cursor-pointer"
                   >
                     <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
                     Export 2x PNG
@@ -494,7 +521,7 @@ export function CreativeStudioView() {
                 <button
                   type="button"
                   onClick={() => audioInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                   {audioFileName || 'Upload Audio Clip (.mp3, .wav, .webm)'}

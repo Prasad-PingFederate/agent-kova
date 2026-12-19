@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 import type { MemoryCategory, MemoryItem } from '../lib/types';
 import { formatRelativeDate } from '../lib/agentEngine';
 
@@ -76,6 +77,11 @@ export function MemoryVaultView({
     onCloseExternalModal();
   };
 
+  const dialogRef = useDialogFocusTrap<HTMLDivElement>({
+    open: isModalVisible,
+    onClose: closeModal,
+  });
+
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     const tags = tagsText
@@ -151,7 +157,7 @@ export function MemoryVaultView({
           <div
             role="group"
             aria-label="Filter memories by category"
-            className="flex items-center gap-1 p-1 bg-zinc-200/70 dark:bg-zinc-800 rounded-lg overflow-x-auto"
+            className="flex items-center gap-1 p-1 bg-zinc-200/70 dark:bg-zinc-800 rounded-lg overflow-x-auto max-w-full snap-x"
           >
             {CATEGORY_TABS.map((tab) => (
               <button
@@ -251,9 +257,13 @@ export function MemoryVaultView({
       {/* Create / Edit Memory Modal */}
       {isModalVisible && (
         <div
+          ref={dialogRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby="memory-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeModal();
+          }}
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
         >
           <div className="w-full max-w-lg bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">

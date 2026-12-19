@@ -13,6 +13,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 import { buildSandboxedMiniHtml } from '../lib/miniSandbox';
 import type { KovaMini, MiniCategory } from '../lib/types';
 
@@ -78,6 +79,12 @@ export function MinisView({
       setCreateOpen(true);
     }
   }, [externalCreateTrigger]);
+
+  const createDialogRef = useDialogFocusTrap<HTMLDivElement>({
+    open: createOpen,
+    onClose: () => setCreateOpen(false),
+    disabled: isGenerating,
+  });
 
   const sortedMinis = useMemo(
     () =>
@@ -320,7 +327,7 @@ export function MinisView({
                   </div>
                 </button>
 
-                <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                <div className="flex items-center gap-0.5 shrink-0 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:focus-within:opacity-100 transition-opacity">
                   <button
                     type="button"
                     onClick={() => onTogglePin(mini.id)}
@@ -446,6 +453,7 @@ export function MinisView({
                     </button>
                   </div>
                   <textarea
+                    aria-label="Spark HTML source code"
                     value={codeDraft}
                     onChange={(e) => {
                       setCodeDraft(e.target.value);
@@ -515,9 +523,13 @@ export function MinisView({
       {/* Generate New Spark Modal */}
       {createOpen && (
         <div
+          ref={createDialogRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby="build-mini-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isGenerating) setCreateOpen(false);
+          }}
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
         >
           <div className="w-full max-w-lg bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-xl overflow-hidden">

@@ -1,4 +1,5 @@
 import { AlertTriangle, CheckCircle2, X } from 'lucide-react';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 
 interface ConfirmActionModalProps {
   open: boolean;
@@ -25,16 +26,26 @@ export function ConfirmActionModal({
   onConfirm,
   onCancel,
 }: ConfirmActionModalProps) {
+  const dialogRef = useDialogFocusTrap<HTMLDivElement>({
+    open,
+    onClose: onCancel,
+    disabled: busy,
+  });
+
   if (!open) return null;
 
   const isDanger = variant === 'danger';
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-action-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !busy) onCancel();
+      }}
     >
       <div className="w-full max-w-md bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-xl overflow-hidden">
         <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-zinc-200 dark:border-zinc-800">

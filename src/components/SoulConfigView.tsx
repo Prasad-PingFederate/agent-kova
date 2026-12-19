@@ -17,6 +17,9 @@ import { auth, getFirebaseIdToken } from '../lib/firebase';
 import { runClientCryptoSelfTest } from '../lib/clientCryptoVault';
 import { formatActiveModelBadge } from '../lib/localLlm';
 import { ApprovalGovernancePanel } from './ApprovalGovernancePanel';
+import { FreeRouterApiPanel } from './FreeRouterApiPanel';
+import { HarnessPanel } from './HarnessPanel';
+import { IntegrationReadinessCard } from './IntegrationReadinessCard';
 import { SecretsHubPanel } from './SecretsHubPanel';
 import type {
   AgentSoul,
@@ -68,6 +71,7 @@ interface SoulConfigViewProps {
   ) => void;
   onResetApprovalPolicy?: () => void;
   onOpenModelHub: () => void;
+  onOpenGoogleWorkspace?: () => void;
   onOpenWindowsDesktop: () => void;
   onSaveSoul: (updates: Partial<Omit<AgentSoul, 'id' | 'createdAt' | 'updatedAt'>>) => void;
   onExportWorkspaceJson: () => void;
@@ -100,6 +104,7 @@ export function SoulConfigView({
   onRevokeApprovalRule,
   onResetApprovalPolicy,
   onOpenModelHub,
+  onOpenGoogleWorkspace,
   onOpenWindowsDesktop,
   onSaveSoul,
   onExportWorkspaceJson,
@@ -358,6 +363,13 @@ export function SoulConfigView({
             </button>
           </div>
         </section>
+
+        <IntegrationReadinessCard
+          onOpenModelHub={onOpenModelHub}
+          onOpenGoogleWorkspace={onOpenGoogleWorkspace}
+        />
+
+        <FreeRouterApiPanel />
 
         <form onSubmit={handleSave} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Column: Identity & SOUL.md */}
@@ -717,6 +729,8 @@ export function SoulConfigView({
             </section>
 
             <SecretsHubPanel />
+
+            <HarnessPanel />
           </div>
 
           <div className="lg:col-span-4 space-y-6">

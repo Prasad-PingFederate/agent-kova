@@ -327,6 +327,20 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint: McpServer
+    function isValidMcpServer(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'url', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'url', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 64
+        && data.name.matches('^[a-zA-Z0-9._\\-]+$')
+        && data.url is string && data.url.size() >= 8 && data.url.size() <= 320
+        && data.url.matches('^https://.*')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // User-scoped Kova workspace collections
     match /users/{userId} {
       // Settings (Soul & Identity)
@@ -597,6 +611,26 @@ service cloud.firestore {
             'status', 'durationSec', 'failureCount', 'engineUsed', 'prUrl', 'summary', 'updatedAt'
           ]);
         allow delete: if isVerifiedOwner(userId) && isValidId(runId) && resource.data.ownerId == request.auth.uid;
+      }
+
+      // User-scoped MCP Tool Servers (verified owner only, HTTPS URL enforced)
+      match /mcpServers/{serverId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(serverId) && resource.data.ownerId == request.auth.uid;
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(serverId)
+          && isValidMcpServer(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(serverId)
+          && isValidMcpServer(incoming())
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'url', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(serverId) && resource.data.ownerId == request.auth.uid;
       }
     }
   }
